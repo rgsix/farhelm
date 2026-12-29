@@ -23,17 +23,15 @@ it("restores only valid incident and device links", () => {
 });
 it("reads a notification separately from team acknowledgement and stops polling on unmount", async () => {
   vi.useFakeTimers();
-  const request = vi
-    .spyOn(api, "request")
-    .mockResolvedValue({
-      v: 1,
-      items: [
-        { id: 5, alert_id: "incident", name: "CPU", event: "opened", at: 1 },
-      ],
-      cursor: 5,
-      unread: 1,
-      unacknowledged: 3,
-    });
+  const request = vi.spyOn(api, "request").mockResolvedValue({
+    v: 1,
+    items: [
+      { id: 5, alert_id: "incident", name: "CPU", event: "opened", at: 1 },
+    ],
+    cursor: 5,
+    unread: 1,
+    unacknowledged: 3,
+  });
   const w = mount(AlertBell, { props: { refresh: 1 } });
   try {
     await flushPromises();
