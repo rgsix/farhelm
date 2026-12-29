@@ -151,6 +151,13 @@ async function save() {
     return;
   }
   if (
+    draft.value.permissions.includes("files.preview") &&
+    !draft.value.permissions.includes("files.read")
+  ) {
+    formError.value = "预览文件需同时勾选浏览文件";
+    return;
+  }
+  if (
     draft.value.permissions.includes("logs.read") &&
     !draft.value.permissions.includes("services.read")
   ) {
@@ -158,7 +165,8 @@ async function save() {
     return;
   }
   if (
-    (draft.value.permissions.includes("metrics.read") ||
+    (draft.value.permissions.includes("files.read") ||
+      draft.value.permissions.includes("metrics.read") ||
       draft.value.permissions.includes("services.read") ||
       draft.value.permissions.includes("processes.read")) &&
     !draft.value.permissions.includes("devices.read")

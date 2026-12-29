@@ -16,7 +16,7 @@ import {
   type DetailPage,
 } from "./navigation";
 import type { Period } from "./resource-history";
-import { diskPercent } from "./disk";
+import { diskBytes as formatBytes, diskPercent } from "./disk";
 import { api, ApiError } from "./api/client";
 import { readTabSession, writeTabSession } from "./tab-session";
 import {
@@ -1842,17 +1842,19 @@ onBeforeUnmount(() => {
                             @click="selectTask(task.task_id)"
                           >
                             <strong class="mono">{{
-                              task.action === "service.control"
-                                ? actionLabels[task.operation] +
-                                  " · " +
-                                  task.unit
-                                : task.action === "process.signal"
-                                  ? (task.signal === "Term"
-                                      ? "请求结束"
-                                      : "强制结束") +
-                                    " · PID " +
-                                    task.pid
-                                  : task.argv.join(" ")
+                              task.action === "file.upload"
+                                ? "上传文件 · " + formatBytes(task.size)
+                                : task.action === "service.control"
+                                  ? actionLabels[task.operation] +
+                                    " · " +
+                                    task.unit
+                                  : task.action === "process.signal"
+                                    ? (task.signal === "Term"
+                                        ? "请求结束"
+                                        : "强制结束") +
+                                      " · PID " +
+                                      task.pid
+                                    : task.argv.join(" ")
                             }}</strong
                             ><small class="mono">{{ task.task_id }}</small>
                           </button>
@@ -2240,6 +2242,7 @@ onBeforeUnmount(() => {
         :key="connectionTarget?.id ?? 'new'"
         :device="connectionTarget"
         :agent-enabled="agentEnabled"
+        :user-id="user.id"
         :initial-tab="connectionTab"
         @close="
           connectionOpen = false;

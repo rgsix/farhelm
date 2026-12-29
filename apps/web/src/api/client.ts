@@ -11,7 +11,7 @@ type RequestOptions = {
   method?: string;
   body?: unknown;
   idempotencyKey?: string;
-  binary?: File;
+  binary?: Blob;
   manifest?: unknown;
   timeoutMs?: number;
 };
@@ -44,8 +44,9 @@ export class ApiClient {
   async output(
     path: string,
     limit = 1_048_576,
+    options: RequestOptions = {},
   ): Promise<Uint8Array<ArrayBuffer>> {
-    const response = await this.fetch(path, {});
+    const response = await this.fetch(path, options);
     const declared = Number(response.headers.get("content-length"));
     if (declared > limit) {
       await response.body?.cancel();
@@ -93,7 +94,8 @@ export class ApiClient {
       headers.set("Content-Type", "application/json");
     if (options.binary) {
       headers.set("Content-Type", "application/octet-stream");
-      headers.set("X-Agent-Manifest", JSON.stringify(options.manifest));
+      if (options.manifest !== undefined)
+        headers.set("X-Agent-Manifest", JSON.stringify(options.manifest));
     }
     if (options.idempotencyKey)
       headers.set("Idempotency-Key", options.idempotencyKey);
@@ -147,6 +149,24 @@ export class ApiClient {
       }
       const retryAfterSeconds = Number(response.headers.get("retry-after"));
       const upgradeHints: Record<string, string> = {
+        FILE_HTTPS_REQUIRED: "读取正文和传输文件需要通过 HTTPS 访问管理页面",
+        FILE_PROTECTED: "此路径受保护，不能访问",
+        FILE_OVERLAP: "目录与已有授权范围重叠，或已达到目录上限",
+        FILE_NOT_FOUND: "文件或目录不存在，请刷新",
+        FILE_WRITE_UNAVAILABLE:
+          "Agent 账号不能在此目录安全上传，请检查写权限及文件系统支持",
+        FILE_ACCESS_DENIED: "主机拒绝访问，请核对 Agent 账号权限",
+        FILE_UNSUPPORTED: "主机无法提供安全的文件访问能力",
+        FILE_AGENT_UPDATE_REQUIRED:
+          "请升级 Agent 到 v0.3.4 或检查 Linux 内核与代理握手头",
+        FILE_CHANGED: "文件、目录或授权已变化，请刷新后再试",
+        FILE_BUSY: "设备繁忙或并发已满，请稍后再试",
+        FILE_FORMAT: "无法安全预览此格式，请选择 UTF-8 文本或支持的图片",
+        FILE_EXISTS: "已有同名文件，未覆盖原文件",
+        FILE_NO_SPACE: "写入失败，请检查剩余空间、inode 和配额",
+        FILE_LIMIT: "文件或请求超过限制",
+        FILE_INTEGRITY: "文件大小或校验值不符，已中止",
+        FILE_UNKNOWN: "提交结果待确认，请先核实原任务",
         TERMINAL_CREATION_COOLDOWN:
           Number.isSafeInteger(retryAfterSeconds) && retryAfterSeconds > 0
             ? `禁止频繁创建和关闭连接会话。请在 ${retryAfterSeconds} 秒后重试。`

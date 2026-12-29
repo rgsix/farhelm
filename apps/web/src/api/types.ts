@@ -259,6 +259,18 @@ export type Task = {
       result: TaskResult | null;
     }
   | {
+      action: "file.upload";
+      target: string;
+      size: number;
+      sha256: string;
+      result:
+        | (Pick<
+            TaskResult,
+            "status" | "started_at" | "finished_at" | "audit_complete"
+          > & { file_result: TaskStatus })
+        | null;
+    }
+  | {
       action: "service.control";
       unit: string;
       operation: import("../services").Action;
@@ -406,6 +418,10 @@ export interface NetworkProbeResponse {
 export type Permission =
   | "devices.read"
   | "metrics.read"
+  | "files.read"
+  | "files.preview"
+  | "files.download"
+  | "files.upload"
   | "services.read"
   | "services.restart"
   | "services.manage"

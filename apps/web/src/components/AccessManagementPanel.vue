@@ -235,6 +235,10 @@ function permissionChanged() {
     selected.has("logs.read")
   )
     selected.add("services.read");
+  if ([...selected].some((p) => p.startsWith("files."))) {
+    selected.add("files.read");
+    selected.add("devices.read");
+  }
   if (selected.has("services.read")) selected.add("devices.read");
   if (selected.has("processes.terminate")) selected.add("processes.read");
   if (
@@ -743,6 +747,10 @@ onBeforeUnmount(() => {
                     :disabled="
                       (permission.id === 'devices.read' &&
                         draft.permissions.some((p) => p !== 'devices.read')) ||
+                      (permission.id === 'files.read' &&
+                        draft.permissions.some(
+                          (p) => p.startsWith('files.') && p !== 'files.read',
+                        )) ||
                       (permission.id === 'services.read' &&
                         draft.permissions.some((p) =>
                           [

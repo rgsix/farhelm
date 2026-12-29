@@ -118,7 +118,27 @@ async function readOutput(stream: "stdout" | "stderr") {
         ×
       </button>
     </div>
-    <dl v-if="task.action === 'service.control'" class="detail-grid">
+    <dl v-if="task.action === 'file.upload'" class="detail-grid">
+      <dt>操作</dt>
+      <dd>上传新文件 · {{ formatBytes(task.size) }}</dd>
+      <dt>设备</dt>
+      <dd>{{ task.device_name || task.device_id }}</dd>
+      <dt>操作人</dt>
+      <dd>{{ task.actor_username || task.actor_id }}</dd>
+      <dt>任务 ID</dt>
+      <dd class="mono">{{ task.task_id }}</dd>
+      <dt>期望 SHA-256</dt>
+      <dd class="mono">{{ task.sha256 }}</dd>
+      <dt>提交时间</dt>
+      <dd>{{ formatTime(task.created_at) }}</dd>
+      <dt>结束时间</dt>
+      <dd>{{ formatTime(task.result?.finished_at) }}</dd>
+      <dt v-if="task.status === 'UNKNOWN'">待确认</dt>
+      <dd v-if="task.status === 'UNKNOWN'">
+        文件可能已提交。请检查目标目录和原任务回执，避免重复上传。
+      </dd>
+    </dl>
+    <dl v-else-if="task.action === 'service.control'" class="detail-grid">
       <dt>服务操作</dt>
       <dd>{{ actionLabels[task.operation] }} · {{ task.unit }}</dd>
       <dt>设备</dt>

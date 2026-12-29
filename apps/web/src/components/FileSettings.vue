@@ -1,0 +1,311 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { api } from "../api/client";
+import {
+  fileBase,
+  labels,
+  message,
+  type Folder,
+  type FileAction,
+} from "../files";
+const props = defineProps<{ device: string; userId?: string }>();
+const emit = defineEmits<{ changed: [] }>();
+type Subject = { kind: "role" | "user" | "group"; id: string };
+type Grant = Subject & { actions: FileAction[] };
+type Policy = Folder & { grants: Grant[] };
+type Settings = { subjects: (Subject & { name: string })[]; roots: Policy[] };
+const names = (actions: FileAction[]) =>
+  actions.map((a) => labels[a]).join("、");
+const url = fileBase(props.device) + "/settings";
+const data = ref<Settings>(),
+  err = ref(""),
+  busy = ref(false),
+  draft = ref<Policy>(),
+  selected = ref("");
+const subjectKey = (s: Subject) => s.kind + "/" + s.id;
+const role = { role: "角色", user: "用户", group: "用户组" };
+const name = (g: Grant) =>
+  data.value?.subjects.find((s) => subjectKey(s) === subjectKey(g))?.name ??
+  "已失效";
+const candidates = computed(
+  () =>
+    data.value?.subjects.filter(
+      (s) => !draft.value?.grants.some((g) => subjectKey(s) === subjectKey(g)),
+    ) ?? [],
+);
+async function load() {
+  err.value = "";
+  try {
+    data.value = await api.request<Settings>(url);
+  } catch (e) {
+    err.value = message(e);
+  }
+}
+function edit(row?: Policy) {
+  err.value = "";
+  selected.value = "";
+  draft.value = row
+    ? JSON.parse(JSON.stringify(row))
+    : {
+        id: "",
+        name: "",
+        path: "",
+        mount: null,
+        revision: 0,
+        actions: ["read"],
+        grants: [],
+      };
+}
+function add(key: string) {
+  const s = candidates.value.find((s) => subjectKey(s) === key);
+  if (s && draft.value)
+    draft.value.grants.push({
+      kind: s.kind,
+      id: s.id,
+      actions: [...draft.value.actions],
+    });
+  selected.value = "";
+}
+async function save(remove = false) {
+  const r = draft.value;
+  if (!r || busy.value) return;
+  if (
+    remove &&
+    !window.confirm(
+      "移除「" + r.name + "」的全部授权和收藏？服务器上的原文件会保留。",
+    )
+  )
+    return;
+  busy.value = true;
+  err.value = "";
+  try {
+    const common = { v: 1, id: r.id, revision: r.revision };
+    await api.request(url, {
+      method: "PUT",
+      body: remove
+        ? { ...common, remove: true }
+        : {
+            ...common,
+            name: r.name,
+            path: r.path,
+            actions: r.actions,
+            grants: r.grants.map((g) => ({
+              ...g,
+              actions: g.actions.filter((a) => r.actions.includes(a)),
+            })),
+          },
+    });
+    draft.value = undefined;
+    emit("changed");
+    await load();
+  } catch (e) {
+    err.value = message(e);
+  } finally {
+    busy.value = false;
+  }
+}
+onMounted(load);
+</script>
+<template>
+  <section class="file-settings" aria-label="文件访问设置">
+    <header>
+      <h3>授权目录</h3>
+      <button
+        v-if="data && !draft"
+        class="button primary small"
+        @click="edit()"
+      >
+        添加目录
+      </button>
+    </header>
+    <p class="field-hint">
+      目录和操作需明确授权，管理员同样适用。主机使用 Agent 的非 root
+      账号。上传建议选择专用接收目录，避免自动执行或热加载文件。
+    </p>
+    <p v-if="err" role="alert" class="notice danger">{{ err }}</p>
+    <template v-if="data && !draft">
+      <p v-if="!data.roots.length" class="notice neutral">
+        尚未开放任何目录。添加主机上的已有目录，并指定可访问的人员。
+      </p>
+      <div v-for="r in data.roots" :key="r.id" class="rule">
+        <div>
+          <strong>{{ r.name }}</strong> · {{ r.path
+          }}<small>{{ names(r.actions) }} · {{ r.grants.length }} 条授权</small>
+        </div>
+        <button class="button secondary small" @click="edit(r)">
+          调整授权
+        </button>
+      </div>
+    </template>
+    <form v-if="draft" @submit.prevent="save()">
+      <fieldset :disabled="busy">
+        <label
+          >目录名称<input
+            v-model.trim="draft.name"
+            required
+            maxlength="80"
+            placeholder="订单服务日志"
+        /></label>
+        <label
+          >主机绝对路径<input
+            v-model="draft.path"
+            required
+            maxlength="2048"
+            :disabled="!!draft.id"
+            placeholder="/data/orders/logs"
+            spellcheck="false"
+        /></label>
+        <strong>目录允许的最大范围</strong>
+        <div class="choices">
+          <label v-for="(text, key) in labels" :key="key"
+            ><input
+              type="checkbox"
+              v-model="draft.actions"
+              :value="key"
+              :disabled="key === 'read'"
+            />{{ text }}</label
+          >
+        </div>
+        <strong>人员授权</strong>
+        <div class="choices">
+          <select v-model="selected" aria-label="选择授权对象">
+            <option value="">选择用户、组或角色</option>
+            <option
+              v-for="s in candidates"
+              :key="subjectKey(s)"
+              :value="subjectKey(s)"
+            >
+              {{ role[s.kind] }} · {{ s.name }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="button secondary small"
+            :disabled="!selected"
+            @click="add(selected)"
+          >
+            添加授权
+          </button>
+          <button
+            v-if="
+              userId &&
+              candidates.some((s) => subjectKey(s) === 'user/' + userId)
+            "
+            type="button"
+            class="button secondary small"
+            @click="add('user/' + userId)"
+          >
+            授权给我
+          </button>
+        </div>
+        <p v-if="!draft.grants.length" class="notice warning">
+          当前没有任何人能访问，包括管理员。
+        </p>
+        <div v-for="(g, i) in draft.grants" :key="subjectKey(g)" class="rule">
+          <div>
+            <strong>{{ role[g.kind] }} · {{ name(g) }}</strong>
+            <div class="choices">
+              <label v-for="key in draft.actions" :key="key"
+                ><input
+                  type="checkbox"
+                  v-model="g.actions"
+                  :value="key"
+                  :disabled="key === 'read'"
+                />{{ labels[key] }}</label
+              >
+            </div>
+          </div>
+          <button
+            type="button"
+            class="button secondary small"
+            @click="draft.grants.splice(i, 1)"
+          >
+            移除
+          </button>
+        </div>
+        <p class="field-hint">
+          仍需具备对应角色权限和设备范围。预览与下载可能暴露业务机密。上传只添加新文件。
+        </p>
+        <div class="choices">
+          <button class="button primary">
+            {{ busy ? "正在检查…" : "检查并保存" }}</button
+          ><button
+            class="button secondary"
+            type="button"
+            @click="
+              draft = undefined;
+              err = '';
+            "
+          >
+            取消</button
+          ><button
+            v-if="draft.id"
+            class="button danger-outline"
+            type="button"
+            @click="save(true)"
+          >
+            移除目录授权
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  </section>
+</template>
+<style scoped>
+.file-settings,
+fieldset {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+h3,
+p {
+  margin: 0;
+}
+.rule,
+header,
+.choices,
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header,
+.rule {
+  justify-content: space-between;
+}
+.rule {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  color: var(--muted);
+}
+input:not([type="checkbox"]),
+select {
+  border: 1px solid #cad6df;
+  background: white;
+  border-radius: 7px;
+  padding: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+}
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--teal);
+  margin: 0;
+}
+</style>

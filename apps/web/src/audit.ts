@@ -46,6 +46,10 @@ export const auditActionLabels: Record<string, string> = {
   "enrollment.created": "生成 Agent 安装凭据",
   "device.enrolled": "注册设备",
   "device.revoked": "撤销设备",
+  "file.configured": "配置文件访问",
+  "file.denied": "文件访问被拒绝",
+  "file.transfer": "文件传输",
+  "file.read": "访问目录或文件",
   "service.requested": "提交服务操作",
   "service.unconfirmed": "服务操作结果未确认",
   "service.logs": "读取服务日志",
@@ -411,6 +415,33 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (entry.action.startsWith("file.")) {
+    const labels: Record<string, string> = {
+      list: "查看目录",
+      stat: "读取属性",
+      preview: "预览",
+      upload: "上传",
+      download: "下载",
+      add: "添加目录",
+      remove: "移除目录",
+      update: "更新授权",
+      read: "浏览",
+      requested: "请求",
+      done: "完成",
+      failed: "失败",
+      cancelled: "取消",
+      committing: "校验提交",
+      preparing: "准备中",
+      unknown: "结果待确认",
+    };
+    return [
+      labels[String(detail.operation)],
+      detail.path || detail.root_id,
+      entry.action === "file.denied" ? "拒绝" : labels[String(detail.result)],
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   if (entry.action === "service.requested")
     return (
       (actionLabels[detail.operation as Action] ?? "操作") +

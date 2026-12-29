@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+} from "vue";
 import DeviceTerminalLimit from "./DeviceTerminalLimit.vue";
 import DeviceForwarding from "./DeviceForwarding.vue";
 import DeviceTcpMappings from "./DeviceTcpMappings.vue";
 import AgentTerminalPrivilege from "./AgentTerminalPrivilege.vue";
 import { api } from "../api/client";
 import type { Device, DeviceConnection } from "../api/types";
+const FileSettings = defineAsyncComponent(() => import("./FileSettings.vue"));
 const props = withDefaults(
   defineProps<{
     device?: Device;
+    userId?: string;
     agentEnabled?: boolean;
     initialTab?: "endpoint" | "account";
   }>(),
@@ -16,7 +24,12 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ close: []; changed: [] }>();
 const tab = ref<
-  "endpoint" | "account" | "terminal-limit" | "forwarding" | "mappings"
+  | "endpoint"
+  | "account"
+  | "terminal-limit"
+  | "forwarding"
+  | "mappings"
+  | "files"
 >(props.initialTab ?? "endpoint");
 const kind = props.device?.connection_kind ?? (props.device ? "agent" : "ssh");
 const sshEnabled = ref(kind === "ssh" || !props.agentEnabled);
@@ -305,7 +318,21 @@ async function testConnection() {
           >
             端口映射
           </button>
+          <button
+            v-if="kind === 'agent' && agentEnabled"
+            type="button"
+            :class="['button', tab === 'files' ? 'primary' : 'secondary']"
+            @click="tab = 'files'"
+          >
+            文件访问
+          </button>
         </nav>
+        <FileSettings
+          v-if="tab === 'files' && deviceId"
+          :device="deviceId"
+          :user-id="userId"
+          @changed="emit('changed')"
+        />
         <p v-if="tab === 'account' && kind === 'agent'" class="field-hint">
           默认身份是 Agent 的运行账号，平台不改变该进程身份。备用 SSH
           使用下方保存的账号。普通 Agent 终端执行 sudo 时可自动代填密码， 免密
