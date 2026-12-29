@@ -25,10 +25,11 @@ export function useInventory<T extends Resource>(
   device: string,
   kind: Exclude<Kind, "host">,
   revision: () => unknown,
+  initial = "",
 ) {
   const inventory = shallowRef<Catalog<T>>(),
     error = ref(""),
-    selected = ref("");
+    selected = ref(initial);
   const current = computed(() =>
     inventory.value?.items.find((v) => v.id === selected.value),
   );

@@ -12,6 +12,7 @@ import type { User } from "../api/types";
 import type { DetailPage } from "../navigation";
 import { formatTime, hasPermission } from "../model";
 import {
+  reasonText,
   alertFilters,
   alertView,
   duration,
@@ -50,7 +51,9 @@ const tabs = [
   ["current", "当前告警"],
   ["history", "告警历史"],
   ...(can("alerts.manage") ? [["rules", "告警规则"]] : []),
-  ["silences", "静默管理"],
+  ...(can("alerts.handle") || can("alerts.manage")
+    ? [["silences", "静默管理"]]
+    : []),
 ] as [string, string][];
 const view = props.state ?? reactive(alertView(props.device, props.service));
 const filters = computed(() => view.filters);
@@ -124,13 +127,14 @@ function query() {
     q
   );
 }
+let disposed = false;
 let seq = 0,
   timer = 0,
   optionsAt = 0;
 async function load(force = false) {
   clearTimeout(timer);
   const id = ++seq;
-  if (document.hidden) return;
+  if (document.hidden || disposed) return;
   loading.value = true;
   error.value = "";
   const path = selected.value;
@@ -290,6 +294,7 @@ watch(
 document.addEventListener("visibilitychange", visible);
 document.addEventListener("keydown", key);
 onBeforeUnmount(() => {
+  disposed = true;
   seq++;
   clearTimeout(timer);
   document.removeEventListener("visibilitychange", visible);
@@ -642,6 +647,9 @@ onBeforeUnmount(() => {
             </div>
             <h2>{{ item.rule.name }}</h2>
             {{ item.device_name }} · {{ item.label }}
+            <small v-if="item.subject && item.subject !== item.label"
+              >对象 ID · {{ item.subject }}</small
+            >
           </div>
           <p v-if="!item.closed_at && !item.fresh" class="notice warning">
             数据待更新。保留最后一次证据，等待新的有效样本。
@@ -651,7 +659,9 @@ onBeforeUnmount(() => {
               >{{ templates[item.kind]?.title }} ·
               {{ measure(item.value, templates[item.kind]) }}</strong
             >
-            <p>{{ item.reason }}</p>
+            <p v-if="item.reason" :title="item.reason">
+              {{ reasonText(item.reason) }}
+            </p>
             <div>
               异常极值 {{ measure(item.peak, templates[item.kind]) }} ·
               {{ item.samples }} 次异常 · 持续 {{ duration(item) }}

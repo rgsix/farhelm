@@ -57,3 +57,54 @@ it("reads a notification separately from team acknowledgement and stops polling 
   await vi.advanceTimersByTimeAsync(30000);
   expect(request).toHaveBeenCalledTimes(n);
 });
+
+import AlertCenter from "../src/components/AlertCenter.vue";
+it("only offers authorized tabs and clears a revoked incident when it refreshes", async () => {
+  vi.useFakeTimers();
+  const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
+    if (path === "/alert-options")
+      return { devices: [], groups: [], templates: {} };
+    return {
+      items: [
+        {
+          id: "a",
+          rule: { name: "CPU" },
+          severity: "warning",
+          label: "private label",
+          device_name: "one",
+          value: 99,
+          kind: "cpu",
+          first_at: 1,
+          opened_at: 1,
+          last_at: 1,
+        },
+      ],
+      total: 1,
+    };
+  });
+  const w = mount(AlertCenter, {
+    props: {
+      device: "one",
+      user: {
+        role: "business",
+        username: "viewer",
+        device_scope: ["one"],
+        id: "u",
+        permissions: ["devices.read", "alerts.read", "metrics.read"],
+      },
+    },
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(w.text()).toContain("private label");
+    expect(w.text()).not.toMatch(/静默管理|批量确认|告警规则/);
+    request.mockRejectedValue(new Error("无权访问"));
+    await vi.advanceTimersByTimeAsync(10000);
+    await flushPromises();
+    expect(w.text()).not.toContain("private label");
+    expect(w.text()).toContain("无权访问");
+  } finally {
+    w.unmount();
+  }
+});

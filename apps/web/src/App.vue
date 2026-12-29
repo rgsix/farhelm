@@ -129,6 +129,7 @@ const alertState = ref(alertView()),
   alertCount = ref(0),
   alertRefresh = ref(0);
 const alertHint = ref<{
+  object?: string;
   unit?: string;
   sort?: "rss" | "cpu";
   health?: boolean;
@@ -144,6 +145,7 @@ function locateAlert(
 ) {
   openDevice(id, tab);
   alertHint.value = {
+    object: tab === "disks" || tab === "interfaces" ? subject : undefined,
     unit: tab === "services" ? subject : undefined,
     sort: kind === "memory" ? "rss" : "cpu",
   };

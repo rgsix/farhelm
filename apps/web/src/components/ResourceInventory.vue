@@ -12,6 +12,7 @@ const props = defineProps<{
   device: Device;
   kind: "interfaces" | "disks";
   links?: Links;
+  initial?: string;
 }>();
 const period = defineModel<Period>({ required: true });
 type Item = Resource & {
@@ -47,6 +48,7 @@ const { inventory, selected, current, historic, error } = useInventory<Item>(
   props.device.id,
   props.kind,
   () => (ssh.value ? props.device.host?.checked_at : props.device.host?.status),
+  props.initial,
 );
 const expand = ref(false);
 const veth = computed(

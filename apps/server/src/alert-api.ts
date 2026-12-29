@@ -609,6 +609,17 @@ export function registerAlertApi(
         groups: [...(engine.groups.get(id) ?? [])],
         ...(mg
           ? {
+              pending: permittedKinds(u).filter(
+                (k) =>
+                  d.connection_kind === "agent" &&
+                  k !== "offline" &&
+                  k !== "flaps" &&
+                  (!link ||
+                    (spec(k).target === "host" &&
+                      spec(k).permission === "metrics.read" &&
+                      link.metrics &&
+                      link.at === undefined)),
+              ),
               available: permittedKinds(u).filter((k) => {
                 const t = spec(k);
                 if (k === "offline" || k === "flaps")

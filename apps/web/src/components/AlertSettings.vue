@@ -64,8 +64,10 @@ function scope(r: Rule) {
         r.priority
       : (forDevice(r.target)?.name ?? "不可用设备");
 }
+let disposed = false;
 let seq = 0;
 async function load() {
+  if (disposed) return;
   const id = ++seq;
   try {
     const [rs, ws] = await Promise.all([
@@ -109,6 +111,7 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
+  disposed = true;
   seq++;
 });
 function create(kind = Object.keys(props.options.templates)[0]!, subject = "") {
@@ -157,7 +160,10 @@ const preview = computed(() => {
   );
   return {
     count: covered.length,
-    supported: covered.filter((i) => i.available?.includes(d.kind)).length,
+    supported: covered.filter(
+      (i) => i.available?.includes(d.kind) && !i.pending?.includes(d.kind),
+    ).length,
+    pending: covered.filter((i) => i.pending?.includes(d.kind)).length,
     conflict,
   };
 });
@@ -179,6 +185,7 @@ async function change(url: string, method: string, body: object) {
 }
 function save(r: Rule) {
   const { id, ...rule } = r;
+  if (rule.critical !== null) rule.level = "warning";
   if (rule.scope === "all") rule.target = "";
   if (rule.scope !== "device") rule.subject = "";
   return change("/alert-rules" + (id ? "/" + id : ""), id ? "PUT" : "POST", {
@@ -463,6 +470,19 @@ function createWindow() {
               v-model.number="draft.warning"
               required
           /></label>
+          <label class="ac-check"
+            ><input
+              type="checkbox"
+              :checked="draft.critical !== null"
+              @change="
+                draft.critical =
+                  draft.critical === null
+                    ? (tpl.critical ??
+                      (tpl.low ? draft.warning / 2 : draft.warning * 2))
+                    : null
+              "
+            />启用严重阈值</label
+          >
           <label v-if="draft.critical !== null"
             >严重阈值（{{ tpl.unit }}）<input
               type="number"
@@ -480,7 +500,7 @@ function createWindow() {
               required
           /></label>
         </template>
-        <label v-else
+        <label v-if="!tpl.unit || draft.critical === null"
           >级别<select v-model="draft.level">
             <option value="warning">警告</option>
             <option value="critical">严重</option>
@@ -524,7 +544,8 @@ function createWindow() {
         <strong>{{ threshold(draft, tpl) }}</strong>
         <p>
           覆盖 {{ preview.count }} 台 · 当前支持 {{ preview.supported }} 台 ·
-          待确认或暂不支持 {{ preview.count - preview.supported }} 台
+          待连接或采样 {{ preview.pending }} 台 · 不支持
+          {{ preview.count - preview.supported - preview.pending }} 台
         </p>
         <p v-if="preview.conflict" class="ac-warn">
           已有同范围同优先级规则，请编辑原规则或调整优先级。

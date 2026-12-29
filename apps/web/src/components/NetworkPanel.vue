@@ -40,7 +40,12 @@ const ResourceHistory = defineAsyncComponent(
 const ResourceInventory = defineAsyncComponent(
   () => import("./ResourceInventory.vue"),
 );
-const props = defineProps<{ device: Device; user: User; tab: DetailPage }>();
+const props = defineProps<{
+  device: Device;
+  user: User;
+  tab: DetailPage;
+  initial?: string;
+}>();
 const emit = defineEmits<{
   navigate: [tab: DetailPage];
   process: [owner: Owner];
@@ -478,6 +483,7 @@ onBeforeUnmount(() => {
         <ResourceInventory
           :device="device"
           kind="interfaces"
+          :initial="initial"
           :links="links"
           v-model="period"
         />

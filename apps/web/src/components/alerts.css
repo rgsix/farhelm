@@ -111,7 +111,7 @@
   accent-color: var(--teal);
   margin: 0;
 }
-.ac-bar select {
+.ac .ac-bar select {
   width: auto;
 }
 .ac-stats {

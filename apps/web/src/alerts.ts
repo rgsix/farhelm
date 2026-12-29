@@ -1,3 +1,4 @@
+import { healthReasons } from "./health-reasons";
 import { ApiError } from "./api/client";
 import type { DetailPage } from "./navigation";
 export interface Rule {
@@ -39,6 +40,7 @@ export type Options = {
     name: string;
     connection_kind: string;
     available?: string[];
+    pending?: string[];
     groups: string[];
   }[];
   groups: { id: string; name: string }[];
@@ -177,6 +179,20 @@ export function issue(e: unknown) {
     (e instanceof Error ? e.message : "请求未完成")
   );
 }
+const reasons: Record<string, string> = {
+  ...healthReasons,
+  active: "服务正在运行",
+  failed: "服务运行失败",
+  inactive: "服务已停止",
+  unknown: "未能读取服务状态",
+  changing: "服务正在切换状态",
+  targets_unreachable: "所有探测目标均不可达",
+  partial_unreachable: "部分探测目标不可达",
+  healthy: "探测成功",
+  agent: "Agent 容量快照",
+  ssh: "SSH 容量快照",
+};
+export const reasonText = (reason: string) => reasons[reason] ?? reason;
 export function locate(kind: string): [DetailPage, string, string] {
   if (["capacity", "free", "inode"].includes(kind))
     return [

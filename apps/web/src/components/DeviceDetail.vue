@@ -58,7 +58,7 @@ const props = withDefaults(
     user: User;
     ready?: boolean;
     tab?: DetailPage;
-    alertHint?: { unit?: string; sort?: "rss" | "cpu" };
+    alertHint?: { object?: string; unit?: string; sort?: "rss" | "cpu" };
   }>(),
   { ready: true },
 );
@@ -149,6 +149,14 @@ const canInspect = computed(
     hasPermission(props.user, "devices.read", props.device.id) &&
     hasPermission(props.user, "processes.read", props.device.id),
 );
+const alertObject = ref(props.alertHint?.object);
+watch(
+  () => props.tab,
+  (_, prev) => {
+    if (prev === "disks" || prev === "interfaces")
+      alertObject.value = undefined;
+  },
+);
 const initialSort = ref<"cpu" | "rss">(props.alertHint?.sort ?? "cpu");
 function locateAlert(
   _id: string,
@@ -156,6 +164,8 @@ function locateAlert(
   subject?: string,
   kind?: string,
 ) {
+  alertObject.value =
+    tab === "disks" || tab === "interfaces" ? subject : undefined;
   if (tab === "services" && subject) fromProcess(subject);
   else if (tab === "processes") inspect(kind === "memory" ? "rss" : "cpu");
   else emit("navigate", tab);
@@ -677,6 +687,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <MountInventory
+      :initial="alertObject"
       v-if="ready && canRead && tab === 'disks'"
       v-model="mountPeriod"
       :device="device.id"
@@ -686,6 +697,7 @@ onBeforeUnmount(() => {
       @short="supportsShort = $event"
     />
     <NetworkPanel
+      :initial="alertObject"
       v-if="
         ready &&
         networkView &&

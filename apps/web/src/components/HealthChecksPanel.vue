@@ -39,22 +39,7 @@ const labels = {
   unknown: "未知",
   disabled: "已停用",
 };
-const reasons: Record<string, string> = {
-  OK: "检查通过",
-  DISABLED: "已停用",
-  DEVICE_OFFLINE: "设备离线，等待重新连接",
-  AGENT_UPDATE_REQUIRED: "请更新 Agent 后启用探测",
-  AWAITING_RESULT: "等待新结果（尚未探测或结果已过期）",
-  HTTP_REQUEST_FAILED: "HTTP 连接或 TLS 校验失败",
-  HTTP_STATUS_MISMATCH: "HTTP 状态码不符合预期",
-  HTTP_BODY_MISMATCH: "响应未包含预期文本",
-  HTTP_BODY_LIMIT: "响应正文超过 64 KiB 检查范围",
-  HTTP_BODY_FAILED: "响应正文读取失败",
-  TCP_CONNECT_FAILED: "TCP 端口连接失败",
-  SERVICE_INACTIVE: "服务未运行或不存在",
-  SYSTEMD_UNAVAILABLE: "当前设备无法使用 systemd 检查",
-  TIMEOUT: "探测超时",
-};
+import { healthReasons as reasons } from "../health-reasons";
 function report(e: unknown) {
   const text = e instanceof Error ? e.message : "操作失败";
   error.value = text.includes("HEALTH_CONFIG_CHANGED_RELOAD")

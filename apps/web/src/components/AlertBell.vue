@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../api/client";
 import { label, type Notice } from "../alerts";
 import { formatTime } from "../model";
@@ -16,12 +16,27 @@ const box = ref<Inbox>(),
   open = ref(false),
   failed = ref(false),
   root = ref<HTMLElement>();
+// Collapse large bursts in a single minute, keeping every notification independently readable.
+const groups = computed(() => {
+  const batches = new Map<number, Inbox["items"]>();
+  for (const notice of box.value?.items ?? []) {
+    const slot = Math.floor(notice.at / 60000);
+    if (!batches.has(slot)) batches.set(slot, []);
+    batches.get(slot)!.push(notice);
+  }
+  return [...batches].map(([slot, items]) => ({
+    slot,
+    items,
+    unread: items.filter((i) => !i.seen).length,
+  }));
+});
+let disposed = false;
 let seq = 0,
   timer = 0;
 async function update(full = false) {
   clearTimeout(timer);
   const id = ++seq;
-  if (document.hidden) return;
+  if (document.hidden || disposed) return;
   const after = !full && !open.value ? box.value?.cursor : 0;
   try {
     const data = await api.request<Inbox>(
@@ -55,6 +70,7 @@ async function read(item?: Notice) {
       method: "POST",
       body: { v: 1, ...(item ? { id: item.id } : { through: cursor }) },
     });
+    if (disposed) return;
     if (item) {
       open.value = false;
       emit("open", item.alert_id);
@@ -82,6 +98,7 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(() => {
+  disposed = true;
   seq++;
   clearTimeout(timer);
   document.removeEventListener("pointerdown", outside);
@@ -130,25 +147,37 @@ onBeforeUnmount(() => {
         告警更新受限，请稍后刷新。
       </p>
       <p v-if="!box?.items.length" class="muted">暂无可见通知</p>
-      <button
-        v-for="item in box?.items"
-        :key="item.id"
-        class="bell-item"
-        @click="read(item)"
+      <component
+        v-for="g in groups"
+        :key="g.slot"
+        :is="g.items.length >= 3 ? 'details' : 'div'"
       >
-        <i
-          :class="[
-            item.event === 'recovered' ? 'ok' : item.severity,
-            { seen: item.seen },
-          ]"
-        ></i>
-        <span
-          ><strong>{{ item.device_name }} · {{ label(item.event) }}</strong
-          ><br />{{ item.name }} {{ item.label }}<br /><small>{{
-            formatTime(item.at)
-          }}</small></span
+        <summary v-if="g.items.length >= 3">
+          {{ formatTime(g.slot * 60000) }} · {{ g.items.length }} 条通知，{{
+            g.unread
+          }}
+          条未读
+        </summary>
+        <button
+          v-for="item in g.items"
+          :key="item.id"
+          class="bell-item"
+          @click="read(item)"
         >
-      </button>
+          <i
+            :class="[
+              item.event === 'recovered' ? 'ok' : item.severity,
+              { seen: item.seen },
+            ]"
+          ></i>
+          <span
+            ><strong>{{ item.device_name }} · {{ label(item.event) }}</strong
+            ><br />{{ item.name }} {{ item.label }}<br /><small>{{
+              formatTime(item.at)
+            }}</small></span
+          >
+        </button>
+      </component>
       <button
         class="text-button"
         @click="
@@ -208,6 +237,12 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
+}
+.bell-menu summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--teal);
+  padding: 9px 0;
 }
 .bell-item {
   display: flex;

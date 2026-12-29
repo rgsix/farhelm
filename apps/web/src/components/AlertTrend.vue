@@ -34,6 +34,8 @@ const metrics: Record<string, [Kind, string]> = {
   swap: ["host", "swap_percent"],
   capacity: ["mounts", "used_percent"],
   inode: ["mounts", "inode_percent"],
+  free: ["mounts", "available_bytes"],
+  load: ["host", "load_5"],
   rx: ["interfaces", "rx_bytes_per_sec"],
   tx: ["interfaces", "tx_bytes_per_sec"],
   retransmits: ["network", "retransmits"],
@@ -77,6 +79,11 @@ async function render() {
       if (revision !== seq) return;
       const points = hist.series.find((s) => s.metric === key)?.points ?? [];
       step = hist.step_ms;
+      const cores = new Map(
+        hist.series
+          .find((s) => s.metric === "cpu_count")
+          ?.points.map((p) => [p.at, p.avg]),
+      );
       const map = new Map(points.map((p) => [p.at, p.avg]));
       const start = points[0]?.at ?? 0,
         end = points.at(-1)?.at ?? 0;
@@ -90,6 +97,12 @@ async function render() {
       );
       const data = times.map((at) => {
         const n = map.get(at);
+        if (n !== undefined && a.kind === "free")
+          return Number((n / 1e9).toFixed(2));
+        if (n !== undefined && a.kind === "load") {
+          const cpu = cores.get(at);
+          return cpu ? Number((n / cpu).toFixed(2)) : null;
+        }
         return n === undefined
           ? null
           : Number(

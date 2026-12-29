@@ -10,6 +10,7 @@ const ResourceHistory = defineAsyncComponent(
 const mountPeriod = defineModel<Period>({ required: true });
 const props = defineProps<{
   files?: boolean;
+  initial?: string;
   device: string;
   checked?: number | null;
 }>();
@@ -32,6 +33,7 @@ const { inventory, error, selected, current, historic } = useInventory<Mount>(
   props.device,
   "mounts",
   () => props.checked,
+  props.initial,
 );
 watch(inventory, (v) => emit("short", !!v?.supports_short));
 function risk(item: Mount) {
