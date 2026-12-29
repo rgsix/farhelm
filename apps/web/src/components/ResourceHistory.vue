@@ -477,7 +477,7 @@ onBeforeUnmount(() => {
             <tbody>
               <tr v-for="s in result.series" :key="s.metric">
                 <th>{{ names[s.metric] }}</th>
-                <td>
+                <td data-label="选中">
                   {{
                     display(
                       s.metric,
@@ -485,19 +485,19 @@ onBeforeUnmount(() => {
                     )
                   }}
                 </td>
-                <td>
+                <td data-label="最近读数">
                   {{ display(s.metric, s.last)
                   }}<small>{{ formatTime(s.last_at) }}</small>
                 </td>
-                <td>{{ display(s.metric, s.avg) }}</td>
-                <td>{{ display(s.metric, s.min) }}</td>
-                <td>
+                <td data-label="平均">{{ display(s.metric, s.avg) }}</td>
+                <td data-label="最低">{{ display(s.metric, s.min) }}</td>
+                <td data-label="峰值 · 点击定位">
                   <button class="text-button" @click="locate(s.peak_at)">
                     {{ display(s.metric, s.max)
                     }}<small>{{ formatTime(s.peak_at) }}</small>
                   </button>
                 </td>
-                <td>
+                <td :data-label="kind === 'mounts' ? '快照数' : '覆盖率'">
                   {{
                     kind === "mounts"
                       ? s.count
@@ -575,6 +575,44 @@ small {
   font-weight: 600;
 }
 @media (max-width: 600px) {
+  table,
+  tbody,
+  tr {
+    display: block;
+    width: 100%;
+  }
+  thead {
+    display: none;
+  }
+  tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  th,
+  td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  th {
+    grid-column: 1/-1;
+    color: var(--navy);
+    font-size: 14px;
+  }
+  td::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 11px;
+  }
   .trends {
     padding: 12px;
   }

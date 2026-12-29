@@ -19,6 +19,10 @@ const MountInventory = defineAsyncComponent(
   () => import("./MountInventory.vue"),
 );
 const supportsShort = ref(false);
+const blockView = ref(false);
+const ResourceInventory = defineAsyncComponent(
+  () => import("./ResourceInventory.vue"),
+);
 const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
@@ -62,6 +66,7 @@ const pages = computed(
       { id: undefined, label: "概览", visible: true },
       { id: "performance", label: "性能", visible: canRead.value },
       { id: "disks", label: "磁盘", visible: true },
+      { id: "interfaces", label: "网卡", visible: canRead.value },
       {
         id: "workbench",
         label: "操作台",
@@ -301,7 +306,28 @@ onBeforeUnmount(() => {
       :device="device"
       :user="user"
     />
-    <div v-if="!tab || tab === 'disks'" class="detail-grid">
+    <div
+      v-if="ready && canRead && tab === 'disks'"
+      class="detail-tabs"
+      aria-label="磁盘指标"
+    >
+      <button
+        :aria-current="!blockView ? 'page' : undefined"
+        @click="blockView = false"
+      >
+        容量与 inode
+      </button>
+      <button
+        :aria-current="blockView ? 'page' : undefined"
+        @click="blockView = true"
+      >
+        磁盘 I/O
+      </button>
+    </div>
+    <div
+      v-if="!tab || (tab === 'disks' && (!blockView || !canRead))"
+      class="detail-grid"
+    >
       <section class="panel disk-card" aria-label="磁盘总占用">
         <header class="panel-heading">
           <div>
@@ -479,10 +505,21 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <MountInventory
-      v-if="ready && canRead && tab === 'disks'"
+      v-if="ready && canRead && tab === 'disks' && !blockView"
       :device="device.id"
       :checked="disk?.checked_at"
       @short="supportsShort = $event"
+    />
+    <ResourceInventory
+      v-if="
+        ready &&
+        canRead &&
+        (tab === 'interfaces' || (tab === 'disks' && blockView))
+      "
+      :key="tab"
+      :device="device"
+      :kind="tab"
+      v-model="period"
     />
   </section>
 </template>

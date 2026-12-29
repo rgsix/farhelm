@@ -31,6 +31,15 @@ const proxyOptions = target
   : undefined;
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/zrender/")) return "chart-renderer";
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     https:

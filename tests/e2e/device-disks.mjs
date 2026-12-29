@@ -324,6 +324,11 @@ try {
     viewport: { width: 1440, height: 1000 },
   });
   const errors = [];
+  const chartAssets = [];
+  page.on("request", (r) => {
+    if (/\/(ResourceHistory|chart-renderer)-.*\.js$/.test(r.url()))
+      chartAssets.push(r.url());
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${frontend.address().port}`);
   await page.getByLabel("账号", { exact: true }).fill("admin");
@@ -359,6 +364,7 @@ try {
     page
       .getByRole("navigation", { name: "设备页面" })
       .getByRole("button", { name, exact: true });
+  assert.equal(chartAssets.length, 0, "charts stay out of overview");
   await tab("性能").click();
   await page.waitForURL("**/#/devices/" + agentId + "/performance");
   await page.locator(".plot canvas").first().waitFor();
@@ -366,6 +372,20 @@ try {
   await page.getByRole("button", { name: "继续刷新" }).waitFor();
   await page.getByRole("button", { name: "24 小时", exact: true }).click();
   await page.getByText(/每 300 秒一组/).waitFor();
+  await page.getByLabel("曲线统计").selectOption("max");
+  await page.locator(".trends tbody button").first().click();
+  await page.locator(".trends input[type=range]").press("ArrowLeft");
+  const plot = await page.locator(".plot").boundingBox();
+  await page.mouse.move(plot.x + 80, plot.y + plot.height - 20);
+  await page.mouse.down();
+  await page.mouse.move(plot.x + plot.width / 2, plot.y + plot.height - 20, {
+    steps: 12,
+  });
+  await page.mouse.up();
+  await page
+    .getByRole("button", { name: "回到实时", exact: true })
+    .waitFor({ timeout: 5000 });
+  await page.getByText(/已固定时间/).waitFor();
   await page.screenshot({
     path: join(out, "device-performance.png"),
     fullPage: true,
@@ -385,6 +405,17 @@ try {
     (await api("GET", `/devices/${agentId}/disk`)).interval_hours,
     0.25,
   );
+  await page.getByRole("button", { name: "磁盘 I/O", exact: true }).click();
+  await page
+    .getByRole("region", { name: "块设备明细" })
+    .locator("button")
+    .first()
+    .waitFor();
+  await page.locator(".plot canvas").first().waitFor();
+  await page.screenshot({
+    path: join(out, "device-blocks.png"),
+    fullPage: true,
+  });
   await page.goBack();
   await page.waitForURL("**/#/devices/" + agentId + "/performance");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -445,6 +476,31 @@ try {
     path: join(out, "device-resources-ssh.png"),
     fullPage: true,
   });
+  await tab("网卡").click();
+  const interfaces = page.getByRole("region", { name: "网卡明细" });
+  await interfaces.getByText("累计收 / 发", { exact: true }).first().waitFor();
+  assert.equal(await page.locator(".plot").count(), 0);
+  await page.getByRole("button", { name: "选择其他设备" }).click();
+  await page.getByRole("radio", { name: "其他设备 磁盘验证 Agent" }).click();
+  await page.waitForURL("**/#/devices/" + agentId + "/interfaces");
+  await page.getByText(/有效区间接收/).waitFor();
+  await page.locator(".plot canvas").first().waitFor();
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    "mobile interface fits",
+  );
+  await page.screenshot({
+    path: join(out, "device-interfaces-mobile.png"),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "选择其他设备" }).click();
+  await page.getByRole("radio", { name: "其他设备 磁盘验证 SSH" }).click();
+  await page.waitForURL("**/#/devices/" + sshId + "/interfaces");
+  await interfaces.getByText("累计收 / 发", { exact: true }).first().waitFor();
+  assert.equal(await page.locator(".plot").count(), 0);
+  await tab("概览").click();
   await page.getByRole("button", { name: "选择其他设备" }).click();
   // Selecting the radio immediately unmounts it and navigates to the new device.
   await page.getByRole("radio", { name: "其他设备 磁盘验证 Agent" }).click();

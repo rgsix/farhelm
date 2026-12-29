@@ -62,7 +62,7 @@ export const chartGroups: Record<Kind, [string, string[]][]> = {
   interfaces: [
     ["吞吐", ["rx_bytes_per_sec", "tx_bytes_per_sec"]],
     ["包速率", ["rx_packets_per_sec", "tx_packets_per_sec"]],
-    ["区间新增", ["rx_errors", "tx_errors", "rx_dropped", "tx_dropped"]],
+    ["每次采样新增", ["rx_errors", "tx_errors", "rx_dropped", "tx_dropped"]],
   ],
 };
 export const names: Record<string, string> = {
