@@ -1,10 +1,12 @@
 # Farhelm · 遥舵
 
-[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [版本更新记录](CHANGELOG.md)
+[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [v0.3.2 进程管理规划](docs/roadmap-v0.3.2.md) · [版本更新记录](CHANGELOG.md)
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
 **分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，当前正式版为 **v0.2.24**（Agent v0.2.24）。
+
+**v0.3.2 开发版**增加[实时进程管理](docs/processes.md)。可从性能页按 CPU 或内存定位当前进程，查看父子关系、关联服务和最近 5 分钟趋势。受控结束只针对单个已核验的进程，强制结束需要独立权限和二次确认。纯 SSH 设备和 API Token 的进程接口只读。
 
 **v0.3.1 开发版**在[服务器概览与资源快照](docs/host-metrics.md)基础上增加[七天历史、磁盘与网卡明细](docs/resource-history.md)。平台升级后即可积累 v0.3.0 Agent 的整机指标。新版 Agent 支持挂载点、inode、块设备 I/O 和单网卡流量。纯 SSH 性能快照按需读取。普通角色和 API Token 需显式授予 `metrics.read` 和 `devices.read`。
 
