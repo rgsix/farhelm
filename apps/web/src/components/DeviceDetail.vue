@@ -56,6 +56,7 @@ const canManageScripts = computed(() =>
 const emit = defineEmits<{
   close: [];
   changed: [];
+  install: [];
   task: [id: string];
   audit: [id: string];
   navigate: [tab?: DetailPage];
@@ -67,6 +68,18 @@ const canRead = computed(
     hasPermission(props.user, "metrics.read", props.device.id),
 );
 import { newServiceFilters } from "../services";
+const FilePanel = defineAsyncComponent(() => import("./FilePanel.vue"));
+const canFiles = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "devices.read", props.device.id) &&
+    hasPermission(props.user, "files.read", props.device.id),
+);
+const locationHint = ref<{ path: string; mount: boolean }>();
+function browse(path: string, mount: boolean) {
+  locationHint.value = { path, mount };
+  emit("navigate", "files");
+}
 const ServicePanel = defineAsyncComponent(() => import("./ServicePanel.vue"));
 const canServices = computed(
   () =>
@@ -80,6 +93,7 @@ const serviceUnit = ref(""),
 watch(
   () => props.device.id,
   () => {
+    locationHint.value = undefined;
     serviceUnit.value = "";
     processService.value = "";
     serviceFilters.value = newServiceFilters();
@@ -115,6 +129,7 @@ const pages = computed(
       { id: "interfaces", label: "网卡", visible: canRead.value },
       { id: "processes", label: "进程", visible: canInspect.value },
       { id: "services", label: "服务", visible: canServices.value },
+      { id: "files", label: "文件", visible: canFiles.value },
       {
         id: "workbench",
         label: "操作台",
@@ -334,7 +349,17 @@ onBeforeUnmount(() => {
     >
       历史存储受限，部分样本可能缺失。
     </p>
+    <FilePanel
+      v-if="tab === 'files' && ready && canFiles"
+      :key="device.id"
+      :user="user"
+      :device="device"
+      :start="locationHint"
+      @consume="locationHint = undefined"
+      @install="emit('install')"
+    />
     <ServicePanel
+      @files="browse($event, false)"
       v-if="tab === 'services' && ready && canServices"
       :key="device.id"
       :device="device"
@@ -587,6 +612,8 @@ onBeforeUnmount(() => {
       v-model="mountPeriod"
       :device="device.id"
       :checked="disk?.checked_at"
+      :files="canFiles && device.connection_kind !== 'ssh'"
+      @files="browse($event, true)"
       @short="supportsShort = $event"
     />
     <ResourceInventory

@@ -26,6 +26,7 @@ import ServiceActions from "./ServiceActions.vue";
 import ServiceSettings from "./ServiceSettings.vue";
 const props = defineProps<{ device: Device; user: User }>();
 const emit = defineEmits<{
+  files: [path: string];
   task: [id: string];
   audit: [id: string];
   processes: [unit: string];
@@ -484,7 +485,20 @@ onBeforeUnmount(() => {
             <dt>用户 / 组</dt>
             <dd>{{ detail.user || "默认" }} / {{ detail.group || "默认" }}</dd>
             <dt>配置路径</dt>
-            <dd>{{ detail.path || "—" }}</dd>
+            <dd>
+              {{ detail.path || "—" }}
+              <button
+                v-if="
+                  detail.path &&
+                  !ssh &&
+                  hasPermission(user, 'files.read', device.id)
+                "
+                class="button small secondary"
+                @click="emit('files', detail.path)"
+              >
+                查看文件
+              </button>
+            </dd>
             <dt>最近结果</dt>
             <dd>
               {{ detail.result || "—" }} · code {{ detail.exit_code ?? "—" }} /

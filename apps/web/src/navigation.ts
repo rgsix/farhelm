@@ -16,6 +16,7 @@ export const detailPages = [
   "interfaces",
   "processes",
   "services",
+  "files",
   "workbench",
   "activity",
 ] as const;

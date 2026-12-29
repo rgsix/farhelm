@@ -290,6 +290,79 @@ try {
   assertValid("tasks-response", await call("/tasks"));
   for (const a of (await call("/audit")).audit) assertValid("audit", a);
   console.log("scoped tokens and file contracts passed");
+  browser = await chromium.launch();
+  const ui = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    acceptDownloads: true,
+    viewport: { width: 1440, height: 960 },
+  });
+  const errors = [];
+  ui.on("pageerror", (e) => errors.push(e.message));
+  ui.setDefaultTimeout(9000);
+  await ui.goto(
+    "https://127.0.0.1:" + port + "/#/devices/" + device.id + "/files",
+  );
+  await ui.getByLabel("账号", { exact: true }).fill("admin");
+  await ui.getByLabel("密码", { exact: true }).fill(password);
+  const button = (name) => ui.getByRole("button", { name, exact: true });
+  await button("登录 →").click();
+  const panel = ui.locator(".explorer");
+  const shot = async (suffix) => {
+    if (process.env.FLEET_FILE_TEST_SHOTS)
+      await ui.screenshot({
+        path: process.env.FLEET_FILE_TEST_SHOTS + "-" + suffix + ".png",
+        fullPage: true,
+      });
+  };
+  try {
+    await expect(panel.locator("tbody")).toContainText("中文 配置.yaml");
+    await shot("1440");
+    await panel
+      .locator("button.entry")
+      .filter({ hasText: "中文 配置.yaml" })
+      .click();
+    await expect(ui.locator(".cm-content")).toContainText("hello");
+    await button("搜索内容").click();
+    await expect(ui.locator(".cm-search")).toBeVisible();
+    await button("关闭文件详情").click();
+    await panel.locator("button.entry").filter({ hasText: "archive" }).click();
+    await expect(panel).toContainText("此目录没有可见项目");
+    await panel.getByRole("button", { name: "上一级" }).click();
+    await panel.getByLabel("搜索当前目录").fill("yaml");
+    await panel.getByLabel("搜索当前目录").press("Enter");
+    await expect(panel.locator("tbody tr")).toHaveCount(1);
+    await panel.getByLabel("搜索当前目录").fill("");
+    await panel.getByLabel("搜索当前目录").press("Enter");
+    await expect(panel.locator("tbody")).toContainText("large.log");
+    await ui.setViewportSize({ width: 390, height: 844 });
+    await shot("390");
+    assert.equal(
+      await ui.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await panel
+      .locator("button.entry")
+      .filter({ hasText: "中文 配置.yaml" })
+      .click();
+    await expect(ui.locator(".cm-content")).toContainText("hello");
+    await button("关闭文件详情").click();
+    await ui.setViewportSize({ width: 1440, height: 960 });
+    await button("目录授权").click();
+    await button("调整授权").click();
+    await expect(ui.getByLabel("主机绝对路径")).toHaveValue("/tmp/files");
+    await button("检查并保存").click();
+    await expect(panel.locator("tbody")).toContainText("large.log");
+    console.log(
+      "desktop, mobile, editor preview, navigation and directory grants passed",
+    );
+    assert.deepEqual(errors, []);
+  } catch (e) {
+    await shot("failed");
+    console.error(errors);
+    throw e;
+  }
 } finally {
   await browser?.close();
   if (started) docker("rm", "-f", name);

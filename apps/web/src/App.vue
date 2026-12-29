@@ -1254,6 +1254,7 @@ onBeforeUnmount(() => {
           v-model:mount-period="mountPeriod"
           @navigate="openDevice(detailDevice!.id, $event)"
           @task="selectTask($event)"
+          @install="handleDeviceAction('install', detailDevice!)"
           @audit="serviceAudit"
           :user="user"
           :ready="currentReady"

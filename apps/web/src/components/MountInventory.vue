@@ -8,8 +8,12 @@ const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
 const mountPeriod = defineModel<Period>({ required: true });
-const props = defineProps<{ device: string; checked?: number | null }>();
-const emit = defineEmits<{ short: [value: boolean] }>();
+const props = defineProps<{
+  files?: boolean;
+  device: string;
+  checked?: number | null;
+}>();
+const emit = defineEmits<{ files: [path: string]; short: [value: boolean] }>();
 type Mount = Resource & {
   source: string;
   fs: string;
@@ -133,6 +137,13 @@ function risk(item: Mount) {
       >
       <p v-if="selected">
         查看趋势 · {{ current?.name ?? historic?.name }}
+        <button
+          v-if="files && current"
+          class="button small secondary"
+          @click="emit('files', current.name)"
+        >
+          浏览授权目录
+        </button>
         {{ historic ? "（不在当前快照中）" : "" }}
       </p>
     </template>
