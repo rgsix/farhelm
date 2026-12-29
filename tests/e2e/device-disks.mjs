@@ -406,6 +406,7 @@ try {
     0.25,
   );
   await page.getByRole("button", { name: "磁盘 I/O", exact: true }).click();
+  await page.waitForURL("**/#/devices/" + agentId + "/disk-io");
   await page
     .getByRole("region", { name: "块设备明细" })
     .locator("button")
@@ -416,6 +417,8 @@ try {
     path: join(out, "device-blocks.png"),
     fullPage: true,
   });
+  await page.goBack();
+  await page.waitForURL("**/#/devices/" + agentId + "/disks");
   await page.goBack();
   await page.waitForURL("**/#/devices/" + agentId + "/performance");
   await page.setViewportSize({ width: 390, height: 844 });

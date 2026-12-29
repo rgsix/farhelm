@@ -12,6 +12,7 @@ export type View = (typeof views)[number];
 export const detailPages = [
   "performance",
   "disks",
+  "disk-io",
   "interfaces",
   "workbench",
   "activity",

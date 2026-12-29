@@ -19,7 +19,11 @@ const MountInventory = defineAsyncComponent(
   () => import("./MountInventory.vue"),
 );
 const supportsShort = ref(false);
-const blockView = ref(false);
+const blockView = computed(() => props.tab === "disk-io");
+const activeTab = computed(() => (blockView.value ? "disks" : props.tab));
+const mountPeriod = defineModel<Period>("mountPeriod", {
+  default: () => ({ range: "7d" }),
+});
 const ResourceInventory = defineAsyncComponent(
   () => import("./ResourceInventory.vue"),
 );
@@ -247,7 +251,7 @@ onBeforeUnmount(() => {
       <template v-for="page in pages" :key="page.label"
         ><button
           v-if="page.visible"
-          :aria-current="tab === page.id ? 'page' : undefined"
+          :aria-current="activeTab === page.id ? 'page' : undefined"
           @click="emit('navigate', page.id)"
         >
           {{ page.label }}
@@ -255,7 +259,10 @@ onBeforeUnmount(() => {
       >
     </nav>
     <p
-      v-if="!pages.some((p) => p.id === tab && p.visible)"
+      v-if="
+        (blockView && !canRead) ||
+        !pages.some((p) => p.id === activeTab && p.visible)
+      "
       class="notice warning"
     >
       当前设备或账号不支持查看此页面。
@@ -265,7 +272,7 @@ onBeforeUnmount(() => {
         (!tab ||
           tab === 'performance' ||
           (device.host?.source === 'ssh' &&
-            (tab === 'disks' || tab === 'interfaces'))) &&
+            (activeTab === 'disks' || tab === 'interfaces'))) &&
         ready &&
         device.host &&
         !device.revoked_at &&
@@ -307,27 +314,24 @@ onBeforeUnmount(() => {
       :user="user"
     />
     <div
-      v-if="ready && canRead && tab === 'disks'"
+      v-if="ready && canRead && activeTab === 'disks'"
       class="detail-tabs"
       aria-label="磁盘指标"
     >
       <button
         :aria-current="!blockView ? 'page' : undefined"
-        @click="blockView = false"
+        @click="emit('navigate', 'disks')"
       >
         容量与 inode
       </button>
       <button
         :aria-current="blockView ? 'page' : undefined"
-        @click="blockView = true"
+        @click="emit('navigate', 'disk-io')"
       >
         磁盘 I/O
       </button>
     </div>
-    <div
-      v-if="!tab || (tab === 'disks' && (!blockView || !canRead))"
-      class="detail-grid"
-    >
+    <div v-if="!tab || tab === 'disks'" class="detail-grid">
       <section class="panel disk-card" aria-label="磁盘总占用">
         <header class="panel-heading">
           <div>
@@ -505,20 +509,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <MountInventory
-      v-if="ready && canRead && tab === 'disks' && !blockView"
+      v-if="ready && canRead && tab === 'disks'"
+      v-model="mountPeriod"
       :device="device.id"
       :checked="disk?.checked_at"
       @short="supportsShort = $event"
     />
     <ResourceInventory
-      v-if="
-        ready &&
-        canRead &&
-        (tab === 'interfaces' || (tab === 'disks' && blockView))
-      "
+      v-if="ready && canRead && (tab === 'interfaces' || blockView)"
       :key="tab"
       :device="device"
-      :kind="tab"
+      :kind="blockView ? 'disks' : 'interfaces'"
       v-model="period"
     />
   </section>

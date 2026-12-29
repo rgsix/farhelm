@@ -89,6 +89,7 @@ const initialRoute = readAppRoute();
 const detailDeviceId = ref<string | null>(initialRoute?.deviceId ?? null);
 const detailTab = ref<DetailPage | undefined>(initialRoute?.tab);
 const resourcePeriod = ref<Period>({ range: "1h" });
+const mountPeriod = ref<Period>({ range: "7d" });
 const detailResource = useDeviceResource(detailDeviceId);
 const detailDevice = detailResource.device;
 
@@ -742,7 +743,10 @@ function navigateTo(route: AppRoute, replace = false) {
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
   detailTab.value = route.deviceId ? route.tab : undefined;
-  if (!route.deviceId) resourcePeriod.value = { range: "1h" };
+  if (!route.deviceId) {
+    resourcePeriod.value = { range: "1h" };
+    mountPeriod.value = { range: "7d" };
+  }
   const hash = routeHash(route);
   if (window.location.hash !== hash)
     window.history[replace ? "replaceState" : "pushState"](
@@ -1241,6 +1245,7 @@ onBeforeUnmount(() => {
           :device="detailDevice"
           :tab="detailTab"
           v-model:period="resourcePeriod"
+          v-model:mount-period="mountPeriod"
           @navigate="openDevice(detailDevice!.id, $event)"
           :user="user"
           :ready="currentReady"

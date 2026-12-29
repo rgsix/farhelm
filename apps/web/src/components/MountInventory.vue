@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { Period } from "../resource-history";
-import { defineAsyncComponent, watch, ref } from "vue";
+import { defineAsyncComponent, watch } from "vue";
 import { formatTime } from "../model";
 import { diskBytes } from "../disk";
 import { useInventory, type Resource } from "../composables/useInventory";
 const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
-const mountPeriod = ref<Period>({ range: "7d" });
+const mountPeriod = defineModel<Period>({ required: true });
 const props = defineProps<{ device: string; checked?: number | null }>();
 const emit = defineEmits<{ short: [value: boolean] }>();
 type Mount = Resource & {
