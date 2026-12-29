@@ -21,7 +21,7 @@ const usage = {
   available_bytes: 1331200,
   filesystem_count: 2,
 };
-function fixture() {
+function fixture(mounts = false) {
   const root = mkdtempSync(join(tmpdir(), "farhelm-disk-"));
   const store = new Store(root),
     app = Fastify();
@@ -78,6 +78,7 @@ function fixture() {
         ? undefined
         : {
             connectionId: "connection",
+            mounts,
             send(type, body) {
               assert.equal(type, "agent.disk.request");
               assertValid("envelope", { v: 1, type, body });
@@ -334,6 +335,44 @@ test("24-hour default and explicit intervals schedule only when due; readers can
   }
 });
 
+test("only an active capable Agent can enable sub-hour collection and losing it never schedules SSH", async () => {
+  const f = fixture(true);
+  try {
+    const plan = (minutes: number, revision: number) =>
+      f.api("PUT", "d0", { v: 1, revision, interval_hours: minutes / 60 });
+    assert.equal((await plan(30, 0)).json().interval_hours, 0.5);
+    assert.equal((await plan(15, 1)).json().interval_hours, 0.25);
+    f.advance(15 * 60000);
+    f.disks.tick();
+    await f.waitFrames(1);
+    assert.equal(f.frames[0]!.body.include_mounts, true);
+    const body = {
+      request_id: f.frames[0]!.body.request_id,
+      usage,
+      error: null,
+      mounts: "F /dev/vda ext4 100 99 0 100 60 40 /data\nDONE\n",
+    };
+    assertValid("envelope", { v: 1, type: "agent.disk.result", body });
+    f.disks.receive("d0", "connection", body);
+    await immediate();
+    assert.equal(f.disks.mounts("d0").items[0].used_percent, 99);
+    assert.deepEqual((await f.api("GET")).json().usage, usage);
+    f.useSsh();
+    assert.equal((await plan(30, 2)).statusCode, 400);
+    f.advance(15 * 60000);
+    f.disks.tick();
+    await immediate();
+    assert.equal(f.sshCalls, 0);
+    assert.equal(f.disks.mounts("d0").stale, true);
+    assert.equal((await plan(60, 2)).statusCode, 200);
+    f.advance(3600000);
+    f.disks.tick();
+    await immediate();
+    assert.equal(f.sshCalls, 1);
+  } finally {
+    await f.close();
+  }
+});
 test("manual refresh bypasses cache and failure cooldown and joins an in-flight Agent collection", async () => {
   const f = fixture();
   const manual = { v: 1, force: true };

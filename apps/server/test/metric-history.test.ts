@@ -142,3 +142,29 @@ test("an unavailable history file fails the query without throwing in the sample
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("queue and high-churn interface catalogs stay bounded while host samples remain available", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fh-churn-")),
+    store = new MetricHistory(dir);
+  try {
+    store.append(...Array.from({ length: 4097 }, () => row(t, 100)));
+    assert.equal(store.state, "degraded");
+    store.append(
+      ...Array.from({ length: 257 }, (_, i): MetricRecord => ({
+        ...row(t, 0),
+        kind: "interfaces",
+        values: { rx_bytes_per_sec: null },
+        id: "net-" + i,
+        name: "veth" + i,
+      })),
+      row(t, 25),
+    );
+    assert.equal((await store.catalog("one", "interfaces")).length, 256);
+    assert.equal(
+      (await store.read(historyQuery("one", "host", {}))).series[0].last,
+      25,
+    );
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
