@@ -102,6 +102,48 @@ impl Query {
 fn step(name: &str, at: Instant, ok: bool, reason: &str, code: Option<u16>) -> Value {
     json!({"stage":name,"ok":ok,"duration_ms":at.elapsed().as_millis().min(15000),"reason":reason,"status":code})
 }
+// Only inspect the already authenticated leaf. The certificate, issuer and
+// subject never leave the Agent. An unreadable date does not change TLS status.
+fn expires_at(leaf: &[u8]) -> Option<u64> {
+    use der::{
+        asn1::{AnyRef, GeneralizedTime, UtcTime},
+        Decode, Reader, SliceReader, Tag, Tagged,
+    };
+    fn sequence(bytes: &[u8]) -> Option<SliceReader<'_>> {
+        let seq = AnyRef::from_der(bytes).ok()?;
+        if seq.tag() != Tag::Sequence {
+            return None;
+        }
+        SliceReader::new(seq.value()).ok()
+    }
+    let mut cert = sequence(leaf)?;
+    let body = cert.decode::<AnyRef>().ok()?;
+    if body.tag() != Tag::Sequence {
+        return None;
+    }
+    let mut tbs = SliceReader::new(body.value()).ok()?;
+    if matches!(tbs.peek_tag().ok()?, Tag::ContextSpecific { .. }) {
+        tbs.decode::<AnyRef>().ok()?;
+    }
+    for tag in [Tag::Integer, Tag::Sequence, Tag::Sequence] {
+        if tbs.decode::<AnyRef>().ok()?.tag() != tag {
+            return None;
+        }
+    }
+    let validity = tbs.decode::<AnyRef>().ok()?;
+    if validity.tag() != Tag::Sequence {
+        return None;
+    }
+    let mut times = SliceReader::new(validity.value()).ok()?;
+    times.decode::<AnyRef>().ok()?;
+    let end = times.decode::<AnyRef>().ok()?;
+    let duration = match end.tag() {
+        Tag::UtcTime => end.decode_as::<UtcTime>().ok()?.to_unix_duration(),
+        Tag::GeneralizedTime => end.decode_as::<GeneralizedTime>().ok()?.to_unix_duration(),
+        _ => return None,
+    };
+    duration.as_secs().checked_mul(1000)
+}
 async fn measure(t: &Target, ca: Option<&[u8]>, out: &mut Vec<Value>) -> Result<()> {
     let literal = t.host.parse::<IpAddr>().is_ok();
     let at = Instant::now();
@@ -158,17 +200,23 @@ async fn measure(t: &Target, ca: Option<&[u8]>, out: &mut Vec<Value>) -> Result<
             .with_root_certificates(roots)
             .with_no_client_auth();
         let name = rustls::pki_types::ServerName::try_from(t.host.clone())?;
-        let ok = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
+        let handshake = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
             .connect(name, stream)
-            .await
-            .is_ok();
-        out.push(step(
-            "tls",
-            at,
-            ok,
-            if ok { "OK" } else { "TLS_FAILED" },
-            None,
-        ));
+            .await;
+        let ok = handshake.is_ok();
+        let mut tls_step = step("tls", at, ok, if ok { "OK" } else { "TLS_FAILED" }, None);
+        if let Ok(tls) = handshake {
+            if let Some(expiry) = tls
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|certs| certs.first())
+                .and_then(|cert| expires_at(cert.as_ref()))
+            {
+                tls_step["expires_at"] = json!(expiry);
+            }
+        }
+        out.push(tls_step);
         if !ok {
             return Ok(());
         }

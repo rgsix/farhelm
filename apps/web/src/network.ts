@@ -84,6 +84,7 @@ export type Mapping = {
 };
 export type Stage = {
   stage: string;
+  expires_at?: number;
   duration_ms: number;
   ok: boolean;
   reason: string;

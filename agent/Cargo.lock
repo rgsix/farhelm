@@ -285,6 +285,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
+ "der",
  "ed25519-dalek",
  "fs2",
  "futures-util",

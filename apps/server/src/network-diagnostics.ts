@@ -33,11 +33,12 @@ export function parseStages(data: unknown) {
     failed = false;
   return networkList(data, 5, (x) => {
     const s = object(x);
-    keys(s, ["stage", "ok", "duration_ms", "reason", "status"]);
+    keys(s, ["stage", "ok", "duration_ms", "reason", "status", "expires_at"]);
     const stage = str(s.stage, 1, 6),
       index = phases.indexOf(stage),
       reason = str(s.reason, 1, 32);
     if (
+      (s.expires_at !== undefined && (stage !== "tls" || !s.ok)) ||
       failed ||
       index <= last ||
       !reasons.includes(reason) ||
@@ -50,6 +51,9 @@ export function parseStages(data: unknown) {
     failed = !s.ok;
     return {
       stage,
+      ...(s.expires_at === undefined
+        ? {}
+        : { expires_at: integer(s.expires_at, 1, 253402300799999) }),
       ok: s.ok,
       reason,
       duration_ms: integer(s.duration_ms, 0, 15000),

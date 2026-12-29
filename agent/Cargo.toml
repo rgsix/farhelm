@@ -8,6 +8,7 @@ publish = false
 anyhow = "1"
 async-trait = "0.1"
 base64 = "0.22"
+der = "0.7"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 fs2 = "0.4"
 futures-util = { version = "0.3", features = ["sink"] }

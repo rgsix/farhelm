@@ -222,7 +222,11 @@ FIXTURE
         interval_secs: 60,
         timeout_ms: 3000,
         failure_threshold: 1,
-        targets: [url, "https://127.0.0.1:19090/"],
+        targets: [
+          url,
+          "https://127.0.0.1:19090/",
+          "https://host.docker.internal:" + port + "/",
+        ],
       },
     },
     200,
@@ -251,6 +255,11 @@ FIXTURE
     base + "/diagnostics",
     { v: 1, kind: "probe", target: "0", revision: 1, url },
     400,
+  );
+  const secure = await diag("probe", "2");
+  assert.equal(secure.stages.find((s) => s.stage === "dns")?.ok, true);
+  assert.ok(
+    secure.stages.find((s) => s.stage === "tls")?.expires_at > Date.now(),
   );
   const events = assertValid(
     "network-timeline",

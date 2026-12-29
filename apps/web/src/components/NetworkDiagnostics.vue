@@ -319,6 +319,10 @@ watch(
               >{{ labels[s.stage] }} · {{ s.ok ? "通过" : "失败" }}</strong
             >
             <span>{{ s.status ?? s.reason }} · {{ s.duration_ms }} ms</span>
+            <small v-if="s.expires_at"
+              >证书到期 ·
+              {{ new Date(s.expires_at).toLocaleString("zh-CN") }}</small
+            >
           </div>
           <p>{{ conclusion(r) }}</p>
         </article>
