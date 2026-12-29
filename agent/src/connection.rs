@@ -241,6 +241,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-resource-details", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-services", "v1".parse()?);
         if cfg.execution_enabled && crate::processes::control::supported() {
             request
                 .headers_mut()
@@ -428,6 +431,8 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     );
     let mut process_control = crate::processes::control::Controller::new(&sampler);
     let processes = std::sync::Arc::new(std::sync::Mutex::new(sampler));
+    let services = crate::services::Services::default();
+    let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut process_gc = tokio::time::interval(Duration::from_secs(5));
     let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut downloads = tokio::task::JoinSet::<(UpgradeSpec, Result<()>)>::new();
@@ -539,7 +544,11 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             }
             _=process_gc.tick()=>{
                 process_control.expire();
+                services.expire();
                 if let Ok(mut cache)=processes.try_lock(){cache.expire();}
+            }
+            Some(reply)=service_reads.join_next(), if !service_reads.is_empty()=>{
+                socket.send(Message::Text(reply??.into())).await?;
             }
             Some(reply)=process_reads.join_next(), if !process_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
@@ -666,6 +675,11 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.resources.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid resource negotiation");
                                 metrics.include_details=true;
+                            }
+                            "agent.services.query"=>{
+                                ensure!(service_reads.len()<10,"service query overflow");
+                                let service=services.clone();
+                                service_reads.spawn(async move{service.reply(envelope.body).await});
                             }
                             "agent.processes.prepare"=>{
                                 let reply=process_control.prepare(envelope.body)?;

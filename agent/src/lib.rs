@@ -16,6 +16,7 @@ pub mod protocol;
 mod resource_details;
 pub mod routes;
 pub mod script_io;
+mod services;
 pub mod sudo;
 pub mod tcp_forward;
 pub mod terminal;

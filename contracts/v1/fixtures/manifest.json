@@ -1,5 +1,25 @@
 [
   {
+    "path": "invalid/service-result.json",
+    "schema": "service-result.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-result.json",
+    "schema": "service-result.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/service-query.json",
+    "schema": "service-query.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-query.json",
+    "schema": "service-query.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/process-signal-audit.json",
     "schema": "process-signal-audit.schema.json",
     "valid": false
