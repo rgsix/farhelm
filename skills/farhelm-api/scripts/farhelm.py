@@ -109,6 +109,27 @@ def parser():
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("me")
     sub.add_parser("devices")
+    for kind in ("network", "listeners", "connections", "network-history"):
+        net = sub.add_parser(kind, help="读取设备网络状态、监听、连接统计或历史")
+        net.add_argument("device")
+        if kind == "network-history":
+            net.add_argument("--range", choices=["15m", "1h", "24h", "7d"], default="1h")
+        elif kind in ("listeners", "connections"):
+            net.add_argument("--collect-ssh", action="store_true")
+            net.add_argument("--port", type=int)
+            net.add_argument("--protocol", choices=["tcp", "udp"])
+            net.add_argument("--family", choices=["4", "6"])
+            net.add_argument("--snapshot")
+            net.add_argument("--page", type=int)
+            net.add_argument("--limit", type=int, choices=[20, 50, 100])
+            if kind == "listeners":
+                net.add_argument("--q")
+                net.add_argument("--scope", choices=["loopback", "wildcard", "specific"])
+            else:
+                net.add_argument("--state")
+                group = net.add_mutually_exclusive_group()
+                group.add_argument("--summary", action="store_true")
+                group.add_argument("--processes", action="store_true")
     for kind in ("system", "metrics"):
         info = sub.add_parser(kind, help="查看系统或资源快照")
         info.add_argument("device")
@@ -266,6 +287,22 @@ def main(argv=None):
                 elif args.summary:
                     path += "/summary"
             result = client.request("GET", path + (("?" + urllib.parse.urlencode(fields)) if fields else ""))
+        elif args.command in {"network", "listeners", "connections", "network-history"}:
+            base = "/devices/" + esc(args.device) + "/network"
+            if args.command == "network":
+                result = client.request("GET", base + "/overview")
+            elif args.command == "network-history":
+                result = client.request("GET", base + "/history?range=" + args.range)
+            else:
+                fields = {k: getattr(args, k) for k in ("port", "protocol", "family", "snapshot", "page", "limit", "q", "scope", "state") if getattr(args, k, None) is not None}
+                if args.collect_ssh:
+                    if args.snapshot:
+                        p.error("采集新快照时不能指定旧快照")
+                    fields["snapshot"] = client.request("POST", base + "/collect", {"v": 1})["snapshot"]
+                path = base + "/listeners"
+                if args.command == "connections":
+                    path = base + "/connections/" + ("summary" if args.summary else "processes" if args.processes else "ports")
+                result = client.request("GET", path + (("?" + urllib.parse.urlencode(fields)) if fields else ""))
         elif args.command == "processes":
             path = "/devices/" + esc(args.device) + "/processes"
             fields = {k: getattr(args, k) for k in ("q", "user", "service", "state", "snapshot", "sort", "limit", "offset") if getattr(args, k) is not None}

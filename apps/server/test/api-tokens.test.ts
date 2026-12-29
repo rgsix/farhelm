@@ -1561,7 +1561,7 @@ test("process reads need explicit scope and tokens cannot gain signal permission
     const path = "/devices/one/processes";
     const spec = (await f.api("GET", "/openapi.json")).body;
     const published = Object.keys(spec.paths).filter((p) =>
-      p.includes("/processes"),
+      p.includes("/devices/{id}/processes"),
     );
     assert.equal(published.length, 5);
     for (const p of published) {
@@ -1597,6 +1597,69 @@ test("process reads need explicit scope and tokens cannot gain signal permission
         ).status,
         403,
       );
+  } finally {
+    await f.close();
+  }
+});
+
+test("network tokens are scoped to explicitly granted inspection without peers or diagnosis", async () => {
+  const f = await fixture();
+  try {
+    const basic = await f.create(),
+      reader = await f.create({
+        permissions: ["devices.read", "network.inspect"],
+      });
+    const base = "/devices/one/network/";
+    assert.equal(
+      (await f.api("GET", base + "overview", undefined, basic.secret)).status,
+      403,
+    );
+    const r = await f.api("GET", base + "overview", undefined, reader.secret);
+    assert.equal(r.status, 200);
+    assertValid("network-overview", r.body);
+    assert.equal(
+      (
+        await f.api(
+          "GET",
+          "/devices/two/network/overview",
+          undefined,
+          reader.secret,
+        )
+      ).status,
+      403,
+    );
+    for (const path of [
+      "connections/peers",
+      "connections/processes",
+      "diagnostics",
+      "timeline",
+    ])
+      assert.equal(
+        (await f.api("GET", base + path, undefined, reader.secret)).status,
+        403,
+      );
+    for (const p of ["network.peers", "network.diagnose"])
+      assert.equal(
+        (
+          await f.api(
+            "POST",
+            "/api-tokens",
+            f.input({ permissions: ["devices.read", "network.inspect", p] }),
+          )
+        ).status,
+        403,
+      );
+    const spec = (await f.api("GET", "/openapi.json")).body;
+    const paths = Object.keys(spec.paths).filter((k) =>
+      k.includes("/network/"),
+    );
+    assert.equal(paths.length, 10);
+    assert.ok(!paths.some((k) => /diagnostics|peers/.test(k)));
+    await f.api("POST", "/api-tokens/" + reader.token.id + "/revoke", { v: 1 });
+    assert.equal(
+      (await f.api("GET", base + "overview", undefined, reader.secret)).status,
+      401,
+    );
   } finally {
     await f.close();
   }

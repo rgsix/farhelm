@@ -254,6 +254,40 @@ FIXTURE
   assert.ok(
     peers.ranked.some((r) => r.label === "127.0.0.1" && r.port === 19090),
   );
+  const viewer = await call("/api-tokens", {
+    v: 1,
+    name: "network-inspection",
+    permissions: ["devices.read", "network.inspect"],
+    device_scope: [device.id],
+    expires_at: Date.now() + 3600000,
+  });
+  for (const [cmd, contract, ...options] of [
+    ["network", "network-overview"],
+    ["listeners", "network-sockets", "--port", "19090"],
+    ["connections", "network-sockets", "--summary"],
+    ["network-history", "metric-history", "--range", "24h"],
+  ]) {
+    const { stdout } = await promisify(execFile)(
+      "python3",
+      ["skills/farhelm-api/scripts/farhelm.py", cmd, device.id, ...options],
+      {
+        env: {
+          ...process.env,
+          FARHELM_URL: "https://127.0.0.1:" + port,
+          FARHELM_API_TOKEN_FILE: "",
+          FARHELM_API_TOKEN: viewer.secret,
+          FARHELM_CA_FILE: join(tls, "ca.crt"),
+        },
+        timeout: 15000,
+      },
+    );
+    const result = assertValid(contract, JSON.parse(stdout));
+    if (cmd === "listeners") {
+      assert.equal(result.total, 1);
+      assert.equal(result.items[0].ownership, "hidden");
+      assert.deepEqual(result.items[0].owners, []);
+    }
+  }
   browser = await chromium.launch({
     headless: true,
     ...(process.env.FLEET_CHROMIUM_BIN

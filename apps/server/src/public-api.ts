@@ -238,6 +238,41 @@ export const publicOperations: Operation[] = [
   },
   {
     method: "GET",
+    path: "/devices/:id/network/overview",
+    summary: "网络链路和内核计数",
+    permission: "network.inspect",
+    response: "network-overview",
+  },
+  ...[
+    ["routes", "默认路由", "network-overview"],
+    ["interfaces/:index", "按 ifindex 查看链路", "network-overview"],
+    ["history", "网络统计历史", "metric-history"],
+    ["listeners", "查看监听端口", "network-sockets"],
+    ["listeners/:ref", "同一快照中的监听详情", "network-sockets"],
+    ["connections/summary", "连接状态概览", "network-sockets"],
+    ["connections/ports", "本地端口排行", "network-sockets"],
+    [
+      "connections/processes",
+      "进程排行，另需 processes.read",
+      "network-sockets",
+    ],
+  ].map(([part, summary, response]): Operation => ({
+    method: "GET",
+    path: "/devices/:id/network/" + part,
+    summary: summary!,
+    permission: "network.inspect",
+    response,
+  })),
+  {
+    method: "POST",
+    path: "/devices/:id/network/collect",
+    summary: "手动读取纯 SSH 网络快照",
+    permission: "network.inspect",
+    request: "network-collect",
+    response: "network-sockets",
+  },
+  {
+    method: "GET",
     path: "/devices/:id/network",
     summary: "查看设备网络状态",
     permission: "devices.read",
@@ -507,6 +542,29 @@ export function openApiDocument() {
       }))
         parameters.push({ name, in: "query", schema });
     }
+    if (op.response === "network-sockets" && op.method === "GET") {
+      for (const [name, schema] of Object.entries({
+        snapshot: { type: "string", format: "uuid" },
+        protocol: { enum: ["tcp", "udp"] },
+        family: { enum: ["4", "6"] },
+        scope: { enum: ["loopback", "wildcard", "specific"] },
+        port: { type: "integer", minimum: 1, maximum: 65535 },
+        state: { type: "string" },
+        ...(op.path.includes("/listeners")
+          ? { q: { type: "string", maxLength: 80 } }
+          : {}),
+        page: { type: "integer", minimum: 1 },
+        limit: { enum: [20, 50, 100] },
+        sort: { enum: ["port", "address", "count"] },
+        desc: { enum: ["0", "1"] },
+      }))
+        parameters.push({
+          name,
+          in: "query",
+          schema,
+          required: name === "snapshot" && op.path.endsWith("/:ref"),
+        });
+    }
     if (op.response === "device-processes" && op.method === "GET") {
       parameters.push({
         name: "snapshot",
@@ -529,6 +587,7 @@ export function openApiDocument() {
     if (op.response === "metric-history") {
       if (
         ![
+          "/devices/:id/network/history",
           "/devices/:id/metrics/history",
           "/devices/:id/metrics/summary",
         ].includes(op.path)
@@ -696,11 +755,13 @@ export function openApiDocument() {
           ? "需要 devices.read 和 metrics.read，且在 Token 和所属用户当前设备范围内。仅 current 代表当前 Agent 读数，snapshot 为 SSH 单次快照。"
           : op.permission === "services.read"
             ? "需 devices.read 与 services.read。仅可查询，snapshot 固定分页，服务日志另需 logs.read 及单元授权。"
-            : op.permission === "processes.read"
-              ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
-              : op.permission
-                ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
-                : "需要有效身份。",
+            : op.permission === "network.inspect"
+              ? "需要 devices.read 和 network.inspect。进程归属另需 processes.read，单元名称另需 services.read。通过 snapshot 固定分页。纯 SSH 需手动采集。Token 无对端明细或主动诊断权限。"
+              : op.permission === "processes.read"
+                ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
+                : op.permission
+                  ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
+                  : "需要有效身份。",
       parameters,
       ...(op.method !== "GET"
         ? {

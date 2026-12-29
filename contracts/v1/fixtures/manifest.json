@@ -1,5 +1,15 @@
 [
   {
+    "schema": "network-collect.schema.json",
+    "path": "invalid/network-collect.json",
+    "valid": false
+  },
+  {
+    "schema": "network-collect.schema.json",
+    "path": "valid/network-collect.json",
+    "valid": true
+  },
+  {
     "schema": "network-timeline.schema.json",
     "path": "invalid/network-timeline.json",
     "valid": false
