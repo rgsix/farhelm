@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Store } from "./store.js";
 import {
-  applies,
   defaultRule,
   precedence,
   spec,
@@ -57,6 +56,17 @@ const key = (d: string, k: string, s: string) => [d, k, s].join("\0");
 export class AlertStore {
   readonly db;
   rules: Rule[] = [];
+  private index = new Map<string, number>();
+  private indexed = -1;
+  private reindex() {
+    this.index.clear();
+    // Rules are already sorted by precedence, including disabled overrides.
+    this.rules.forEach((r, i) => {
+      const lookup = JSON.stringify([r.kind, r.scope, r.target, r.subject]);
+      if (!this.index.has(lookup)) this.index.set(lookup, i);
+    });
+    this.indexed = this.rules.length;
+  }
   groups = new Map<string, Set<string>>();
   private tracks = new Map<string, Track>();
   private staleUntil = 0;
@@ -118,6 +128,7 @@ export class AlertStore {
       .all()
       .map((r) => JSON.parse(String(r.body)) as Rule)
       .sort((a, b) => precedence(b) - precedence(a));
+    this.reindex();
     this.refreshGroups();
   }
   refreshGroups() {
@@ -133,10 +144,24 @@ export class AlertStore {
     this.groups = map;
   }
   match(d: string, k: string, subject = "") {
-    const groups = this.groups.get(d) ?? new Set<string>();
-    const r = this.rules.find(
-      (r) => r.kind === k && applies(r, d, groups, subject),
-    );
+    if (this.indexed !== this.rules.length) this.reindex();
+    let best = this.rules.length;
+    const consider = (scope: Rule["scope"], target: string) => {
+      best = Math.min(
+        best,
+        this.index.get(JSON.stringify([k, scope, target, ""])) ?? Infinity,
+      );
+      if (subject)
+        best = Math.min(
+          best,
+          this.index.get(JSON.stringify([k, scope, target, subject])) ??
+            Infinity,
+        );
+    };
+    consider("device", d);
+    for (const group of this.groups.get(d) ?? []) consider("group", group);
+    consider("all", "");
+    const r = this.rules[best];
     return r?.enabled ? r : undefined;
   }
   isMuted(id: string, now: number) {
@@ -316,6 +341,12 @@ export class AlertStore {
       current.e = initial();
     }
     this.tracks.set(k, current);
+  }
+  freshIds(now: number) {
+    const ids: string[] = [];
+    for (const t of this.tracks.values())
+      if (t.id && now >= t.e.at && now < t.e.expires) ids.push(t.id);
+    return ids;
   }
   project(row: Incident, now: number, muted?: boolean) {
     const { rule_json, muted: _, reminded_at, ...base } = row;

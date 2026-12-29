@@ -39,7 +39,17 @@ export class ServiceMonitor {
     private session: (id: string) => ServiceSession | undefined,
     private boundChecks: (id: string) => Map<string, string>,
   ) {}
+  private selected?: {
+    rules: AlertStore["rules"];
+    size: number;
+    jobs: Map<string, Map<string, string[]>>;
+  };
   private selection() {
+    if (
+      this.selected?.rules === this.engine.rules &&
+      this.selected.size === this.engine.rules.length
+    )
+      return this.selected.jobs;
     const jobs = new Map<string, Map<string, string[]>>();
     for (const r of this.engine.rules) {
       if (!r.enabled || spec(r.kind).target !== "service") continue;
@@ -50,6 +60,11 @@ export class ServiceMonitor {
       ]);
       jobs.set(r.target, job);
     }
+    this.selected = {
+      rules: this.engine.rules,
+      size: this.engine.rules.length,
+      jobs,
+    };
     return jobs;
   }
   tick(now: number) {

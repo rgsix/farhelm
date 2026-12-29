@@ -215,11 +215,17 @@ export function registerAlertApi(
       ? "a.closed_at DESC,a.id"
       : "a.severity='critical' DESC,a.ack_at IS NULL DESC,a.opened_at DESC,a.id";
     const fresh = number(q.fresh, 0, 1, -1);
+    // Filter live observations before pagination, keeping authorization in both queries.
+    if (fresh !== -1 && !history) {
+      where +=
+        " AND a.id " +
+        (fresh ? "IN" : "NOT IN") +
+        " (SELECT value FROM json_each(?))";
+      args.push(JSON.stringify(engine.freshIds(now)));
+    }
     const bind = where.includes("$now") ? [{ $now: now }] : [];
     const base = " FROM " + joined + " WHERE " + where;
     const offset = (page - 1) * limit;
-    // Freshness lives with active observations, never infer it from a stored snapshot.
-    const check = fresh !== -1 && !history;
     const rows = db
       .prepare(
         "SELECT a.*,d.name AS device_name," +
@@ -228,28 +234,24 @@ export function registerAlertApi(
           base +
           " ORDER BY " +
           order +
-          (check ? "" : " LIMIT ? OFFSET ?"),
+          " LIMIT ? OFFSET ?",
       )
-      .all({ $now: now }, ...args, ...(check ? [] : [limit, offset]));
-    const items = rows
-      .map(({ quiet, ...row }) =>
-        engine.project(row as unknown as Incident, now, !!quiet),
-      )
-      .filter((r) => !check || r.fresh === !!fresh);
-    const total = check
-      ? items.length
-      : Number(
-          (bind.length
-            ? db.prepare("SELECT count(*) n" + base).get({ $now: now }, ...args)
-            : db.prepare("SELECT count(*) n" + base).get(...args)
-          )?.n,
-        );
+      .all({ $now: now }, ...args, limit, offset);
+    const items = rows.map(({ quiet, ...row }) =>
+      engine.project(row as unknown as Incident, now, !!quiet),
+    );
+    const total = Number(
+      (bind.length
+        ? db.prepare("SELECT count(*) n" + base).get({ $now: now }, ...args)
+        : db.prepare("SELECT count(*) n" + base).get(...args)
+      )?.n,
+    );
     return {
       v: 1,
       page,
       limit,
       total,
-      items: check ? items.slice(offset, offset + limit) : items,
+      items,
       degraded: engine.degraded,
     };
   }

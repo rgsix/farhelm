@@ -285,6 +285,8 @@ test("counts, inbox, batch and single-alert access use device and source grants;
   use(reader);
   const list = await call("/devices/one/alerts?muted=0&fresh=1");
   assert.equal(list.total, 1);
+  assert.equal((await call("/alerts?fresh=0&limit=1")).total, 0);
+  assert.equal((await call("/alerts?fresh=1&limit=1&page=2")).items.length, 0);
   const item = list.items[0];
   assert.equal(item.kind, "health");
   const start = item.opened_at;
@@ -484,4 +486,27 @@ test("service monitoring batches only explicit units, discards late replies and 
   assert.equal(engine.active().length, 1);
   await answer(6, "active");
   assert.equal(engine.active().length, 0);
+});
+test("indexed rules preserve group order, subject specificity and disabled overrides", (t) => {
+  const engine = setup(t),
+    base = defaultRule("cpu");
+  engine.groups.set("one", new Set(["b", "a"]));
+  engine.rules.unshift(
+    {
+      ...base,
+      id: "disabled",
+      scope: "device",
+      target: "one",
+      subject: "x",
+      enabled: false,
+    },
+    { ...base, id: "a", scope: "group", target: "a", priority: 20 },
+    { ...base, id: "b", scope: "group", target: "b", priority: 10 },
+  );
+  assert.equal(engine.match("one", "cpu", "x"), undefined);
+  assert.equal(engine.match("one", "cpu")?.id, "a");
+  engine.groups.get("one")!.delete("a");
+  assert.equal(engine.match("one", "cpu")?.id, "b");
+  engine.reload();
+  assert.equal(engine.match("one", "cpu")?.id, base.id);
 });
