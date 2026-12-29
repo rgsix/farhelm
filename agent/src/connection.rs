@@ -518,7 +518,18 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let mut reported_probe = 0;
     let mut network_events = tokio::time::interval(Duration::from_secs(1));
     let mut outbox = tokio::time::interval(Duration::from_millis(250));
-    outbox.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // After a scheduler pause, use current state once. Replaying every elapsed
+    // tick can delay fresh heartbeats and durable receipts behind stale work.
+    for timer in [
+        &mut heartbeat,
+        &mut ping,
+        &mut inventory,
+        &mut network_events,
+        &mut process_gc,
+        &mut outbox,
+    ] {
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    }
     // Artifact transfer must not block incoming cancellations or heartbeats.
     // JoinSet aborts pending uploads when this authenticated session closes.
     let mut uploads = tokio::task::JoinSet::new();
