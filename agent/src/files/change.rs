@@ -103,7 +103,7 @@ fn groups() -> Result<Vec<u32>> {
     groups.dedup();
     Ok(groups)
 }
-fn safe_metadata(f: &File) -> Result<()> {
+pub(super) fn safe_metadata(f: &File) -> Result<()> {
     let m = f.metadata()?;
     ensure!(
         m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o7000 == 0,
@@ -160,6 +160,20 @@ fn rename(from: &File, name: &str, to: &File, target: &str, exchange: bool) -> R
     }
     Ok(())
 }
+// The authorization anchor for the root remains compatible with v0.3.4.
+// For history, distinguish inode reuse on filesystems exposing birth time.
+fn object_id(m: &Metadata) -> String {
+    let node = identity(m);
+    if let Some(time) = m
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    {
+        format!("{node}:{}", time.as_nanos())
+    } else {
+        node
+    }
+}
 fn checked(root: &Root, path: &str, expected: &Value, owned: bool) -> Result<Value> {
     let mut row = root.describe(path)?;
     ensure!(row["version"] == *expected, "FILE_CHANGED");
@@ -178,7 +192,7 @@ fn checked(root: &Root, path: &str, expected: &Value, owned: bool) -> Result<Val
     let m = f.metadata()?;
     ensure!(version(&m) == *expected, "FILE_CHANGED");
     root.verify(&f, path)?;
-    row["id"] = json!(identity(&m));
+    row["id"] = json!(object_id(&m));
     row["size"] = json!(tree.size);
     row["sha256"] = json!(tree.sha);
     row["count"] = json!(tree.count);
@@ -196,7 +210,7 @@ fn metadata_only(root: &Root, path: &str, expected: &Value) -> Result<Value> {
     let m = file.metadata()?;
     ensure!(version(&m) == *expected, "FILE_CHANGED");
     safe_metadata(&file)?;
-    e["id"] = json!(identity(&m));
+    e["id"] = json!(object_id(&m));
     e["size"] = json!(0);
     e["count"] = json!(1);
     Ok(e)
@@ -573,7 +587,7 @@ impl Files {
                 dir.sync_all()?;
                 store.dir.fd.sync_all()?;
                 let moved = open(Some(&store.dir.fd), id, O_PATH)?;
-                ensure!(identity(&moved.metadata()?) == src["id"], "FILE_UNKNOWN");
+                ensure!(object_id(&moved.metadata()?) == src["id"], "FILE_UNKNOWN");
                 check_archive(store, &info)?;
             } else {
                 let exchange = old.is_object();
@@ -582,7 +596,7 @@ impl Files {
                 } else {
                     (&dir, name)
                 };
-                let anchor = identity(&open(Some(from), &key, O_PATH)?.metadata()?);
+                let anchor = object_id(&open(Some(from), &key, O_PATH)?.metadata()?);
                 if !publish {
                     ensure!(anchor == src["id"], "FILE_CHANGED");
                 }
@@ -601,7 +615,7 @@ impl Files {
                 from.sync_all()?;
                 let new = open(Some(&dst), &target, O_PATH)?;
                 root.verify(&new, to)?;
-                ensure!(identity(&new.metadata()?) == anchor, "FILE_UNKNOWN");
+                ensure!(object_id(&new.metadata()?) == anchor, "FILE_UNKNOWN");
                 let expected_sha = if publish { &sha } else { param(src, "sha256")? };
                 if !expected_sha.is_empty() {
                     let readback = Tree::scan(root, to, None, false)?;
@@ -621,7 +635,7 @@ impl Files {
                     };
                     let displaced = open(Some(&store.dir.fd), &key, O_PATH)?;
                     ensure!(
-                        identity(&displaced.metadata()?) == old["id"],
+                        object_id(&displaced.metadata()?) == old["id"],
                         "FILE_UNKNOWN"
                     );
                     let prev = Tree::scan(&store.dir, &key, None, false)?;
@@ -696,7 +710,7 @@ impl Files {
                 } else {
                     validate(path)?;
                     let entry = open(Some(&root.fd), path, O_PATH)?;
-                    store.series(path, &identity(&entry.metadata()?))?
+                    store.series(path, &object_id(&entry.metadata()?))?
                 };
                 query["series"] = json!(series);
                 store.list(&query)?
@@ -836,7 +850,7 @@ mod tests {
         let record = vault.record(param(&edit["task"], "task_id")?)?;
         assert_eq!(
             record["series"],
-            vault.series("config", &identity(&file.metadata()?))?
+            vault.series("config", &object_id(&file.metadata()?))?
         );
         assert!(files
             .mutate(&root, &vault, &edit, "test", || Ok(()))
@@ -888,6 +902,39 @@ mod tests {
             .is_err());
         assert_eq!(before, version(&file.metadata()?));
         assert_eq!(fs::read(&file)?, b"untouched");
+        Ok(())
+    }
+    #[test]
+    fn backup_retention_protects_locked_and_shared_objects() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (root, vault, files, _lease) = fixture(tmp.path())?;
+        let path = tmp.path().join("data/config");
+        fs::write(&path, "example")?;
+        let backup = |locked: bool| -> Result<String> {
+            let request = msg(
+                &root,
+                &vault,
+                json!({"op":"backup","locked":locked,"path":"config","version":version(&path.metadata()?)}),
+            )?;
+            files.mutate(&root, &vault, &request, "test", || Ok(()))?;
+            Ok(param(&request["task"], "task_id")?.to_owned())
+        };
+        let retained = backup(true)?;
+        let expired = backup(false)?;
+        assert_eq!(vault.usage()?, 7);
+        assert_eq!(vault.object(&retained)?, vault.object(&expired)?);
+        std::thread::sleep(Duration::from_millis(3));
+        vault.expire(&json!({"days":0,"versions":1,"trash_days":1}), "")?;
+        assert!(vault.record(&expired).is_err());
+        let pinned = vault.record(&retained)?;
+        assert!(vault.purge(&pinned).is_err());
+        assert_eq!(
+            fs::read(vault.path.join(vault.object(&retained)?))?,
+            b"example"
+        );
+        vault.lock(&pinned, false)?;
+        vault.purge(&vault.record(&retained)?)?;
+        assert_eq!(vault.usage()?, 0);
         Ok(())
     }
     #[test]

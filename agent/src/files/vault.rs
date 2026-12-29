@@ -110,6 +110,9 @@ impl Tree {
             if m.is_dir() {
                 data.update(serde_json::to_vec(&json!([rel, "dir"]))?);
                 let dir = root.dir(&name)?;
+                if owned {
+                    change::safe_metadata(&dir)?
+                }
                 ensure!(version(&dir.metadata()?) == v, "FILE_CHANGED");
                 if let Some(dest) = dst {
                     private_dir(&dest)?;
@@ -143,6 +146,9 @@ impl Tree {
                     "FILE_LIMIT"
                 );
                 let file = root.source(&name, &v)?;
+                if owned {
+                    change::safe_metadata(&file)?
+                }
                 let mut out = dst.as_deref().map(private_file).transpose()?;
                 if !rel.is_empty() {
                     data.update(serde_json::to_vec(&json!([rel, m.len()]))?);
@@ -448,16 +454,24 @@ impl Vault {
         Ok(json!({"records":records,"more":more,"used":self.usage()?}))
     }
     pub fn snapshot(&self, root: &Root, path: &str, meta: &Value, policy: &Value) -> Result<()> {
-        let mut prior=self.db.prepare("SELECT object FROM records WHERE scope=? AND json_extract(meta,'$.sha256')=? AND json_extract(meta,'$.trash')=0 AND object IS NOT NULL LIMIT 1")?;
+        let mut prior=self.db.prepare("SELECT object FROM records WHERE scope=? AND json_extract(meta,'$.sha256')=? AND json_extract(meta,'$.kind')=? AND json_extract(meta,'$.size')=? AND json_extract(meta,'$.trash')=0 AND object IS NOT NULL LIMIT 1")?;
         if let Some(id) = prior
-            .query_row(params![self.scope, param(meta, "sha256")?], |r| {
-                r.get::<_, String>(0)
-            })
+            .query_row(
+                params![
+                    self.scope,
+                    param(meta, "sha256")?,
+                    param(meta, "kind")?,
+                    number(meta, "size")?
+                ],
+                |r| r.get::<_, String>(0),
+            )
             .optional()?
         {
             let tree = Tree::scan(&self.dir, uuid(&id)?, None, false)?;
             ensure!(
-                tree.sha == meta["sha256"] && tree.count == meta["count"],
+                tree.sha == meta["sha256"]
+                    && tree.count == meta["count"]
+                    && tree.size == meta["size"],
                 "FILE_INTEGRITY"
             );
             return self.save(meta, Some(&id));
@@ -466,7 +480,7 @@ impl Vault {
         let mut tmp = self.temp();
         let tree = Tree::scan(root, path, Some(&tmp.0), false)?;
         ensure!(
-            tree.sha == meta["sha256"] && tree.count == meta["count"],
+            tree.sha == meta["sha256"] && tree.count == meta["count"] && tree.size == meta["size"],
             "FILE_CHANGED"
         );
         self.save(meta, Some(tmp.name()))?;
