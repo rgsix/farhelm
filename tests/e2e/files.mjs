@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 
 import { randomUUID, createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -114,7 +115,9 @@ try {
  echo hello >'/tmp/files/中文 配置.yaml'
  echo hidden >/tmp/files/.env
  ln -s /tmp/agent-state /tmp/files/linked
- truncate -s 3G /tmp/files/large.log
+ truncate -s $((3 * 1024 * 1024 * 1024 - 131072)) /tmp/files/large.log
+ head -c 131069 /dev/zero | tr '\\000' X >>/tmp/files/large.log
+ printf end >>/tmp/files/large.log
  mkfifo /tmp/files/pipe
  exec /usr/local/bin/farhelm-agent
  `,
@@ -160,6 +163,16 @@ try {
   assert.equal(find("pipe").kind, "blocked");
   assert.equal(find(".env"), undefined);
   assert.equal(find("large.log").size, 3 * 1024 ** 3);
+  const log = {
+    ...obj,
+    path: "large.log",
+    mode: "tail",
+    version: find("large.log").version,
+  };
+  const tail = await call(base + "/preview", log);
+  assert.ok(tail.text.endsWith("end"));
+  assert.equal(tail.text.length, 131072);
+  await call(base + "/preview", { ...log, mode: "full" }, 409);
   const file = find("中文 配置.yaml");
   const query = {
     ...obj,
@@ -229,6 +242,60 @@ try {
     "ordered blocks, replays, SHA-256, download and durable receipts passed",
   );
   const empty = { ...request, path: "empty", size: 0, sha256: hash("") };
+  const taskCount = () =>
+    db.prepare("SELECT COUNT(*) n FROM tasks WHERE device_id=?").get(device.id)
+      .n;
+  const before = taskCount();
+  db.exec(
+    "CREATE TEMP TRIGGER fail_file_audit BEFORE INSERT ON audit WHEN NEW.action='file.transfer' BEGIN SELECT RAISE(ABORT,'test audit unavailable'); END",
+  );
+  try {
+    await call(transfers, { ...empty, path: "unlogged" }, 500, randomUUID());
+    assert.equal(taskCount(), before);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT COUNT(*) n FROM file_transfers WHERE status='preparing'",
+        )
+        .get().n,
+      0,
+    );
+  } finally {
+    db.exec("DROP TRIGGER fail_file_audit");
+  }
+  const zero = await call(
+    transfers,
+    { ...empty, path: "zero.txt" },
+    200,
+    randomUUID(),
+  );
+  await call(transfers + "/" + zero.id + "/commit", {
+    v: 1,
+    sha256: empty.sha256,
+  });
+  await waitFor(
+    async () => (await call(transfers + "/" + zero.id)).status === "done",
+  );
+  assert.equal(
+    docker("exec", name, "stat", "-c", "%s", "/tmp/files/zero.txt"),
+    "0",
+  );
+  const changing = await call(transfers, {
+    ...obj,
+    direction: "download",
+    path: "check.txt",
+    version: stat.entry.version,
+    size: buf.length,
+  });
+  const downloadUrl = transfers + "/" + changing.id;
+  await call(downloadUrl + "/chunks/0");
+  docker("exec", name, "sh", "-ec", "echo changed >>/tmp/files/check.txt");
+  const denied = await call(downloadUrl + "/chunks/1", undefined, 409);
+  assert.equal(denied.error, "FILE_CHANGED");
+  assert.equal((await call(downloadUrl)).status, "failed");
+  console.log(
+    "3 GiB log tail, audit rollback, zero-byte upload and source change passed",
+  );
   const conflict = await call(transfers, empty, 200, randomUUID());
   docker("exec", name, "sh", "-c", "echo original >/tmp/files/empty");
   await call(
@@ -259,6 +326,7 @@ try {
   await call(base + "/preview", query, 403);
   assert.deepEqual((await call(base + "/favorites")).favorites, []);
   await put("/settings", { ...profile, id: root_id, revision: 2 });
+  await call(transfers, { ...request, revision: 1 }, 409, randomUUID());
   console.log("concurrent name conflict, cancellation and revocation passed");
   const tokenConfig = {
     v: 1,
@@ -284,6 +352,31 @@ try {
   assert.deepEqual(visible.roots[0].actions, ["read", "preview"]);
   assertValid("file-preview", await call(base + "/preview", query));
   await call(transfers, empty, 403, randomUUID());
+  const { stdout } = await promisify(execFile)(
+    "python3",
+    [
+      "skills/farhelm-api/scripts/farhelm.py",
+      "files",
+      device.id,
+      "--root",
+      root_id,
+      "--path",
+      file.name,
+      "--preview",
+      "full",
+    ],
+    {
+      env: {
+        ...process.env,
+        FARHELM_URL: "https://127.0.0.1:" + port,
+        FARHELM_API_TOKEN_FILE: "",
+        FARHELM_API_TOKEN: viewer.secret,
+        FARHELM_CA_FILE: join(tls, "ca.crt"),
+      },
+      timeout: 15000,
+    },
+  );
+  assert.equal(assertValid("file-preview", JSON.parse(stdout)).text, "hello\n");
   auth = original;
   assertValid("file-transfer", up);
   assertValid("file-stat", stat);
@@ -400,6 +493,38 @@ try {
     console.error(errors);
     throw e;
   }
+  await browser.close();
+  browser = undefined;
+  const inFlight = await call(
+    transfers,
+    { ...request, path: "disconnect.txt" },
+    200,
+    randomUUID(),
+  );
+  await put(
+    "/transfers/" + inFlight.id + "/chunks/0",
+    buf.subarray(0, 1048576),
+  );
+  docker("rm", "-f", name);
+  started = false;
+  await waitFor(
+    async () => !(await call("/devices/" + device.id)).control_online,
+  );
+  await waitFor(
+    () =>
+      db
+        .prepare("SELECT status FROM file_transfers WHERE id=?")
+        .get(inFlight.id)?.status === "failed",
+  );
+  const savedRoot = (await call(base + "/settings")).roots[0];
+  await put("/settings", {
+    v: 1,
+    id: savedRoot.id,
+    revision: savedRoot.revision,
+    remove: true,
+  });
+  assert.deepEqual((await call(base + "/settings")).roots, []);
+  console.log("in-flight disconnect and offline grant removal passed");
 } finally {
   await browser?.close();
   if (started) docker("rm", "-f", name);
