@@ -330,6 +330,7 @@ test("API tokens: scopes, read-only permissions, shared task audit and no admin/
       "/access",
       "/api-tokens",
       "/settings",
+      "/settings/platform-status",
       "/devices/two/network",
       "/devices/two/health-checks",
       "/devices/two/network-route",
@@ -668,6 +669,12 @@ test("API tokens: API document resolves references, Skill archive and actual Pyt
       for (const child of Object.values(value)) refs(child);
     }
     refs(spec.body);
+    assert.equal(spec.body.paths["/settings/platform-status"], undefined);
+    assert.equal(
+      spec.body.components.schemas["platform-status"].properties.timeline.items
+        .$ref,
+      "#/components/schemas/platform-status/$defs/point",
+    );
     const archive = await f.api("GET", "/api-skill", undefined, auth);
     assert.equal(archive.status, 200);
     const tar = gunzipSync(archive.body);

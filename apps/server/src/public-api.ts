@@ -411,29 +411,37 @@ export function openApiDocument() {
   if (document) return document;
   const root = new URL("../../../contracts/v1/", import.meta.url);
   const schemas: Record<string, unknown> = {};
-  function rewrite(value: any): any {
-    if (Array.isArray(value)) return value.map(rewrite);
+  function rewrite(value: any, component: string): any {
+    if (Array.isArray(value))
+      return value.map((item) => rewrite(item, component));
     if (!value || typeof value !== "object") return value;
     return Object.fromEntries(
       Object.entries(value)
         .filter(([k]) => k !== "$id" && k !== "$schema")
         .map(([key, v]) => [
           key,
-          key === "$ref" && typeof v === "string" && v.includes(".schema.json")
-            ? v.replace(
-                /^(?:https:\/\/fleet.local\/contracts\/v1\/)?([^/#]+)\.schema\.json(?:#)?/,
-                "#/components/schemas/$1",
-              )
-            : rewrite(v),
+          key === "$ref" && typeof v === "string" && v.startsWith("#/")
+            ? "#/components/schemas/" + component + v.slice(1)
+            : key === "$ref" &&
+                typeof v === "string" &&
+                v.includes(".schema.json")
+              ? v.replace(
+                  /^(?:https:\/\/fleet.local\/contracts\/v1\/)?([^/#]+)\.schema\.json(?:#)?/,
+                  "#/components/schemas/$1",
+                )
+              : rewrite(v, component),
         ]),
     );
   }
   for (const file of readdirSync(root).filter((f) =>
     f.endsWith(".schema.json"),
-  ))
-    schemas[file.replace(".schema.json", "")] = rewrite(
+  )) {
+    const component = file.replace(".schema.json", "");
+    schemas[component] = rewrite(
       JSON.parse(readFileSync(new URL(file, root), "utf8")),
+      component,
     );
+  }
   const id = { type: "string", minLength: 1, maxLength: 128 };
   const terminalSession = {
     type: "object",
