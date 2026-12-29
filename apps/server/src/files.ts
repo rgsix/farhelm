@@ -163,15 +163,23 @@ export function registerFiles(app: FastifyInstance, d: Options) {
           });
         }
         audit("requested");
-        const { data } = await session.request(q, guard);
+        const { data } = await session.request(q, guard).catch((e) => {
+          audit("failed");
+          throw e;
+        });
         guard();
-        if (kind === "stat")
-          return { v: 1, entry: entry(data), mount: mount(data.mount) };
+        if (kind === "stat") {
+          const item = entry(data);
+          audit("done");
+          return { v: 1, entry: item, mount: mount(data.mount) };
+        }
         if (!Array.isArray(data.entries) || data.entries.length > 50)
           fail(409, "FILE_IO");
+        const entries = data.entries.map(entry);
+        audit("done");
         return {
           v: 1,
-          entries: data.entries.map(entry),
+          entries,
           total: integer(data.total, 0, 5000),
           partial: data.partial === true,
           free: integer(data.free, 0, safe),

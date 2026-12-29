@@ -28,6 +28,7 @@ impl Drop for Intent {
     }
 }
 struct Stream {
+    request_digest: String,
     root: Root,
     path: String,
     node: File,
@@ -67,6 +68,7 @@ impl Stream {
                 && task["target"]
                     == sum(serde_json::to_vec(&json!([root.path, v["anchor"], path]))?)
                 && expected.len() == 64
+                && expected.bytes().all(|b| b.is_ascii_hexdigit())
                 && task["expires_at"]
                     .as_i64()
                     .is_some_and(|e| e >= now && e <= now + 120000)
@@ -90,6 +92,7 @@ impl Stream {
         // Anonymous inode is reclaimed by the kernel on crash, cancellation or disconnect.
         let node = open(Some(&dir), ".", libc::O_TMPFILE | libc::O_WRONLY)?;
         Ok(Self {
+            request_digest: sum(serde_json::to_vec(v)?),
             root,
             path,
             node,
@@ -107,6 +110,7 @@ impl Stream {
         let node = root.source(&path, &expected)?;
         ensure!(node.metadata()?.len() == size, "FILE_CHANGED");
         Ok(Self {
+            request_digest: sum(serde_json::to_vec(v)?),
             root,
             path,
             node,
@@ -249,7 +253,15 @@ impl Transfers {
         let id = param(v, "transfer")?;
         Uuid::parse_str(id)?;
         self.expire();
-        ensure!(self.0.len() < 2 && !self.0.contains_key(id), "FILE_BUSY");
+        // Only the unacknowledged preparation may be delivered again, never publication.
+        if let Some(s) = self.0.get(id) {
+            ensure!(
+                s.offset == 0 && s.request_digest == sum(serde_json::to_vec(v)?),
+                "FILE_REPLAY"
+            );
+            return Ok(json!({"offset":0}));
+        }
+        ensure!(self.0.len() < 2, "FILE_BUSY");
         let size = number(v, "size")?;
         ensure!(size <= MAX, "FILE_LIMIT");
         let s = if v["kind"] == "upload" {

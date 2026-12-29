@@ -171,6 +171,7 @@ async function execute(r: Job) {
       body: {
         v: 1,
         root_id: r.loc.root_id,
+        revision: r.revision,
         path: join(r.loc.path, r.name),
         size: r.size,
         direction: r.direction,

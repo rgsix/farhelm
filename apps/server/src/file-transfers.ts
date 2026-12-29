@@ -144,6 +144,7 @@ export function transfers(
   app.post(url, async (req) => {
     const b = writeBody(req, [
       "direction",
+      "revision",
       "root_id",
       "path",
       "size",
@@ -156,6 +157,8 @@ export function transfers(
       size = integer(b.size, 0, 512 * block);
     const t = target(req, str(b.root_id, 36, 36), dir);
     const { user, id, session, r: root } = t;
+    if (b.revision !== undefined && b.revision !== root.revision)
+      fail(409, "FILE_CHANGED");
     if (user.api_token_id) fail(403, "PERMISSION_DENIED");
     const key =
       dir === "upload"

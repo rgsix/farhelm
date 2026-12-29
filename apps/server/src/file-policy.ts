@@ -19,6 +19,7 @@ export type Options = {
   store: Store;
   rate: RateLimiter;
   availableStorage: () => void;
+  account(req: FastifyRequest): { id: string; user: User; owner: string };
   access(req: FastifyRequest): {
     id: string;
     user: User;
@@ -134,7 +135,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     );
   }
   function admin(req: FastifyRequest) {
-    const c = d.access(req);
+    const c = d.account(req);
     if (c.user.role !== "admin" || c.user.api_token_id)
       fail(403, "PERMISSION_DENIED");
     return c;
@@ -201,7 +202,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
   });
   app.put(base + "/settings", async (req) => {
     const c = admin(req),
-      { id, user, session } = c;
+      { id, user } = c;
     const b = writeBody(req, [
       "id",
       "name",
@@ -213,9 +214,14 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     ]);
     const rev = integer(b.revision, 0, Number.MAX_SAFE_INTEGER),
       key = rev ? str(b.id, 36, 36) : randomUUID();
+    const session = b.remove === true ? undefined : d.session(id);
     const current = () => {
       const t = admin(req);
-      if (t.owner !== c.owner || t.session !== session || t.user.id !== user.id)
+      if (
+        t.owner !== c.owner ||
+        (session && d.session(id) !== session) ||
+        t.user.id !== user.id
+      )
         fail(409, "FILE_CHANGED");
       const old = find(id, key);
       if ((old?.revision ?? 0) !== rev) fail(409, "FILE_CHANGED");
@@ -231,6 +237,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         });
         return { v: 1 };
       });
+    if (!session) fail(409, "FILE_CHANGED");
     const name = str(b.name, 1, 80),
       path = str(b.path, 2, 2048);
     if (!path.startsWith("/") || (old && path !== old.path))

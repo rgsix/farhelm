@@ -386,9 +386,13 @@ impl Files {
         )
     }
     pub fn expire(&self) {
-        if let Ok(mut streams) = self.streams.try_lock() {
-            streams.expire()
-        }
+        // Dropping a lease can persist its final receipt. Never run that on the socket loop.
+        let streams = self.streams.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Ok(mut locked) = streams.try_lock() {
+                locked.expire()
+            }
+        });
     }
     fn execute(
         &self,

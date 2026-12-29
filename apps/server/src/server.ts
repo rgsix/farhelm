@@ -1782,7 +1782,19 @@ export async function buildServer(config: ServerConfig) {
     if (!c.files) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     return c.files;
   }
+  function fileAccount(req: FastifyRequest) {
+    apiTokens.revalidate(req);
+    const user = permitted(req, "files.read");
+    if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+    const id = str((req.params as any).id, 1, 128);
+    requireScope(user, id);
+    const device = requireDevice(id);
+    if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    if (device.connection_kind === "ssh") fail(409, "FILE_AGENT_REQUIRED");
+    return { id, user, owner: user.api_token_id ?? bearer(req) };
+  }
   const fileControl = registerFiles(app, {
+    account: fileAccount,
     store,
     rate,
     availableStorage,
@@ -1791,20 +1803,8 @@ export async function buildServer(config: ServerConfig) {
     session: fileSession,
     upgrading: (id) => !!upgrades.active(id),
     access(req) {
-      apiTokens.revalidate(req);
-      const user = permitted(req, "files.read");
-      if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
-      const id = str((req.params as any).id, 1, 128);
-      requireScope(user, id);
-      const device = requireDevice(id);
-      if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
-      if (device.connection_kind === "ssh") fail(409, "FILE_AGENT_REQUIRED");
-      return {
-        id,
-        user,
-        owner: user.api_token_id ?? bearer(req),
-        session: fileSession(id),
-      };
+      const actor = fileAccount(req);
+      return { ...actor, session: fileSession(actor.id) };
     },
   });
   const serviceControl = registerServices(app, {

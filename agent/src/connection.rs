@@ -701,8 +701,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 metrics.include_details=true;
                             }
                             "agent.files.query"=>{
-                                ensure!(file_reads.len()<8,"file query overflow");
-                                file_reads.spawn(files.clone().reply(envelope.body,cfg.clone(),access.clone(),http.clone()));
+                                if file_reads.len()>=8{
+                                    let busy=json!({"request_id":envelope.body["request_id"],"result":{"error":"FILE_BUSY"}});
+                                    socket.send(Message::Text(crate::protocol::envelope("agent.files.result",busy)?.into())).await?;
+                                } else {
+                                    file_reads.spawn(files.clone().reply(envelope.body,cfg.clone(),access.clone(),http.clone()));
+                                }
                             }
                             "agent.services.query"=>{
                                 ensure!(service_reads.len()<10,"service query overflow");

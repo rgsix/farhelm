@@ -13,7 +13,7 @@ export class FileSession {
   private pending = new Map<string, Wait>();
   private closed = false;
   constructor(private send: (message: Record<string, unknown>) => boolean) {}
-  request(
+  async request(
     message: Record<string, unknown>,
     authorize: () => void,
     input?: Buffer,
@@ -28,6 +28,7 @@ export class FileSession {
         () => wait.finish(undefined, new ApiError(504, "FILE_TIMEOUT")),
         input || max ? 30000 : 10000,
       );
+      let retry: ReturnType<typeof setInterval> | undefined;
       const wait: Wait = {
         authorize,
         input,
@@ -35,6 +36,7 @@ export class FileSession {
         used: false,
         finish: (result, error) => {
           clearTimeout(timer);
+          clearInterval(retry);
           this.pending.delete(request_id);
           if (error) return reject(error);
           try {
@@ -58,6 +60,17 @@ export class FileSession {
         },
       };
       this.pending.set(request_id, wait);
+      // The anonymous stage is session-local. Never retry commit, nor dispatch across a reconnect.
+      if (message.kind === "upload")
+        retry = setInterval(() => {
+          try {
+            authorize();
+            if (!this.send({ ...message, request_id }))
+              fail(409, "AGENT_OFFLINE");
+          } catch (e) {
+            wait.finish(undefined, e);
+          }
+        }, 3500);
       if (!this.send({ ...message, request_id }))
         wait.finish(undefined, new ApiError(409, "AGENT_OFFLINE"));
     });
