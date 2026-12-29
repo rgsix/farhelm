@@ -47,11 +47,12 @@
           "audit.read",
           "audit.read_all",
           "health.manage",
-          "network.manage"
+          "network.manage",
+          "metrics.read"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 14
+      "maxItems": 15
     },
     "role_ids": {
       "type": "array",

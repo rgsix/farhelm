@@ -1,5 +1,30 @@
 [
   {
+    "path": "valid/device-host.json",
+    "schema": "device-host.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/device-host-stale.json",
+    "schema": "device-host.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/device-system-response.json",
+    "schema": "device-system-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/device-metrics-response.json",
+    "schema": "device-metrics-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/device-metrics-collect-response.json",
+    "schema": "device-metrics-collect-response.schema.json",
+    "valid": true
+  },
+  {
     "path": "valid/host-system.json",
     "schema": "host-system.schema.json",
     "valid": true

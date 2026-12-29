@@ -1298,3 +1298,130 @@ test("API tokens: lightweight device options stay scoped and execution choices n
     await f.close();
   }
 });
+
+test("host metrics require explicit current permissions, preserve v1 hello and discard superseded observations", async () => {
+  const f = await fixture();
+  const agents: WebSocket[] = [];
+  try {
+    const restricted = await f.create();
+    const grant = await f.create({
+      permissions: ["devices.read", "metrics.read"],
+    });
+    const read = (path: string, auth = grant.secret) =>
+      f.api("GET", path, undefined, auth);
+    assert.equal((await read("/devices/two/system")).status, 403);
+    assert.equal(
+      (await read("/devices/one/metrics", restricted.secret)).status,
+      403,
+    );
+    assert.equal(
+      (await read("/devices/one", restricted.secret)).body.host,
+      undefined,
+    );
+    assert.equal((await read("/devices/one/system")).body.status, "offline");
+    assert.equal(
+      (
+        await f.api(
+          "POST",
+          "/devices/one/metrics/collect",
+          { v: 1 },
+          grant.secret,
+        )
+      ).status,
+      409,
+    );
+    const spec = (await read("/openapi.json")).body;
+    assert.ok(
+      spec.paths["/api/v1/devices/{id}/metrics"].get.description.includes(
+        "metrics.read",
+      ),
+    );
+    const port = await f.app.listen({ host: "127.0.0.1", port: 0 });
+    const key = token();
+    f.store.db
+      .prepare(
+        "INSERT INTO device_tokens(token_hash,device_id,expires_at,scope) VALUES(?,'one',?,'agent-control-output')",
+      )
+      .run(hash(key), Date.now() + 60000);
+    const open = async (enabled: boolean) => {
+      const client = socket(port.replace("https:", "wss:") + "/agent/ws", {
+        authorization: "Bearer " + key,
+        ...(enabled ? { "x-farhelm-host-metrics": "v1" } : {}),
+      });
+      agents.push(client.ws);
+      await once(client.ws, "open");
+      client.send("agent.hello", {
+        agent_version: "v1",
+        server_url: port,
+        capabilities: ["agent.address.v1", ...Array(15).fill("other")],
+      });
+      await client.wait("agent.address.ready");
+      return client;
+    };
+    const legacy = await open(false);
+    assert.equal(
+      (await read("/devices/one/metrics")).body.status,
+      "unsupported",
+    );
+    assert.ok(!legacy.messages.some((m) => m.type === "agent.metrics.start"));
+    legacy.send("agent.metrics.sample", {});
+    assert.equal((await legacy.wait("error")).code, "METRICS_NOT_NEGOTIATED");
+    const agent = await open(true);
+    assert.deepEqual(await agent.wait("agent.metrics.start"), {});
+    const sample = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../contracts/v1/fixtures/valid/agent-metrics-sample.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    agent.send(sample.type, sample.body);
+    agent.send("agent.metrics.sample", { seq: -1 });
+    await agent.wait("error");
+    const system = await read("/devices/one/system"),
+      metrics = await read("/devices/one/metrics");
+    assertValid("device-system-response", system.body);
+    assertValid("device-metrics-response", metrics.body);
+    assert.deepEqual(metrics.body.metrics, sample.body.metrics);
+    assert.deepEqual(system.body.system, sample.body.system);
+    for (const field of ["system", "metrics"]) {
+      const result = await run(
+        "python3",
+        [resolve("../../skills/farhelm-api/scripts/farhelm.py"), field, "one"],
+        {
+          env: {
+            ...process.env,
+            FARHELM_URL: port,
+            FARHELM_CA_FILE: join(root, "tls/ca.crt"),
+            FARHELM_API_TOKEN_FILE: "",
+            FARHELM_API_TOKEN: grant.secret,
+          },
+          timeout: 15000,
+        },
+      );
+      assert.deepEqual(JSON.parse(result.stdout)[field], sample.body[field]);
+    }
+    const list = await read("/devices");
+    assertValid("devices-response", list.body);
+    assert.deepEqual(list.body.devices[0].host.metrics, metrics.body.metrics);
+    assert.equal(
+      (await read("/devices", restricted.secret)).body.devices[0].host,
+      undefined,
+    );
+    const fresh = await open(true);
+    await fresh.wait("agent.metrics.start");
+    assert.equal((await read("/devices/one/system")).body.status, "waiting");
+    f.store.db
+      .prepare(
+        "UPDATE access_roles SET permissions='[\"devices.read\"]' WHERE id='admin'",
+      )
+      .run();
+    assert.equal((await read("/devices/one/metrics")).status, 403);
+    assert.equal((await read("/devices/one")).body.host, undefined);
+  } finally {
+    for (const ws of agents) ws.terminate();
+    await f.close();
+  }
+});

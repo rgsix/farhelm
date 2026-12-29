@@ -591,12 +591,15 @@ export function registerDeviceConnections(
       }
       return fail(409, "SSH_NOT_CONFIGURED");
     },
-    async diskUsage(id: string) {
+    async readSnapshot(id: string, kind: "disk" | "metrics") {
       const selected = routeTargets(id),
         revision = saved(id)?.revision;
       for (let i = 0; i < selected.targets.length; i++) {
         try {
-          const text = await targets.diskUsage(selected.targets[i]!.config);
+          const text = await targets.readSnapshot(
+            selected.targets[i]!.config,
+            kind,
+          );
           if (
             d.requireDevice(id).revoked_at ||
             saved(id)?.revision !== revision ||

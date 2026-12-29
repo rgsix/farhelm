@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/device-metrics-response.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "const": "agent"
+        },
+        "status": {
+          "const": "current"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "metrics": {
+          "$ref": "host-metrics.schema.json"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "source",
+        "status",
+        "checked_at",
+        "metrics"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "const": "ssh"
+        },
+        "status": {
+          "const": "snapshot"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "metrics": {
+          "$ref": "host-metrics.schema.json"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "source",
+        "status",
+        "checked_at",
+        "metrics"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "const": "agent"
+        },
+        "status": {
+          "enum": ["waiting", "offline", "unsupported"]
+        },
+        "checked_at": {
+          "type": "null"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "source",
+        "status",
+        "checked_at",
+        "metrics"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "const": "ssh"
+        },
+        "status": {
+          "const": "on_demand"
+        },
+        "checked_at": {
+          "type": "null"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "source",
+        "status",
+        "checked_at",
+        "metrics"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "enum": ["agent", "ssh"]
+        },
+        "status": {
+          "const": "stale"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "source",
+        "status",
+        "checked_at",
+        "metrics"
+      ]
+    }
+  ]
+}

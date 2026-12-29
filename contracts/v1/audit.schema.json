@@ -124,8 +124,11 @@
         "access.sudo_deleted",
         "terminal.privilege_requested",
         "terminal.privilege_result",
+        "device.metrics_requested",
         "device.disk_requested",
+        "device.metrics_collected",
         "device.disk_collected",
+        "device.metrics_failed",
         "device.disk_failed",
         "device.disk_schedule_updated",
         "device.terminal_limit_updated",
@@ -791,11 +794,12 @@
                       "audit.read",
                       "audit.read_all",
                       "health.manage",
-                      "network.manage"
+                      "network.manage",
+                      "metrics.read"
                     ]
                   },
                   "uniqueItems": true,
-                  "maxItems": 14
+                  "maxItems": 15
                 },
                 "member_ids": {
                   "type": "array",
@@ -1252,11 +1256,12 @@
                   "audit.read",
                   "audit.read_all",
                   "health.manage",
-                  "network.manage"
+                  "network.manage",
+                  "metrics.read"
                 ]
               },
               "uniqueItems": true,
-              "maxItems": 12,
+              "maxItems": 13,
               "minItems": 1
             },
             "device_scope": {
@@ -2613,11 +2618,12 @@
                         "audit.read",
                         "audit.read_all",
                         "health.manage",
-                        "network.manage"
+                        "network.manage",
+                        "metrics.read"
                       ]
                     },
                     "uniqueItems": true,
-                    "maxItems": 14
+                    "maxItems": 15
                   },
                   "member_ids": {
                     "type": "array",
@@ -3278,11 +3284,12 @@
                     "audit.read",
                     "audit.read_all",
                     "health.manage",
-                    "network.manage"
+                    "network.manage",
+                    "metrics.read"
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 12,
+                "maxItems": 13,
                 "minItems": 1
               },
               "device_scope": {
@@ -3356,11 +3363,12 @@
                     "audit.read",
                     "audit.read_all",
                     "health.manage",
-                    "network.manage"
+                    "network.manage",
+                    "metrics.read"
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 12,
+                "maxItems": 13,
                 "minItems": 1
               },
               "device_scope": {
@@ -3571,7 +3579,7 @@
       "if": {
         "properties": {
           "action": {
-            "const": "device.disk_requested"
+            "enum": ["device.disk_requested", "device.metrics_requested"]
           }
         }
       },
@@ -3594,7 +3602,7 @@
       "if": {
         "properties": {
           "action": {
-            "const": "device.disk_collected"
+            "enum": ["device.disk_collected", "device.metrics_collected"]
           }
         }
       },
@@ -3617,7 +3625,7 @@
       "if": {
         "properties": {
           "action": {
-            "const": "device.disk_failed"
+            "enum": ["device.disk_failed", "device.metrics_failed"]
           }
         }
       },

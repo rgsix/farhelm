@@ -224,7 +224,10 @@ test("device list batches reads, preserves route/SSH projections and immediately
     });
     assert.equal(detail.statusCode, 200);
     assertValid("device", detail.json());
-    assert.deepEqual(detail.json(), first);
+    const { host, ...publicDevice } = first;
+    assert.equal(host.status, "offline");
+    assert.deepEqual(detail.json(), publicDevice);
+    assert.deepEqual(detail.json(), (await page("page=1", limited)).devices[0]);
     assert.equal(
       (
         await server.app.inject({

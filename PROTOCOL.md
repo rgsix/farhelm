@@ -50,6 +50,10 @@ The Agent offers `x-farhelm-host-metrics: v1` on the authenticated control WebSo
 
 Linux values reflect what the Agent can see in its current namespaces. Load averages are ordered 1, 5 and 15 minutes. CPU percent uses aggregate tick differences (excluding idle and iowait from busy and avoiding guest double counting). RX/TX bytes per second sum non-loopback interfaces over monotonic elapsed time, not billable traffic. First samples, counter resets and interface changes give null for unavailable rates. Memory uses MemAvailable if present. No process arguments, credentials, file contents or MAC addresses are transmitted by this feature.
 
+HTTP resources require both `devices.read` and `metrics.read` for the device. `GET /api/v1/devices` and `GET /api/v1/devices/:id` include `host` only for authorized, non-revoked devices. `GET /api/v1/devices/:id/system` and `GET /api/v1/devices/:id/metrics` return the indicated field and the same `source`, `status` and `checked_at` (server receipt time in milliseconds). None of these GETs starts a sample. A current Agent sample expires after 45 seconds. Offline, unsupported, waiting and stale states have null payloads. Invalid frames cannot advance the sequence. Samples are limited to 8 KiB, accepting at most one per 500 ms per connection.
+
+`POST /api/v1/devices/:id/metrics/collect {v:1}` is a fixed, read-only Linux SSH observation for pure SSH devices only. It returns `{v,device_id,host}`. The on-demand snapshot expires after 5 minutes and is bound to the configured SSH and route revisions. Concurrent readers share the same collection. There is no automatic route from Agent telemetry to SSH. See [v0.3 resource monitoring](docs/host-metrics.md).
+
 ## Device disk usage
 
 Agents advertise `disk.usage.v1`. Server sends `agent.disk.request {request_id}`; Agent replies `agent.disk.result {request_id,usage,error}`. `usage` is either null or `{total_bytes,used_bytes,available_bytes,filesystem_count}`; success has null error, failure has null usage. Only the pending request on the current authenticated device connection can supply a result. See `agent-disk-envelope.schema.json`.

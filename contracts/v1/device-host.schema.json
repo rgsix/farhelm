@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/device-host.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "const": "agent"
+        },
+        "status": {
+          "const": "current"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "system": {
+          "$ref": "host-system.schema.json"
+        },
+        "metrics": {
+          "$ref": "host-metrics.schema.json"
+        }
+      },
+      "required": ["source", "status", "checked_at", "system", "metrics"]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "const": "ssh"
+        },
+        "status": {
+          "const": "snapshot"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "system": {
+          "$ref": "host-system.schema.json"
+        },
+        "metrics": {
+          "$ref": "host-metrics.schema.json"
+        }
+      },
+      "required": ["source", "status", "checked_at", "system", "metrics"]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "const": "agent"
+        },
+        "status": {
+          "enum": ["waiting", "offline", "unsupported"]
+        },
+        "checked_at": {
+          "type": "null"
+        },
+        "system": {
+          "type": "null"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": ["source", "status", "checked_at", "system", "metrics"]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "const": "ssh"
+        },
+        "status": {
+          "const": "on_demand"
+        },
+        "checked_at": {
+          "type": "null"
+        },
+        "system": {
+          "type": "null"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": ["source", "status", "checked_at", "system", "metrics"]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": ["agent", "ssh"]
+        },
+        "status": {
+          "const": "stale"
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "system": {
+          "type": "null"
+        },
+        "metrics": {
+          "type": "null"
+        }
+      },
+      "required": ["source", "status", "checked_at", "system", "metrics"]
+    }
+  ]
+}

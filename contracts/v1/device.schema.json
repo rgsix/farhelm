@@ -319,6 +319,7 @@
         "blocked_reason"
       ]
     },
+    "host": { "$ref": "device-host.schema.json" },
     "disk_usage": {
       "anyOf": [
         {

@@ -61,7 +61,8 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage"
+              "network.manage",
+              "metrics.read"
             ]
           },
           "label": {
@@ -77,7 +78,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 14
+      "maxItems": 15
     },
     "users": {
       "type": "array",
@@ -155,11 +156,12 @@
                 "audit.read",
                 "audit.read_all",
                 "health.manage",
-                "network.manage"
+                "network.manage",
+                "metrics.read"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 14
+            "maxItems": 15
           },
           "effective_device_scope": {
             "anyOf": [
@@ -243,11 +245,12 @@
                 "audit.read",
                 "audit.read_all",
                 "health.manage",
-                "network.manage"
+                "network.manage",
+                "metrics.read"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 14
+            "maxItems": 15
           },
           "builtin": {
             "type": "boolean"
@@ -462,11 +465,12 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage"
+              "network.manage",
+              "metrics.read"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 14
+          "maxItems": 15
         },
         "effective_device_scope": {
           "anyOf": [
@@ -546,11 +550,12 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage"
+              "network.manage",
+              "metrics.read"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 14
+          "maxItems": 15
         },
         "builtin": {
           "type": "boolean"

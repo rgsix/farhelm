@@ -28,6 +28,11 @@ export const permissionCatalog: {
     description: "查看授权设备及网络、健康状态",
   },
   {
+    id: "metrics.read",
+    label: "查看服务器资源",
+    description: "查看硬件、系统与资源指标，按需采集纯 SSH 设备快照",
+  },
+  {
     id: "terminal.connect",
     label: "连接终端",
     description: "通过网页或 SSH 入口操作授权设备",

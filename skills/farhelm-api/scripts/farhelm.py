@@ -109,6 +109,11 @@ def parser():
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("me")
     sub.add_parser("devices")
+    for kind in ("system", "metrics"):
+        info = sub.add_parser(kind, help="查看系统或资源快照")
+        info.add_argument("device")
+        if kind == "metrics":
+            info.add_argument("--collect-ssh", action="store_true", help="在纯 SSH 设备上主动取样一次")
     request = sub.add_parser("request")
     request.add_argument("method", choices=["GET", "POST", "PUT"])
     request.add_argument("path")
@@ -158,6 +163,12 @@ def main(argv=None):
         esc = lambda value: urllib.parse.quote(value, safe="")
         if args.command in {"me", "devices"}:
             result = client.request("GET", "/" + args.command)
+        elif args.command in {"system", "metrics"}:
+            path = "/devices/" + esc(args.device) + "/" + args.command
+            if getattr(args, "collect_ssh", False):
+                result = client.request("POST", path + "/collect", {"v": 1})
+            else:
+                result = client.request("GET", path)
         elif args.command == "request":
             body = None
             if args.body_file:

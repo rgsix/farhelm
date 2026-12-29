@@ -57,6 +57,27 @@ export const publicOperations: Operation[] = [
   },
   {
     method: "GET",
+    path: "/devices/:id/system",
+    summary: "查看设备系统与硬件快照",
+    permission: "metrics.read",
+    response: "device-system-response",
+  },
+  {
+    method: "GET",
+    path: "/devices/:id/metrics",
+    summary: "查看当前 CPU、内存、负载与网络速率",
+    permission: "metrics.read",
+    response: "device-metrics-response",
+  },
+  {
+    method: "POST",
+    path: "/devices/:id/metrics/collect",
+    summary: "手动读取纯 SSH 设备的一次性系统与资源快照",
+    permission: "metrics.read",
+    response: "device-metrics-collect-response",
+  },
+  {
+    method: "GET",
     path: "/devices/:id/disk",
     summary: "查看设备磁盘缓存与采集计划",
     permission: "devices.read",
@@ -461,9 +482,12 @@ export function openApiDocument() {
     const binary = op.path.includes("/output/");
     (paths[path] ??= {})[op.method.toLowerCase()] = {
       summary: op.summary,
-      description: op.permission
-        ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
-        : "需要有效身份。",
+      description:
+        op.permission === "metrics.read"
+          ? "需要 devices.read 和 metrics.read，且在 Token 和所属用户当前设备范围内。仅 current 代表当前 Agent 读数，snapshot 为 SSH 单次快照。"
+          : op.permission
+            ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
+            : "需要有效身份。",
       parameters,
       ...(op.method !== "GET"
         ? {

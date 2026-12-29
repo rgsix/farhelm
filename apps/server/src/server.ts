@@ -57,6 +57,8 @@ import { deployment } from "./deployment.js";
 import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
+import { MetricsSession, unavailable } from "./host-metrics.js";
+import { SshMetrics } from "./ssh-metrics.js";
 import { historyPage, taskSummary } from "./history.js";
 import { watchTlsContext } from "../../../lib/tls-context.mjs";
 import { registerAccessControl } from "./access-control.js";
@@ -139,6 +141,7 @@ interface Connection {
   terminalConfigReported: boolean;
   health: boolean;
   disk: boolean;
+  metrics?: MetricsSession;
   address: boolean;
   trust: boolean;
   network: boolean;
@@ -860,6 +863,7 @@ export async function buildServer(config: ServerConfig) {
     availableStorage,
     rate,
   });
+  const sshMetrics = new SshMetrics();
   const disks = registerDeviceDisks(app, {
     store,
     rate,
@@ -881,7 +885,8 @@ export async function buildServer(config: ServerConfig) {
         : undefined;
     },
     ssh(id) {
-      if (deviceConnections.canSsh(id)) return deviceConnections.diskUsage(id);
+      if (deviceConnections.canSsh(id))
+        return deviceConnections.readSnapshot(id, "disk");
       const c = connections.get(id);
       fail(
         409,
@@ -1574,7 +1579,7 @@ export async function buildServer(config: ServerConfig) {
     const rows = db
       .prepare(
         `SELECT d.id,d.name,d.connection_kind,d.last_seen,d.revoked_at,d.agent_version,
-      c.config_json AS connection_config,c.last_checked_at,c.last_error,n.snapshot AS network_snapshot,
+      c.config_json AS connection_config,c.revision AS connection_revision,c.last_checked_at,c.last_error,n.snapshot AS network_snapshot,
       disk.snapshot_json AS disk_snapshot,disk.checked_at AS disk_checked_at,disk.last_error AS disk_error,disk.interval_hours AS disk_interval_hours
       FROM devices d LEFT JOIN device_connections c ON c.device_id=d.id
       LEFT JOIN agent_network n ON n.device_id=d.id
@@ -1644,6 +1649,23 @@ export async function buildServer(config: ServerConfig) {
     });
     const devices = rows.map((d) => {
       const route = routes.get(d.id)!;
+      const agent = online.get(d.id);
+      const host =
+        d.revoked_at !== null || !hasPermission(user, "metrics.read")
+          ? undefined
+          : d.connection_kind === "ssh"
+            ? sshMetrics.view(
+                d.id,
+                d.connection_revision + "/" + route.revision,
+                now,
+              )
+            : !agent
+              ? unavailable("agent", "offline")
+              : !agent.metrics
+                ? unavailable("agent", "unsupported")
+                : !route.agent_applied
+                  ? unavailable("agent", "waiting")
+                  : agent.metrics.view(now);
       const hasSsh = !!(
         d.connection_config && JSON.parse(d.connection_config).host
       );
@@ -1657,6 +1679,7 @@ export async function buildServer(config: ServerConfig) {
       return {
         id: d.id,
         name: d.name,
+        ...(host ? { host } : {}),
         disk_usage: d.disk_snapshot
           ? {
               ...JSON.parse(d.disk_snapshot),
@@ -1719,6 +1742,77 @@ export async function buildServer(config: ServerConfig) {
     const device = deviceViews(user, id)[0];
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     return device;
+  });
+  function hostReader(req: FastifyRequest) {
+    const user = permitted(req, "metrics.read");
+    if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+    const id = str((req.params as any).id, 1, 128);
+    requireScope(user, id);
+    const device = requireDevice(id);
+    if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    return { user, id, device };
+  }
+  for (const field of ["system", "metrics"] as const) {
+    app.get("/api/v1/devices/:id/" + field, async (req) => {
+      const { user, id } = hostReader(req);
+      const host = deviceViews(user, id)[0]!.host!;
+      const { source, status, checked_at } = host;
+      return {
+        v: 1,
+        device_id: id,
+        source,
+        status,
+        checked_at,
+        [field]: host[field],
+      };
+    });
+  }
+  app.post("/api/v1/devices/:id/metrics/collect", async (req) => {
+    const { user, id, device } = hostReader(req);
+    const body = object(req.body);
+    keys(body, ["v"]);
+    version(body);
+    if (device.connection_kind !== "ssh") fail(409, "SSH_DEVICE_REQUIRED");
+    rate.check("host-ssh:" + user.id, 30);
+    rate.check("host-ssh-global", 120);
+    const revision = db
+      .prepare("SELECT revision FROM device_connections WHERE device_id=?")
+      .get(id)?.revision;
+    if (revision == null) fail(409, "SSH_NOT_CONFIGURED");
+    const key = revision + "/" + networkRoutes.current(id).revision;
+    store.audit("device.metrics_requested", user.id, id, null, {
+      source: "viewer",
+    });
+    try {
+      await sshMetrics.collect(id, key, () =>
+        deviceConnections.readSnapshot(id, "metrics"),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const reason = [
+        "METRICS_BUSY",
+        "METRICS_COLLECTION_TIMEOUT",
+        "METRICS_OUTPUT_LIMIT",
+        "SSH_CONNECT_FAILED",
+        "SSH_AUTH_FAILED",
+        "SSH_HOST_KEY_MISMATCH",
+        "SSH_NETWORK_ENDPOINT_REQUIRED",
+        "DEVICE_CONNECTION_CHANGED",
+      ].includes(message)
+        ? message
+        : "METRICS_COLLECTION_FAILED";
+      store.audit("device.metrics_failed", user.id, id, null, { reason });
+      fail(reason === "METRICS_BUSY" ? 429 : 409, reason);
+    }
+    apiTokens.revalidate(req);
+    const current = hostReader(req);
+    const host = deviceViews(current.user, id)[0]?.host;
+    if (host?.source !== "ssh" || host.status !== "snapshot")
+      fail(409, "DEVICE_CONNECTION_CHANGED");
+    store.audit("device.metrics_collected", user.id, id, null, {
+      backend: "ssh",
+    });
+    return { v: 1, device_id: id, host };
   });
   app.post("/api/v1/devices/:id/revoke", async (req) => {
     const user = admin(req);
@@ -2607,6 +2701,10 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-script-timeout"] === "extended-v1",
         configurableTerminalDuration:
           req.headers["x-farhelm-terminal-duration"] === "configurable-v1",
+        metrics:
+          req.headers["x-farhelm-host-metrics"] === "v1"
+            ? new MetricsSession()
+            : undefined,
         terminalResumeId:
           typeof resumeHeader === "string" &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
@@ -2749,6 +2847,7 @@ export async function buildServer(config: ServerConfig) {
                     settings.current(),
                   );
               }
+              if (c.metrics) send(c, "agent.metrics.start", {});
               if (c.networkProbes) networkProbes.deliver(c.deviceId);
               networkRoutes.deliver(c.deviceId);
               caSync.connected(c.deviceId);
@@ -2812,6 +2911,11 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "script.io.result") {
             if (!c.ready || !c.scriptLines) fail(400, "HELLO_REQUIRED");
             agentScriptIo.receive(c.deviceId, b);
+          } else if (env.type === "agent.metrics.sample") {
+            if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
+            if (Buffer.byteLength(data.toString()) > 8192)
+              fail(400, "METRICS_TOO_LARGE");
+            c.metrics.receive(b);
           } else if (env.type === "agent.disk.result") {
             if (!c.ready || !c.disk) fail(400, "HELLO_REQUIRED");
             disks.receive(c.deviceId, c.healthSession, b);

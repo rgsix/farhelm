@@ -126,6 +126,13 @@ export class ApiTokens {
   user(req: FastifyRequest) {
     return this.requests.get(req)?.user;
   }
+  revalidate(req: FastifyRequest) {
+    const entry = this.requests.get(req);
+    if (!entry) return;
+    const user = this.resolve(entry.row.token_hash);
+    if (!user) fail(401, "API_TOKEN_INVALID");
+    entry.user = user;
+  }
   register(
     app: FastifyInstance,
     d: {
@@ -277,6 +284,11 @@ export class ApiTokens {
       if (b.permissions.some((p: Permission) => !this.ownerCan(owner, p)))
         fail(403, "TOKEN_PERMISSION_EXCEEDS_OWNER");
       const permissions = [...b.permissions].sort() as Permission[];
+      if (
+        permissions.includes("metrics.read") &&
+        !permissions.includes("devices.read")
+      )
+        fail(400, "TOKEN_PERMISSION_DEPENDENCY");
       for (const p of ["tasks", "recordings", "audit"])
         if (
           permissions.includes((p + ".read_all") as Permission) &&

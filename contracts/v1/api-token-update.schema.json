@@ -27,11 +27,12 @@
           "audit.read",
           "audit.read_all",
           "health.manage",
-          "network.manage"
+          "network.manage",
+          "metrics.read"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 12,
+      "maxItems": 13,
       "minItems": 1
     },
     "device_scope": {

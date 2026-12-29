@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey } from "node:crypto";
 import type { SshScriptIo } from "./script-io.js";
 import { DISK_COMMAND } from "./disk-usage.js";
+import { SSH_METRICS_COMMAND } from "./ssh-metrics.js";
 import { SCRIPT_OUTPUT_LIMIT } from "./device-scripts.js";
 import { terminalShell, quoteShellArgument } from "./terminal-shell.js";
 import ssh2, { type ClientChannel, type ConnectConfig } from "ssh2";
@@ -196,7 +197,12 @@ export class SshTargets {
       }
     });
   }
-  diskUsage(config: SshTargetConfig): Promise<string> {
+  readSnapshot(
+    config: SshTargetConfig,
+    kind: "disk" | "metrics",
+  ): Promise<string> {
+    const command = kind === "disk" ? DISK_COMMAND : SSH_METRICS_COMMAND;
+    const prefix = kind === "disk" ? "DISK" : "METRICS";
     return new Promise((resolve, reject) => {
       const client = this.client();
       let done = false,
@@ -211,7 +217,10 @@ export class SshTargets {
         if (error) reject(new Error(error));
         else resolve(Buffer.concat(chunks).toString("utf8"));
       };
-      const timer = setTimeout(() => finish("DISK_COLLECTION_TIMEOUT"), 10000);
+      const timer = setTimeout(
+        () => finish(prefix + "_COLLECTION_TIMEOUT"),
+        10000,
+      );
       client.on("error", (error: any) =>
         finish(
           mismatch
@@ -224,21 +233,21 @@ export class SshTargets {
       client.on("close", () => finish("SSH_CONNECT_FAILED"));
       client.on("ready", () => {
         if (done) return;
-        client.exec(DISK_COMMAND, (error, stream) => {
+        client.exec(command, (error, stream) => {
           if (done) {
             stream?.destroy();
             return;
           }
           if (error) {
-            finish("DISK_COLLECTION_FAILED");
+            finish(prefix + "_COLLECTION_FAILED");
             return;
           }
-          stream.on("error", () => finish("DISK_COLLECTION_FAILED"));
+          stream.on("error", () => finish(prefix + "_COLLECTION_FAILED"));
           stream.on("data", (data: Buffer) => {
             length += data.length;
             if (length > 65536) {
               stream.destroy();
-              finish("DISK_OUTPUT_LIMIT");
+              finish(prefix + "_OUTPUT_LIMIT");
               return;
             }
             chunks.push(data);
@@ -247,11 +256,11 @@ export class SshTargets {
             length += data.length;
             if (length > 65536) {
               stream.destroy();
-              finish("DISK_OUTPUT_LIMIT");
+              finish(prefix + "_OUTPUT_LIMIT");
             }
           });
           stream.on("close", (code: number | null) =>
-            finish(code === 0 ? undefined : "DISK_COLLECTION_FAILED"),
+            finish(code === 0 ? undefined : prefix + "_COLLECTION_FAILED"),
           );
         });
       });
