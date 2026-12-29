@@ -1,5 +1,12 @@
 # 更新记录
 
+## v0.3.4（开发中，未发布）
+
+- 设备详情新增[文件管理](docs/files.md)，可从磁盘和服务定位授权目录或文件。支持收藏、搜索、排序、属性、只读文本和图片预览，以及大日志首尾片段。
+- 新增 `files.read`、`files.preview`、`files.download` 和 `files.upload`。管理员也需显式目录授权。普通角色与已有 Token 不自动扩权。API 和 Skill 支持授权范围内的文件巡检。
+- 通过 HTTPS 分块传输并核对 SHA-256。多文件队列支持进度、冲突处理和取消。上传只创建新文件，`file.upload` 任务与审计可追溯，结果不确定时不自动重做。
+- 先升级平台再升级 Linux Agent。详见[详细规划](docs/roadmap-v0.3.4.md)、[启用步骤](docs/files.md#第一次使用)和[本地验证范围](docs/files.md#本地验证范围)。
+
 ## v0.3.3（开发中，未发布）
 
 - 设备详情新增[系统服务与日志](docs/services.md)，支持 systemd 列表、关注、状态筛选、进程联动、服务组资源趋势、journal 历史及实时跟踪。

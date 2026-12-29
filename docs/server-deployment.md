@@ -123,6 +123,10 @@ FLEET_WEB_PROTOCOL=http
 
 此时网页使用 `http://地址:8443`（也可修改 `FARHELM_WEB_PORT`），不会初始化 CA。数据卷已经初始化后，设备接入方式、网页开关和 HTTP/HTTPS 由「系统设置」维护；修改环境变量不会覆盖已保存设置，也不会重置管理员。
 
+## 文件管理入口
+
+v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页使用 HTTPS。先升级平台，再升级目标 Linux Agent。Agent 通过现有 HTTPS 入口主动交换文件数据，无需为每台设备开放新端口。已有反向代理需检查正文缓冲、自动重试和图片预览的安全策略，参见 [Nginx 示例](../deploy/examples/nginx/farhelm.conf)。
+
 ## 公网证书与端口
 
 默认私有 CA 可立即在内网使用。需要浏览器公共信任时，在「系统设置 → HTTPS 证书」切换公网自动申请并配置域名/IP、邮箱及验证方式。先按[证书迁移说明](private-certificates.md)处理已有 Agent 的信任；不要直接把入口换成 Agent 尚不信任的证书。

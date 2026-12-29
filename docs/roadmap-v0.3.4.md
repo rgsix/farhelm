@@ -1,6 +1,6 @@
 # 遥舵 v0.3.4 文件管理
 
-本计划细化 [v0.3 路线图](roadmap-v0.3.md)，承接[磁盘明细](resource-history.md)、[服务管理](services.md)和[访问控制](access-control.md)。以下是目标与初始参数，交付与验证情况以[更新记录](../CHANGELOG.md)为准。
+本计划细化 [v0.3 路线图](roadmap-v0.3.md)，承接[磁盘明细](resource-history.md)、[服务管理](services.md)和[访问控制](access-control.md)。以下是目标与初始参数。实际操作和限制见[文件管理](files.md)，交付情况见[更新记录](../CHANGELOG.md)与[本地验证范围](files.md#本地验证范围)。
 
 ## 用户场景和版本范围
 
