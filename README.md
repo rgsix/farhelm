@@ -1,6 +1,6 @@
 # Farhelm · 遥舵
 
-[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [v0.3.2 进程管理规划](docs/roadmap-v0.3.2.md) · [v0.3.3 服务管理规划](docs/roadmap-v0.3.3.md) · [v0.3.4 文件管理规划](docs/roadmap-v0.3.4.md) · [v0.3.5 文件变更规划](docs/roadmap-v0.3.5.md) · [版本更新记录](CHANGELOG.md)
+[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [v0.3.2 进程管理规划](docs/roadmap-v0.3.2.md) · [v0.3.3 服务管理规划](docs/roadmap-v0.3.3.md) · [v0.3.4 文件管理规划](docs/roadmap-v0.3.4.md) · [v0.3.5 文件变更规划](docs/roadmap-v0.3.5.md) · [v0.3.6 网络规划](docs/roadmap-v0.3.6.md) · [版本更新记录](CHANGELOG.md)
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
