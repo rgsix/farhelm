@@ -1543,3 +1543,51 @@ test("a token revoked during an SSH observation receives no data, and the collec
     await f.close();
   }
 });
+
+test("process reads need explicit scope and tokens cannot gain signal permissions", async () => {
+  const f = await fixture();
+  try {
+    for (const permissions of [
+      ["processes.read"],
+      ["devices.read", "processes.read", "processes.terminate"],
+      ["devices.read", "processes.force_terminate"],
+    ]) {
+      assert.ok(
+        (await f.api("POST", "/api-tokens", f.input({ permissions }))).status >=
+          400,
+      );
+    }
+    const basic = await f.create();
+    const path = "/devices/one/processes";
+    assert.equal(
+      (await f.api("GET", path, undefined, basic.secret)).status,
+      403,
+    );
+    const viewer = await f.create({
+      permissions: ["devices.read", "processes.read"],
+    });
+    assert.equal(
+      (await f.api("GET", path, undefined, viewer.secret)).body.error,
+      "AGENT_OFFLINE",
+    );
+    assert.equal(
+      (await f.api("GET", "/devices/two/processes", undefined, viewer.secret))
+        .status,
+      403,
+    );
+    for (const op of ["prepare", "terminate"])
+      assert.equal(
+        (
+          await f.api(
+            "POST",
+            path + "/" + "a".repeat(32) + "/" + op,
+            { v: 1 },
+            viewer.secret,
+          )
+        ).status,
+        403,
+      );
+  } finally {
+    await f.close();
+  }
+});

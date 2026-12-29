@@ -33,6 +33,21 @@ export const permissionCatalog: {
     description: "查看硬件、系统与资源指标，按需采集纯 SSH 设备快照",
   },
   {
+    id: "processes.read",
+    label: "查看进程",
+    description: "查看当前进程、资源占用、父子关系和关联服务",
+  },
+  {
+    id: "processes.terminate",
+    label: "请求结束进程",
+    description: "向获准的单个进程发送正常结束请求",
+  },
+  {
+    id: "processes.force_terminate",
+    label: "强制结束进程",
+    description: "正常结束后仍在运行时，单独确认强制结束",
+  },
+  {
     id: "terminal.connect",
     label: "连接终端",
     description: "通过网页或 SSH 入口操作授权设备",
@@ -348,6 +363,13 @@ export function registerAccessControl(
       fail(400, "INVALID_PERMISSION");
     if (permissions.length && !permissions.includes("devices.read"))
       fail(400, "DEVICE_READ_PERMISSION_REQUIRED");
+    if (
+      (permissions.includes("processes.force_terminate") &&
+        !permissions.includes("processes.terminate")) ||
+      (permissions.includes("processes.terminate") &&
+        !permissions.includes("processes.read"))
+    )
+      fail(400, "PROCESS_PERMISSION_DEPENDENCY");
     if (
       permissions.includes("terminal.sudo") &&
       !permissions.includes("terminal.connect")

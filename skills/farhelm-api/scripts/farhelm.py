@@ -114,6 +114,16 @@ def parser():
         info.add_argument("device")
         if kind == "metrics":
             info.add_argument("--collect-ssh", action="store_true", help="在纯 SSH 设备上主动取样一次")
+    proc = sub.add_parser("processes", help="查询当前进程或按实例查看父子关系")
+    proc.add_argument("device")
+    proc.add_argument("--collect-ssh", action="store_true", help="手动读取纯 SSH 快照")
+    proc.add_argument("--ref", help="进程实例引用")
+    for key in ("q", "user", "service", "snapshot"):
+        proc.add_argument("--" + key)
+    proc.add_argument("--state", choices=list("RSDTZ"))
+    proc.add_argument("--sort", choices=["cpu", "rss", "pid", "uptime"])
+    proc.add_argument("--limit", type=int, choices=[20, 50, 100])
+    proc.add_argument("--offset", type=int)
     history = sub.add_parser("history", help="查看资源历史和区间统计")
     history.add_argument("device")
     history.add_argument("--kind", choices=["host", "mounts", "disks", "interfaces"], default="host")
@@ -179,6 +189,21 @@ def main(argv=None):
                 result = client.request("POST", path + "/collect", {"v": 1})
             else:
                 result = client.request("GET", path)
+        elif args.command == "processes":
+            path = "/devices/" + esc(args.device) + "/processes"
+            fields = {k: getattr(args, k) for k in ("q", "user", "service", "state", "snapshot", "sort", "limit", "offset") if getattr(args, k) is not None}
+            if args.ref:
+                if args.collect_ssh or set(fields) - {"snapshot"} or len(args.ref) != 32 or any(c not in "0123456789abcdef" for c in args.ref):
+                    p.error("--ref 需使用 32 位小写十六进制实例引用，仅可配合 --snapshot")
+                path += "/" + args.ref
+            if args.collect_ssh:
+                if "snapshot" in fields:
+                    p.error("采集新快照时不能指定旧快照")
+                result = client.request("POST", path + "/collect", {"v": 1})
+                if fields:
+                    fields["snapshot"] = result["snapshot"]
+            if not args.collect_ssh or fields:
+                result = client.request("GET", path + (("?" + urllib.parse.urlencode(fields)) if fields else ""))
         elif args.command == "history":
             if (args.kind == "host") == bool(args.id):
                 p.error("仅查询明细历史时必填 --id")

@@ -58,6 +58,11 @@ export class ApiTokens {
       .get(tokenHash) as TokenRow | undefined;
   }
   private ownerCan(user: User, permission: Permission) {
+    if (
+      permission === "processes.terminate" ||
+      permission === "processes.force_terminate"
+    )
+      return false;
     if (permission !== "terminal.sudo") return hasPermission(user, permission);
     if (!hasPermission(user, "terminal.connect")) return false;
     const policy = new AccountAuthorizations(this.store.db);
@@ -285,7 +290,8 @@ export class ApiTokens {
         fail(403, "TOKEN_PERMISSION_EXCEEDS_OWNER");
       const permissions = [...b.permissions].sort() as Permission[];
       if (
-        permissions.includes("metrics.read") &&
+        (permissions.includes("metrics.read") ||
+          permissions.includes("processes.read")) &&
         !permissions.includes("devices.read")
       )
         fail(400, "TOKEN_PERMISSION_DEPENDENCY");

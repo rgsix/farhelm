@@ -57,6 +57,8 @@ import { deployment } from "./deployment.js";
 import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
+import { ProcessSession, processQuery } from "./processes.js";
+import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
 import { ResourceSession } from "./resource-details.js";
 import { MetricHistory, hostRecord, historyQuery } from "./metric-history.js";
@@ -143,6 +145,7 @@ interface Connection {
   terminalConfigReported: boolean;
   health: boolean;
   disk: boolean;
+  processes?: ProcessSession;
   metrics?: MetricsSession;
   resources?: ResourceSession;
   mounts?: boolean;
@@ -1751,6 +1754,116 @@ export async function buildServer(config: ServerConfig) {
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     return device;
   });
+  const sshProcesses = new SshProcesses();
+  function processReader(req: FastifyRequest) {
+    const user = permitted(req, "processes.read");
+    if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+    const id = str((req.params as any).id, 1, 128);
+    requireScope(user, id);
+    const device = requireDevice(id);
+    if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    if (device.connection_kind === "ssh") {
+      const revision = db
+        .prepare("SELECT revision FROM device_connections WHERE device_id=?")
+        .get(id)?.revision;
+      if (revision == null) fail(409, "SSH_NOT_CONFIGURED");
+      return {
+        id,
+        user,
+        key: id + "/" + revision + "/" + networkRoutes.current(id).revision,
+      };
+    }
+    const c = connections.get(id);
+    if (!c?.ready || !live(c) || !networkRoutes.allowed(id))
+      fail(409, "AGENT_OFFLINE");
+    if (!c.processes) fail(409, "PROCESS_AGENT_UPDATE_REQUIRED");
+    return { id, user, c, session: c.processes };
+  }
+  const processPath = "/api/v1/devices/:id/processes";
+  for (const suffix of ["", "/summary", "/:ref", "/:ref/relations"]) {
+    app.get(processPath + suffix, async (req, reply) => {
+      const ctx = processReader(req);
+      const { id, user } = ctx;
+      rate.check("processes:" + user.id, 150);
+      const q = processQuery(req.query, (req.params as any).ref);
+      if (
+        q.operable &&
+        (!hasPermission(user, "processes.terminate") || user.api_token_id)
+      )
+        fail(403, "PERMISSION_DENIED");
+      if (suffix === "/summary") {
+        q.limit = 20;
+        q.offset = 0;
+      }
+      if (ctx.session?.shouldAudit(user.id))
+        store.audit("device.processes_requested", user.id, id, null, {
+          source: "viewer",
+        });
+      const page = ctx.session
+        ? await ctx.session.read(q, (type, body) => send(ctx.c, type, body))
+        : sshProcesses.read(ctx.key, q);
+      apiTokens.revalidate(req);
+      const current = processReader(req);
+      if (ctx.c !== current.c || ctx.key !== current.key)
+        fail(409, "DEVICE_CONNECTION_CHANGED");
+      if (q.operable && !hasPermission(current.user, "processes.terminate"))
+        fail(403, "PERMISSION_DENIED");
+      reply.header("cache-control", "no-store");
+      return {
+        v: 1,
+        device_id: id,
+        source: ctx.session ? "agent" : "ssh",
+        ...page,
+        ...(suffix === "/summary" ? { items: [], total: 0 } : {}),
+      };
+    });
+  }
+  app.post(processPath + "/collect", async (req, reply) => {
+    const ctx = processReader(req);
+    const { id, user } = ctx;
+    const input = object(req.body);
+    keys(input, ["v"]);
+    version(input);
+    if (!ctx.key) fail(409, "SSH_DEVICE_REQUIRED");
+    rate.check("host-ssh:" + user.id, 30);
+    rate.check("host-ssh-global", 120);
+    store.audit("device.processes_requested", user.id, id, null, {
+      source: "viewer",
+    });
+    try {
+      await sshProcesses.collect(ctx.key, () =>
+        deviceConnections.readSnapshot(id, "processes"),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      const reason = [
+        "PROCESS_BUSY",
+        "SSH_HOST_KEY_MISMATCH",
+        "SSH_AUTH_FAILED",
+        "SSH_CONNECT_FAILED",
+        "DEVICE_CONNECTION_CHANGED",
+        "METRICS_COLLECTION_TIMEOUT",
+        "METRICS_OUTPUT_LIMIT",
+      ].includes(message)
+        ? message
+        : "PROCESS_READ_FAILED";
+      store.audit("device.processes_failed", user.id, id, null, { reason });
+      fail(reason === "PROCESS_BUSY" ? 429 : 409, reason);
+    }
+    store.audit("device.processes_collected", user.id, id, null, {
+      backend: "ssh",
+    });
+    apiTokens.revalidate(req);
+    if (processReader(req).key !== ctx.key)
+      fail(409, "DEVICE_CONNECTION_CHANGED");
+    reply.header("cache-control", "no-store");
+    return {
+      v: 1,
+      device_id: id,
+      source: "ssh",
+      ...sshProcesses.read(ctx.key, processQuery({})),
+    };
+  });
   function hostReader(req: FastifyRequest) {
     const user = permitted(req, "metrics.read");
     if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
@@ -2788,6 +2901,12 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-script-timeout"] === "extended-v1",
         configurableTerminalDuration:
           req.headers["x-farhelm-terminal-duration"] === "configurable-v1",
+        processes:
+          req.headers["x-farhelm-processes"] === "v1"
+            ? new ProcessSession(
+                req.headers["x-farhelm-process-signal"] === "v1",
+              )
+            : undefined,
         metrics:
           req.headers["x-farhelm-host-metrics"] === "v1"
             ? new MetricsSession()
@@ -2835,11 +2954,13 @@ export async function buildServer(config: ServerConfig) {
         terminals.disconnect(auth.id, "AGENT_CONNECTION_REPLACED");
         forwarding.disconnect(auth.id);
         disks.disconnect(auth.id, old.healthSession);
+        old.processes?.close();
       }
       connections.set(auth.id, c);
       old?.socket.close(4001, "Superseded connection");
       socket.on("error", () => {});
       socket.on("close", () => {
+        c.processes?.close();
         if (connections.get(auth.id) === c) {
           terminals.disconnect(auth.id);
           forwarding.disconnect(auth.id);
@@ -3005,6 +3126,9 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "script.io.result") {
             if (!c.ready || !c.scriptLines) fail(400, "HELLO_REQUIRED");
             agentScriptIo.receive(c.deviceId, b);
+          } else if (env.type === "agent.processes.result") {
+            if (!c.ready || !c.processes) fail(400, "PROCESSES_NOT_NEGOTIATED");
+            c.processes.receive(b);
           } else if (env.type === "agent.metrics.sample") {
             if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
             if (Buffer.byteLength(data.toString()) > 8192)

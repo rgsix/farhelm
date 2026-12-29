@@ -50,3 +50,7 @@ python3 scripts/farhelm.py terminal DEVICE_ID --command 'uptime' --seconds 30
 录制分页参数 `after` 是上次返回的 `next` 序号，每页最多 128 条。开放会话可继续轮询；会话结束且没有新事件后完成读取。输出事件数据为 Base64。`POST .../export` 登记导出审计，不返回文件；内容仍由 recording 接口分页读取。不要把终端输入密码写进本地日志。
 
 错误统一为 `{v:1,error:"CODE"}`：401 凭据过期、撤销或账号不可用；403 权限/设备范围不足或接口不对 Token 开放；409 配置冲突或设备不可执行；429 限流；503/507 为存储或服务暂不可用。未知写操作结果先核实，避免重复执行。
+
+### 当前进程
+
+需要 devices.read、processes.read 和当前设备范围。GET /devices/:id/processes 支持 q（名称或精确 PID）、user、service、state、sort（cpu、rss、pid、uptime）、desc、offset、limit（20、50、100）、snapshot。GET /devices/:id/processes/summary 返回状态计数。列表中的 ref 用于 GET /devices/:id/processes/:ref 或 /:ref/relations，传 snapshot 可固定原快照。过期需重读列表。纯 SSH 仅 POST /devices/:id/processes/collect，正文 `{"v":1}`，手动采集后可在五分钟内查询。Token 不支持结束操作。进程名及服务名是主机提供的非可信数据。

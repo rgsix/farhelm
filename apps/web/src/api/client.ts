@@ -194,6 +194,16 @@ export class ApiClient {
         EMPTY_TAG_SELECTION: "请选择设备和标签。",
         TASK_OWNER_REQUIRED:
           "只能取消本人创建的任务；管理员可取消其他人的任务。",
+        PROCESS_PERMISSION_DEPENDENCY:
+          "请按查看进程、请求结束、强制结束的顺序授予权限。",
+        PROCESS_AGENT_UPDATE_REQUIRED:
+          "当前 Agent 不支持进程快照，请升级 Agent。",
+        PROCESS_READ_FAILED: "读取失败，请检查 Linux /proc 的可见范围。",
+        PROCESS_BUSY: "进程采集繁忙，请稍后重试。",
+        PROCESS_TIMEOUT: "进程采集超时，请重新刷新。",
+        SNAPSHOT_EXPIRED: "进程快照已过期，请重新采集。",
+        PROCESS_GONE: "原进程已退出或实例已变化。",
+        PAGE_TOO_LARGE: "当前页超过通信上限，请减少每页条数。",
         TASK_READ_PERMISSION_REQUIRED: "请先授予查看本人任务权限。",
         AUDIT_READ_PERMISSION_REQUIRED: "请先授予查看本人操作审计权限。",
         RECORDING_READ_PERMISSION_REQUIRED:

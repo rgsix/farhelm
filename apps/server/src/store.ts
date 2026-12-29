@@ -563,6 +563,12 @@ export class Store {
         ),
       );
     }
+    this.db.exec(
+      readFileSync(
+        new URL("../migrations/054_process_permissions.sql", import.meta.url),
+        "utf8",
+      ),
+    );
     this.instance = (
       this.db
         .prepare("SELECT value FROM meta WHERE key='server_instance'")

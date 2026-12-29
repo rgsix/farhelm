@@ -48,11 +48,14 @@
           "audit.read_all",
           "health.manage",
           "network.manage",
-          "metrics.read"
+          "metrics.read",
+          "processes.read",
+          "processes.terminate",
+          "processes.force_terminate"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 15
+      "maxItems": 18
     },
     "role_ids": {
       "type": "array",

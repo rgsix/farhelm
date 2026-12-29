@@ -13,6 +13,26 @@ interface Operation {
 }
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
+  ...[
+    ["", "当前可见进程"],
+    ["/summary", "可见进程状态统计"],
+    ["/:ref", "进程实例详情"],
+    ["/:ref/relations", "父进程和直接子进程"],
+  ].map(([suffix, summary]): Operation => ({
+    method: "GET",
+    path: "/devices/:id/processes" + suffix,
+    summary: summary!,
+    permission: "processes.read",
+    response: "device-processes",
+  })),
+  {
+    method: "POST",
+    path: "/devices/:id/processes/collect",
+    summary: "纯 SSH 设备手动只读进程快照",
+    permission: "processes.read",
+    request: "process-collect",
+    response: "device-processes",
+  },
   {
     method: "GET",
     path: "/devices/:id/terminal-commands",
@@ -395,6 +415,25 @@ export function openApiDocument() {
           ? { type: "string", enum: ["stdout", "stderr"] }
           : { type: "string" },
     }));
+    if (op.response === "device-processes" && op.method === "GET") {
+      parameters.push({
+        name: "snapshot",
+        in: "query",
+        schema: { type: "string", format: "uuid" },
+      });
+      if (!op.path.includes(":ref"))
+        for (const [name, schema] of Object.entries({
+          q: { type: "string", maxLength: 64 },
+          user: { type: "string", maxLength: 48 },
+          service: { type: "string", maxLength: 96 },
+          state: { enum: ["R", "S", "D", "T", "Z"] },
+          sort: { enum: ["cpu", "rss", "uptime", "pid"] },
+          desc: { type: "boolean" },
+          limit: { type: "integer", enum: [20, 50, 100] },
+          offset: { type: "integer", minimum: 0, maximum: 8192 },
+        }))
+          parameters.push({ name, in: "query", schema });
+    }
     if (op.response === "metric-history") {
       if (
         ![

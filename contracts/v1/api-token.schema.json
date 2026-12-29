@@ -43,11 +43,12 @@
           "audit.read_all",
           "health.manage",
           "network.manage",
-          "metrics.read"
+          "metrics.read",
+          "processes.read"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 13,
+      "maxItems": 14,
       "minItems": 1
     },
     "device_scope": {

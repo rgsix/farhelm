@@ -124,11 +124,11 @@
         "access.sudo_deleted",
         "terminal.privilege_requested",
         "terminal.privilege_result",
-        "device.metrics_requested",
+        "device.metrics_requested", "device.processes_requested",
         "device.disk_requested",
-        "device.metrics_collected",
+        "device.metrics_collected", "device.processes_collected",
         "device.disk_collected",
-        "device.metrics_failed",
+        "device.metrics_failed", "device.processes_failed",
         "device.disk_failed",
         "device.disk_schedule_updated",
         "device.terminal_limit_updated",
@@ -795,11 +795,14 @@
                       "audit.read_all",
                       "health.manage",
                       "network.manage",
-                      "metrics.read"
+                      "metrics.read",
+                      "processes.read",
+                      "processes.terminate",
+                      "processes.force_terminate"
                     ]
                   },
                   "uniqueItems": true,
-                  "maxItems": 15
+                  "maxItems": 18
                 },
                 "member_ids": {
                   "type": "array",
@@ -1257,11 +1260,12 @@
                   "audit.read_all",
                   "health.manage",
                   "network.manage",
-                  "metrics.read"
+                  "metrics.read",
+                  "processes.read"
                 ]
               },
               "uniqueItems": true,
-              "maxItems": 13,
+              "maxItems": 14,
               "minItems": 1
             },
             "device_scope": {
@@ -2619,11 +2623,14 @@
                         "audit.read_all",
                         "health.manage",
                         "network.manage",
-                        "metrics.read"
+                        "metrics.read",
+                        "processes.read",
+                        "processes.terminate",
+                        "processes.force_terminate"
                       ]
                     },
                     "uniqueItems": true,
-                    "maxItems": 15
+                    "maxItems": 18
                   },
                   "member_ids": {
                     "type": "array",
@@ -3285,11 +3292,12 @@
                     "audit.read_all",
                     "health.manage",
                     "network.manage",
-                    "metrics.read"
+                    "metrics.read",
+                    "processes.read"
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 13,
+                "maxItems": 14,
                 "minItems": 1
               },
               "device_scope": {
@@ -3364,11 +3372,12 @@
                     "audit.read_all",
                     "health.manage",
                     "network.manage",
-                    "metrics.read"
+                    "metrics.read",
+                    "processes.read"
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 13,
+                "maxItems": 14,
                 "minItems": 1
               },
               "device_scope": {
@@ -3579,7 +3588,7 @@
       "if": {
         "properties": {
           "action": {
-            "enum": ["device.disk_requested", "device.metrics_requested"]
+            "enum": ["device.disk_requested", "device.metrics_requested", "device.processes_requested"]
           }
         }
       },
@@ -3602,7 +3611,7 @@
       "if": {
         "properties": {
           "action": {
-            "enum": ["device.disk_collected", "device.metrics_collected"]
+            "enum": ["device.disk_collected", "device.metrics_collected", "device.processes_collected"]
           }
         }
       },
@@ -3625,7 +3634,7 @@
       "if": {
         "properties": {
           "action": {
-            "enum": ["device.disk_failed", "device.metrics_failed"]
+            "enum": ["device.disk_failed", "device.metrics_failed", "device.processes_failed"]
           }
         }
       },

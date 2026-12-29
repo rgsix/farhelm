@@ -3,6 +3,9 @@ import type { Role, User } from "./types.js";
 export const PERMISSIONS = [
   "devices.read",
   "metrics.read",
+  "processes.read",
+  "processes.terminate",
+  "processes.force_terminate",
   "terminal.connect",
   "terminal.sudo",
   "tasks.read",
@@ -32,6 +35,7 @@ export function rolePermissions(role: Role): Permission[] {
           (p) =>
             !p.endsWith(".read_all") &&
             p !== "metrics.read" &&
+            !p.startsWith("processes.") &&
             p !== "terminal.sudo" &&
             p !== "scripts.manage",
         )

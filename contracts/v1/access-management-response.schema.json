@@ -62,7 +62,10 @@
               "audit.read_all",
               "health.manage",
               "network.manage",
-              "metrics.read"
+              "metrics.read",
+              "processes.read",
+              "processes.terminate",
+              "processes.force_terminate"
             ]
           },
           "label": {
@@ -78,7 +81,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 15
+      "maxItems": 18
     },
     "users": {
       "type": "array",
@@ -157,11 +160,14 @@
                 "audit.read_all",
                 "health.manage",
                 "network.manage",
-                "metrics.read"
+                "metrics.read",
+                "processes.read",
+                "processes.terminate",
+                "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 15
+            "maxItems": 18
           },
           "effective_device_scope": {
             "anyOf": [
@@ -246,11 +252,14 @@
                 "audit.read_all",
                 "health.manage",
                 "network.manage",
-                "metrics.read"
+                "metrics.read",
+                "processes.read",
+                "processes.terminate",
+                "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 15
+            "maxItems": 18
           },
           "builtin": {
             "type": "boolean"
@@ -466,11 +475,14 @@
               "audit.read_all",
               "health.manage",
               "network.manage",
-              "metrics.read"
+              "metrics.read",
+              "processes.read",
+              "processes.terminate",
+              "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 15
+          "maxItems": 18
         },
         "effective_device_scope": {
           "anyOf": [
@@ -551,11 +563,14 @@
               "audit.read_all",
               "health.manage",
               "network.manage",
-              "metrics.read"
+              "metrics.read",
+              "processes.read",
+              "processes.terminate",
+              "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 15
+          "maxItems": 18
         },
         "builtin": {
           "type": "boolean"

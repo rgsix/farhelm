@@ -33,7 +33,8 @@
               "audit.read_all",
               "health.manage",
               "network.manage",
-              "metrics.read"
+              "metrics.read",
+              "processes.read"
             ]
           },
           "label": {
@@ -49,7 +50,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 13
+      "maxItems": 14
     }
   },
   "required": ["v", "tokens", "permissions"]

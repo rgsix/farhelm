@@ -384,6 +384,9 @@ export interface NetworkProbeResponse {
 export type Permission =
   | "devices.read"
   | "metrics.read"
+  | "processes.read"
+  | "processes.terminate"
+  | "processes.force_terminate"
   | "terminal.connect"
   | "terminal.sudo"
   | "tasks.read"

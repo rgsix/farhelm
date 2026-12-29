@@ -1,5 +1,25 @@
 [
   {
+    "path": "invalid/process-row.json",
+    "schema": "process-row.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-row.json",
+    "schema": "process-row.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-collect.json",
+    "schema": "process-collect.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-collect.json",
+    "schema": "process-collect.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/device-processes.json",
     "schema": "device-processes.schema.json",
     "valid": false
