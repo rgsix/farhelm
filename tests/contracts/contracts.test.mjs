@@ -396,3 +396,23 @@ test("terminal reconnect protocol has bounded inventories and sequences, and clo
       false,
     );
 });
+
+test("file stage discard is scoped and carries no content or plan", () => {
+  const q = read("fixtures/valid/file-query.json");
+  const { path, ...rest } = q.body;
+  q.body = {
+    ...rest,
+    kind: "discard",
+    stage: rest.request_id,
+    root_id: rest.request_id,
+  };
+  assertValid("file-query", q);
+  const valid = getValidator(base + "file-query.schema.json");
+  for (const key of ["root_id", "anchor", "stage"]) {
+    const copy = structuredClone(q);
+    delete copy.body[key];
+    assert.equal(valid(copy), false);
+  }
+  q.body.content = "forbidden";
+  assert.equal(valid(q), false);
+});

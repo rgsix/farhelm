@@ -656,6 +656,45 @@
             "kind"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "discard"
+            },
+            "stage": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "stage"
+          ],
+          "additionalProperties": false
         }
       ]
     }

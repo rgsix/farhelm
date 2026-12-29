@@ -87,6 +87,10 @@ export async function verifyChanges({
       path,
       version: (await stat(path)).version,
     });
+  for (let n = 0; n < 3; n++) {
+    const empty = await stage("");
+    await call(base + "/edits/stage/" + empty.stage + "/discard", { v: 1 });
+  }
   const stop = await prepare({ op: "create", path: "cancelled.conf" });
   const url = base + "/operations";
   docker("pause", name);

@@ -25,6 +25,14 @@ impl Stages {
         self.0
             .retain(|_, s| s.at.elapsed() < Duration::from_secs(120))
     }
+    pub fn discard(&mut self, v: &Value) -> Result<()> {
+        let id = vault::uuid(param(v, "stage")?)?;
+        if let Some(s) = self.0.get(id) {
+            ensure!(s.scope == param(v, "root_id")?, "FILE_EXPIRED");
+            self.0.remove(id);
+        }
+        Ok(())
+    }
     pub fn put(&mut self, v: &Value, store: &Vault, bytes: Vec<u8>) -> Result<Value> {
         self.expire();
         let id = vault::uuid(param(v, "stage")?)?;
@@ -664,7 +672,17 @@ impl Files {
                 }
                 summary(&f)?
             }
-            "apply" => self.mutate(root, &store, v, device, confirm)?,
+            "apply" => {
+                let result = self.mutate(root, &store, v, device, confirm);
+                if result.is_err() && p["stage"].is_string() {
+                    let _ = self
+                        .stages
+                        .lock()
+                        .unwrap()
+                        .discard(&json!({"stage":p["stage"],"root_id":store.scope}));
+                }
+                result?
+            }
             "storage" => {
                 json!({"used":store.usage()?,"groups":groups()?,"same_mount":store.dir.fd.metadata()?.dev()==root.fd.metadata()?.dev()})
             }

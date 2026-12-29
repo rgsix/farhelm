@@ -450,6 +450,11 @@ impl Files {
         if matches!(kind, "block" | "commit" | "cancel") {
             return self.streams.lock().unwrap().step(&v, input, &self.alive);
         }
+        if kind == "discard" {
+            ensure!(write, "FILE_UNSUPPORTED");
+            self.stages.lock().unwrap().discard(&v)?;
+            return Ok((json!({"cancelled":true}), None));
+        }
         let root = Root::get(&v, state)?;
         if matches!(
             kind,

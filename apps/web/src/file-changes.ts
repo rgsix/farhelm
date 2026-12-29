@@ -164,17 +164,23 @@ export async function stage(
     size,
     sha256: digest,
   });
-  for (let i = 0; i === 0 || i * chunk < size; i++) {
+  try {
+    for (let i = 0; i === 0 || i * chunk < size; i++) {
+      if (!alive()) throw Error("已取消");
+      const { offset } = await api.request<{ offset: number }>(
+        fileBase(c.device) + "/edits/stage/" + id + "/" + i,
+        { method: "PUT", binary: file.slice(i * chunk, (i + 1) * chunk) },
+      );
+      if (offset !== Math.min(size, (i + 1) * chunk))
+        throw Error("暂存位置不一致");
+      progress?.(offset);
+    }
     if (!alive()) throw Error("已取消");
-    const { offset } = await api.request<{ offset: number }>(
-      fileBase(c.device) + "/edits/stage/" + id + "/" + i,
-      { method: "PUT", binary: file.slice(i * chunk, (i + 1) * chunk) },
-    );
-    if (offset !== Math.min(size, (i + 1) * chunk))
-      throw Error("暂存位置不一致");
-    progress?.(offset);
+    return { stage: id, size, digest };
+  } catch (e) {
+    await post(c.device, "edits/stage/" + id + "/discard", {}).catch(() => {});
+    throw e;
   }
-  return { stage: id, size, digest };
 }
 export const cancelChange = (c: Context, id: string) =>
   post(c.device, "operations/" + id + "/cancel", {});

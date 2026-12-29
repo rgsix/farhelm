@@ -399,6 +399,24 @@ export function registerChanges(
     s.t.guard();
     return s;
   }
+  async function discard(s: Stage, id: string) {
+    if (!stages.delete(id)) return;
+    // Best effort only, anonymous files also expire locally and on disconnect.
+    try {
+      await s.t.session.request(
+        { ...s.t.host, kind: "discard", stage: id },
+        s.t.guard,
+      );
+    } catch {}
+  }
+  app.post(stage + "/:idStage/discard", async (req) => {
+    writeBody(req, []);
+    const id = uuid((req.params as Fields).idStage),
+      s = getStage(req, id);
+    if (s.busy) fail(409, "FILE_BUSY");
+    await discard(s, id);
+    return { v: 1 };
+  });
   app.put(
     stage + "/:idStage/:index",
     {
@@ -445,7 +463,7 @@ export function registerChanges(
         s.at = Date.now();
         return { v: 1, offset: s.written };
       } catch (e) {
-        stages.delete(id);
+        await discard(s, id);
         throw e;
       } finally {
         s.busy = false;
@@ -543,10 +561,13 @@ export function registerChanges(
     d.rate.check("file-prepare:" + t.user.id, 180);
     const policyBefore = policy(t.id);
     audit(t, plan.op, "checking", { path: plan.path });
-    const { data } = await t.session.request(
-      { ...t.host, kind: "prepare", plan },
-      t.guard,
-    );
+    const { data } = await t.session
+      .request({ ...t.host, kind: "prepare", plan }, t.guard)
+      .catch(async (e) => {
+        const s = stages.get(plan.stage);
+        if (s) await discard(s, plan.stage);
+        throw e;
+      });
     const summary = {
       stamp: digest(data.stamp),
       size: integer(data.size, 0, 2147483648),
@@ -657,6 +678,7 @@ export function registerChanges(
       b.confirm !== plan.path.split("/").pop()
     )
       fail(400, "FILE_CONFIRM_NAME");
+    if (plan.stage) same(t, getStage(req, plan.stage).t);
     if (policy(t.id).revision !== pin.policy.revision)
       fail(409, "FILE_CHANGED");
     if (
@@ -802,7 +824,12 @@ export function registerChanges(
     tick(now: number) {
       if (now - last < 1000) return;
       last = now;
-      for (const [k, p] of pins) if (p.expires <= now) pins.delete(k);
+      for (const [k, p] of pins)
+        if (p.expires <= now) {
+          pins.delete(k);
+          const s = stages.get(p.plan.stage);
+          if (s && !s.busy) void discard(s, p.plan.stage);
+        }
       for (const [k, s] of stages) if (now - s.at > 120000) stages.delete(k);
       const rows = db
         .prepare(
