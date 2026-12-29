@@ -61,7 +61,7 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage", "network.inspect", "network.peers", "network.diagnose",
+              "network.manage", "network.inspect", "alerts.read", "network.peers", "network.diagnose", "alerts.handle", "alerts.manage",
               "metrics.read",
               "services.read",
               "files.read",
@@ -89,7 +89,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 35
+      "maxItems": 38
     },
     "users": {
       "type": "array",
@@ -167,7 +167,7 @@
                 "audit.read",
                 "audit.read_all",
                 "health.manage",
-                "network.manage", "network.inspect", "network.peers", "network.diagnose",
+                "network.manage", "network.inspect", "alerts.read", "network.peers", "network.diagnose", "alerts.handle", "alerts.manage",
                 "metrics.read",
                 "services.read",
                 "files.read",
@@ -183,7 +183,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 35
+            "maxItems": 38
           },
           "effective_device_scope": {
             "anyOf": [
@@ -267,7 +267,7 @@
                 "audit.read",
                 "audit.read_all",
                 "health.manage",
-                "network.manage", "network.inspect", "network.peers", "network.diagnose",
+                "network.manage", "network.inspect", "alerts.read", "network.peers", "network.diagnose", "alerts.handle", "alerts.manage",
                 "metrics.read",
                 "services.read",
                 "files.read",
@@ -283,7 +283,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 35
+            "maxItems": 38
           },
           "builtin": {
             "type": "boolean"
@@ -498,7 +498,7 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage", "network.inspect", "network.peers", "network.diagnose",
+              "network.manage", "network.inspect", "alerts.read", "network.peers", "network.diagnose", "alerts.handle", "alerts.manage",
               "metrics.read",
               "services.read",
               "files.read",
@@ -514,7 +514,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 35
+          "maxItems": 38
         },
         "effective_device_scope": {
           "anyOf": [
@@ -594,7 +594,7 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage", "network.inspect", "network.peers", "network.diagnose",
+              "network.manage", "network.inspect", "alerts.read", "network.peers", "network.diagnose", "alerts.handle", "alerts.manage",
               "metrics.read",
               "services.read",
               "files.read",
@@ -610,7 +610,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 35
+          "maxItems": 38
         },
         "builtin": {
           "type": "boolean"

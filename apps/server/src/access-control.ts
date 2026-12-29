@@ -181,6 +181,21 @@ export const permissionCatalog: {
     description: "配置并运行授权设备的业务健康检查",
   },
   {
+    id: "alerts.read",
+    label: "查看告警",
+    description: "在设备与数据来源授权范围内查看当前、历史告警和站内通知",
+  },
+  {
+    id: "alerts.handle",
+    label: "处理告警",
+    description: "确认、备注和临时静默单条告警，需查看告警",
+  },
+  {
+    id: "alerts.manage",
+    label: "管理告警",
+    description: "配置规则、服务监控和维护窗口，需查看告警",
+  },
+  {
     id: "network.inspect",
     label: "查看网络详情",
     description: "查看路由、监听端口、连接统计和历史，允许手动采集 SSH 快照",
@@ -456,6 +471,12 @@ export function registerAccessControl(
       !permissions.includes("network.inspect")
     )
       fail(400, "NETWORK_PERMISSION_DEPENDENCY");
+    if (
+      (permissions.includes("alerts.handle") ||
+        permissions.includes("alerts.manage")) &&
+      !permissions.includes("alerts.read")
+    )
+      fail(400, "ALERT_PERMISSION_DEPENDENCY");
     if (permissions.length && !permissions.includes("devices.read"))
       fail(400, "DEVICE_READ_PERMISSION_REQUIRED");
     if (

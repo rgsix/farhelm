@@ -42,7 +42,7 @@
           "audit.read",
           "audit.read_all",
           "health.manage",
-          "network.manage", "network.inspect",
+          "network.manage", "network.inspect", "alerts.read",
           "metrics.read",
           "services.read",
           "files.read",
@@ -52,7 +52,7 @@
         ]
       },
       "uniqueItems": true,
-      "maxItems": 19,
+      "maxItems": 20,
       "minItems": 1
     },
     "device_scope": {

@@ -38,6 +38,7 @@ export function hasPermission(
         permission === "scripts.manage" ||
         (permission.startsWith("network.") &&
           permission !== "network.manage") ||
+        permission.startsWith("alerts.") ||
         permission.startsWith("files.") ||
         permission.startsWith("services.") ||
         permission === "logs.read" ||

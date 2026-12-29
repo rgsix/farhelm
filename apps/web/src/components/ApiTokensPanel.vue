@@ -166,6 +166,7 @@ async function save() {
   }
   if (
     (draft.value.permissions.includes("files.read") ||
+      draft.value.permissions.includes("alerts.read") ||
       draft.value.permissions.includes("network.inspect") ||
       draft.value.permissions.includes("metrics.read") ||
       draft.value.permissions.includes("services.read") ||

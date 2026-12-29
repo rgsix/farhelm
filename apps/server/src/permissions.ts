@@ -32,6 +32,9 @@ export const PERMISSIONS = [
   "audit.read",
   "audit.read_all",
   "health.manage",
+  "alerts.read",
+  "alerts.handle",
+  "alerts.manage",
   "network.inspect",
   "network.peers",
   "network.diagnose",
@@ -53,6 +56,7 @@ export function rolePermissions(role: Role): Permission[] {
             !p.endsWith(".read_all") &&
             p !== "metrics.read" &&
             (!p.startsWith("network.") || p === "network.manage") &&
+            !p.startsWith("alerts.") &&
             !p.startsWith("processes.") &&
             !p.startsWith("files.") &&
             !p.startsWith("services.") &&

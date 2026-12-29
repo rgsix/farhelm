@@ -202,3 +202,7 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 ### SSH 网络采集
 
 纯 SSH 设备显式 POST `/devices/:id/network/collect`，请求体 `{"v":1}`，返回 `network-sockets` 统计。固定 Linux 命令仅传本地端点、状态、对端是否已设置和有限的可见 PID 关联。无对端详情、进程实例跳转或主动诊断。快照按连接配置与路由版本隔离，5 分钟过期。网卡仍走既有 SSH 资源快照。GET 不登录目标，Agent 不自动切换至 SSH。
+
+## v0.3.7 告警授权
+
+`alerts.read` 要求 `devices.read`、设备范围以及对应的来源查看权限。`alerts.handle` 与 `alerts.manage` 都需要 `alerts.read`，仅 Web 会话可用。Token 仅可显式申请告警读取，仍受所有者当前授权约束。
