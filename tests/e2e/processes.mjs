@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -143,6 +144,48 @@ try {
   assert.equal(detail.items[0].pid, normal.pid);
   assert.equal(detail.parent.pid, normal.ppid);
   assert.equal(detail.parent.blocked, "agent", "protect the launch shell");
+  const viewer = await call("/api-tokens", {
+    v: 1,
+    name: "process-inspection",
+    permissions: ["devices.read", "processes.read"],
+    device_scope: [device.id],
+    expires_at: Date.now() + 3600000,
+  });
+  const inspect = async (...args) => {
+    const { stdout } = await promisify(execFile)(
+      "python3",
+      [
+        "skills/farhelm-api/scripts/farhelm.py",
+        "processes",
+        device.id,
+        ...args,
+      ],
+      {
+        env: {
+          ...process.env,
+          FARHELM_URL: "https://127.0.0.1:" + port,
+          FARHELM_API_TOKEN_FILE: "",
+          FARHELM_API_TOKEN: viewer.secret,
+          FARHELM_CA_FILE: join(tls, "ca.crt"),
+        },
+        timeout: 15000,
+      },
+    );
+    return assertValid("device-processes", JSON.parse(stdout));
+  };
+  const filtered = await inspect("--q", String(normal.pid), "--limit", "20");
+  assert.deepEqual(
+    filtered.items.map((row) => row.ref),
+    [normal.ref],
+  );
+  const pinned = await inspect(
+    "--ref",
+    normal.ref,
+    "--snapshot",
+    filtered.snapshot,
+  );
+  assert.equal(pinned.parent.pid, normal.ppid);
+  assert.equal(pinned.snapshot, filtered.snapshot);
   await call(
     base + "/" + page.items.find((p) => p.blocked === "agent").ref + "/prepare",
     { v: 1, signal: "Term" },

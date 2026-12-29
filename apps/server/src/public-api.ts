@@ -602,9 +602,11 @@ export function openApiDocument() {
       description:
         op.permission === "metrics.read"
           ? "需要 devices.read 和 metrics.read，且在 Token 和所属用户当前设备范围内。仅 current 代表当前 Agent 读数，snapshot 为 SSH 单次快照。"
-          : op.permission
-            ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
-            : "需要有效身份。",
+          : op.permission === "processes.read"
+            ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
+            : op.permission
+              ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
+              : "需要有效身份。",
       parameters,
       ...(op.method !== "GET"
         ? {

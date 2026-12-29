@@ -1559,6 +1559,16 @@ test("process reads need explicit scope and tokens cannot gain signal permission
     }
     const basic = await f.create();
     const path = "/devices/one/processes";
+    const spec = (await f.api("GET", "/openapi.json")).body;
+    const published = Object.keys(spec.paths).filter((p) =>
+      p.includes("/processes"),
+    );
+    assert.equal(published.length, 5);
+    for (const p of published) {
+      assert.doesNotMatch(p, /prepare|terminate|operations/);
+      const operation = spec.paths[p].get ?? spec.paths[p].post;
+      assert.match(operation.description, /devices\.read.*processes\.read/);
+    }
     assert.equal(
       (await f.api("GET", path, undefined, basic.secret)).status,
       403,
