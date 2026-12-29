@@ -12,7 +12,9 @@ import {
   routeHash,
   type View,
   type AppRoute,
+  type DetailPage,
 } from "./navigation";
+import type { Period } from "./resource-history";
 import { diskPercent } from "./disk";
 import { api, ApiError } from "./api/client";
 import { readTabSession, writeTabSession } from "./tab-session";
@@ -85,6 +87,8 @@ const DeviceCommandHistory = defineAsyncComponent(
 );
 const initialRoute = readAppRoute();
 const detailDeviceId = ref<string | null>(initialRoute?.deviceId ?? null);
+const detailTab = ref<DetailPage | undefined>(initialRoute?.tab);
+const resourcePeriod = ref<Period>({ range: "1h" });
 const detailResource = useDeviceResource(detailDeviceId);
 const detailDevice = detailResource.device;
 
@@ -500,6 +504,7 @@ async function establishSession(
   navigateTo(
     {
       view: target,
+      tab: requested?.tab,
       deviceId:
         target === "devices" && requested?.view === "devices"
           ? requested.deviceId
@@ -736,6 +741,8 @@ async function onCreated(id: string) {
 function navigateTo(route: AppRoute, replace = false) {
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
+  detailTab.value = route.deviceId ? route.tab : undefined;
+  if (!route.deviceId) resourcePeriod.value = { range: "1h" };
   const hash = routeHash(route);
   if (window.location.hash !== hash)
     window.history[replace ? "replaceState" : "pushState"](
@@ -752,8 +759,8 @@ function restoreRoute() {
       : requested;
   navigateTo(route, true);
 }
-function openDevice(id: string) {
-  navigateTo({ view: "devices", deviceId: id });
+function openDevice(id: string, tab?: DetailPage) {
+  navigateTo({ view: "devices", deviceId: id, tab });
 }
 function switchView(id: View) {
   if (!navigation.value.some((item) => item.id === id)) return;
@@ -803,7 +810,7 @@ function handleDeviceAction(kind: string, device: Device) {
         id: device.id,
         seq: commandHistoryJump.value.seq + 1,
       };
-      openDevice(device.id);
+      openDevice(device.id, "activity");
       break;
     case "terminal":
       terminalTarget.value = {
@@ -1232,6 +1239,9 @@ onBeforeUnmount(() => {
           v-if="view === 'devices' && detailDevice"
           :key="detailDevice.id"
           :device="detailDevice"
+          :tab="detailTab"
+          v-model:period="resourcePeriod"
+          @navigate="openDevice(detailDevice!.id, $event)"
           :user="user"
           :ready="currentReady"
           @close="switchView('devices')"
@@ -1244,7 +1254,9 @@ onBeforeUnmount(() => {
               :model-value="[]"
               :multiple="false"
               :show-selection-summary="false"
-              @update:model-value="(ids) => ids[0] && openDevice(ids[0])"
+              @update:model-value="
+                (ids) => ids[0] && openDevice(ids[0], detailTab)
+              "
             />
           </template>
           <template #actions>
@@ -1288,6 +1300,7 @@ onBeforeUnmount(() => {
           v-if="
             view === 'devices' &&
             detailDevice &&
+            (!detailTab || detailTab === 'activity') &&
             hasPermission(user, 'recordings.read')
           "
           :key="detailDevice.id + authorizationKey"
@@ -1623,6 +1636,19 @@ onBeforeUnmount(() => {
                             compact
                           />
                           <span v-else class="muted">—</span>
+                          <button
+                            v-if="
+                              apiReady &&
+                              !device.revoked_at &&
+                              device.host?.status === 'current' &&
+                              (device.host.metrics?.cpu_percent ?? 0) >= 85 &&
+                              hasPermission(user, 'metrics.read', device.id)
+                            "
+                            class="text-button"
+                            @click="openDevice(device.id, 'performance')"
+                          >
+                            CPU 偏高 · 查看趋势
+                          </button>
                         </td>
                         <td data-label="网络通道" class="small device-route">
                           <template v-if="device.network_route">

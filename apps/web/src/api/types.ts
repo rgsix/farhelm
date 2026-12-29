@@ -127,6 +127,7 @@ export interface DeviceHost {
 }
 export interface Device {
   host?: DeviceHost;
+  metric_storage?: "ok" | "degraded";
   disk_usage?: (DiskUsage & { checked_at: number; stale: boolean }) | null;
   network_route?: DeviceNetworkRoute;
   ip_addresses?: string[];

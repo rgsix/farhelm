@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  watch,
+  ref,
+} from "vue";
 import DeviceWorkbench from "./DeviceWorkbench.vue";
 import HostResources from "./HostResources.vue";
 import { api } from "../api/client";
@@ -7,9 +13,21 @@ import type { Device, DeviceDisk, User } from "../api/types";
 import { formatTime, hasPermission } from "../model";
 import { diskBytes, diskPercent } from "../disk";
 import { copyText } from "../clipboard";
-import { routeHash } from "../navigation";
+import { routeHash, type DetailPage } from "../navigation";
+import type { Period } from "../resource-history";
+const ResourceHistory = defineAsyncComponent(
+  () => import("./ResourceHistory.vue"),
+);
+const period = defineModel<Period>("period", {
+  default: () => ({ range: "1h" }),
+});
 const props = withDefaults(
-  defineProps<{ device: Device; user: User; ready?: boolean }>(),
+  defineProps<{
+    device: Device;
+    user: User;
+    ready?: boolean;
+    tab?: DetailPage;
+  }>(),
   { ready: true },
 );
 const addressPreviewLimit = 3;
@@ -23,7 +41,38 @@ const visibleAddresses = computed(() =>
 const canManageScripts = computed(() =>
   hasPermission(props.user, "scripts.manage", props.device.id),
 );
-const emit = defineEmits<{ close: []; changed: [] }>();
+const emit = defineEmits<{
+  close: [];
+  changed: [];
+  navigate: [tab?: DetailPage];
+}>();
+const canRead = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "devices.read", props.device.id) &&
+    hasPermission(props.user, "metrics.read", props.device.id),
+);
+const pages = computed(
+  () =>
+    [
+      { id: undefined, label: "概览", visible: true },
+      { id: "performance", label: "性能", visible: canRead.value },
+      { id: "disks", label: "磁盘", visible: true },
+      {
+        id: "workbench",
+        label: "操作台",
+        visible:
+          !props.device.revoked_at &&
+          (canManageScripts.value ||
+            hasPermission(props.user, "scripts.run", props.device.id)),
+      },
+      {
+        id: "activity",
+        label: "活动",
+        visible: hasPermission(props.user, "recordings.read"),
+      },
+    ] as const,
+);
 const disk = ref<DeviceDisk>();
 const interval = ref(24);
 const busy = ref(false);
@@ -36,7 +85,11 @@ async function copyLink() {
       window.location.origin +
         window.location.pathname +
         window.location.search +
-        routeHash({ view: "devices", deviceId: props.device.id }),
+        routeHash({
+          view: "devices",
+          deviceId: props.device.id,
+          tab: props.tab,
+        }),
     );
     linkNotice.value = "设备链接已复制，打开后仍需登录并拥有设备权限。";
   } catch {
@@ -139,7 +192,13 @@ async function saveSchedule() {
     if (!disposed) busy.value = false;
   }
 }
-onMounted(load);
+watch(
+  () => props.tab,
+  (tab) => {
+    if ((!tab || tab === "disks") && !busy.value) void load();
+  },
+  { immediate: true },
+);
 onBeforeUnmount(() => {
   disposed = true;
 });
@@ -175,8 +234,29 @@ onBeforeUnmount(() => {
     <div v-if="$slots.actions" class="detail-actions" aria-label="设备快捷操作">
       <slot name="actions" />
     </div>
+    <nav class="detail-tabs" aria-label="设备页面">
+      <template v-for="page in pages" :key="page.label"
+        ><button
+          v-if="page.visible"
+          :aria-current="tab === page.id ? 'page' : undefined"
+          @click="emit('navigate', page.id)"
+        >
+          {{ page.label }}
+        </button></template
+      >
+    </nav>
+    <p
+      v-if="!pages.some((p) => p.id === tab && p.visible)"
+      class="notice warning"
+    >
+      当前设备或账号不支持查看此页面。
+    </p>
     <HostResources
       v-if="
+        (!tab ||
+          tab === 'performance' ||
+          (device.host?.source === 'ssh' &&
+            (tab === 'disks' || tab === 'interfaces'))) &&
         ready &&
         device.host &&
         !device.revoked_at &&
@@ -188,8 +268,28 @@ onBeforeUnmount(() => {
       :host="device.host"
       @changed="emit('changed')"
     />
+    <p
+      v-if="ready && canRead && device.metric_storage === 'degraded'"
+      class="notice warning"
+    >
+      历史存储受限，部分样本可能缺失。
+    </p>
+    <template v-if="tab === 'performance' && ready && canRead">
+      <p v-if="device.connection_kind === 'ssh'" class="notice neutral">
+        纯 SSH 设备只在手动采集时读取资源，单次快照不会拼接为连续曲线。
+      </p>
+      <ResourceHistory
+        v-else
+        v-model="period"
+        kind="host"
+        :device="device.id"
+        :offline="device.host?.status !== 'current'"
+        :swap-disabled="device.host?.metrics?.swap_total_bytes === 0"
+      />
+    </template>
     <DeviceWorkbench
       v-if="
+        (!tab || tab === 'workbench') &&
         !device.revoked_at &&
         (hasPermission(user, 'scripts.run', device.id) || canManageScripts)
       "
@@ -197,7 +297,7 @@ onBeforeUnmount(() => {
       :device="device"
       :user="user"
     />
-    <div class="detail-grid">
+    <div v-if="!tab || tab === 'disks'" class="detail-grid">
       <section class="panel disk-card" aria-label="磁盘总占用">
         <header class="panel-heading">
           <div>
@@ -360,6 +460,25 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.detail-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+.detail-tabs button {
+  padding: 10px 15px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #516373;
+}
+.detail-tabs button[aria-current],
+.detail-tabs button:hover {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
+  font-weight: 600;
+}
 .device-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
