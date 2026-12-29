@@ -393,7 +393,10 @@ watch(
             {{ targets.find((t) => key(t) === key(r))?.label ?? "历史配置" }}
           </p>
           <div v-for="s in r.stages" :key="s.stage" class="net-bar">
-            <strong :class="s.ok ? 'net-ok' : 'net-bad'"
+            <strong v-if="s.stage === 'http' && s.ok"
+              >HTTP 响应 · 已收到</strong
+            >
+            <strong v-else :class="s.ok ? 'net-ok' : 'net-bad'"
               >{{ labels[s.stage] }} · {{ s.ok ? "通过" : "失败" }}</strong
             >
             <span>{{ s.status ?? s.reason }} · {{ s.duration_ms }} ms</span>

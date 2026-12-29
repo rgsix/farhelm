@@ -371,6 +371,9 @@ FIXTURE
   await expect(
     ui.locator(".net-inset").filter({ hasText: "已收到 HTTP 响应" }).first(),
   ).toBeVisible();
+  await expect(
+    ui.getByText("HTTP 响应 · 已收到", { exact: true }).first(),
+  ).toBeVisible();
   await shot("diagnostics");
   const [download] = await Promise.all([
     ui.waitForEvent("download"),

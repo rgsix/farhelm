@@ -206,6 +206,10 @@ export function endpoint(a: string, port: number) {
 export function conclusion(run: Run) {
   const fail = run.stages.find((s) => !s.ok),
     code = run.stages.find((s) => s.status)?.status;
+  if (run.state === "running") return "诊断执行中，等待设备返回。";
+  if (run.state === "changed")
+    return "目标配置已变更，本次结果已作废。请核对当前版本。";
+  if (run.state === "unavailable") return "设备未能完成诊断，后续阶段未验证。";
   if (run.state !== "complete")
     return run.state === "timeout"
       ? "预算内未完成，后续阶段未验证。"
@@ -218,7 +222,9 @@ export function conclusion(run: Run) {
     return "TLS 握手或校验失败。核对证书、域名、设备时钟与信任链。";
   if (fail?.stage === "http")
     return "没有收到 HTTP 响应，请核对协议和上游服务。";
-  if ((run.kind === "probe" && code && code >= 400) || fail?.stage === "health")
+  if (fail?.stage === "health")
+    return "已收到 HTTP 响应，未满足业务预期。请核对检查规则和服务日志。";
+  if (run.kind === "probe" && code && code >= 400)
     return "已收到 HTTP 响应。请核对业务预期、服务日志与上游依赖。";
   return run.kind === "health"
     ? "本次业务复检通过。"
