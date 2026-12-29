@@ -44,3 +44,13 @@ python3 scripts/farhelm.py system DEVICE_ID
 python3 scripts/farhelm.py metrics DEVICE_ID
 python3 scripts/farhelm.py metrics DEVICE_ID --collect-ssh
 ```
+
+## 开发版验证范围
+
+本次验证使用 Node.js 24、隔离 SQLite 数据库、Chromium 和 Linux ARM64 容器。运行 `npm run check` 时，服务端、前端和契约在 macOS 上执行，Rust 测试由容器内的 Cargo 执行。
+
+- `npm run test:disks` 同时验证服务器资源和磁盘。非 root Agent 通过 TLS 上报，SSH 目标固定主机指纹。比对容器主机名、架构、磁盘容量，验证快照来源、手动采集、审计和桌面及手机端切换设备。
+- 设备导航、120 台设备分页、访问控制和 SSH 目标专项回归覆盖权限裁剪、设备范围、空操作台刷新、终端及回放。访问控制脚本使用模拟 Agent，SSH 目标脚本使用真实 sshd。
+- 从 `c6fbc06` 构建 v0.2.24 平台和 Agent，分别与 v0.3.0 Agent 和平台连接。两种组合均保持心跳、完成磁盘采集，未发送未经协商的资源消息。旧库升级后，内置管理员获得新权限，原来只允许查看设备的 Token 仍不能查看资源。
+
+这些结果未覆盖 Linux AMD64 实机、正式安装包升级或长时间压力测试。历史趋势属于后续版本。
