@@ -114,6 +114,16 @@ def parser():
         info.add_argument("device")
         if kind == "metrics":
             info.add_argument("--collect-ssh", action="store_true", help="在纯 SSH 设备上主动取样一次")
+    history = sub.add_parser("history", help="查看资源历史和区间统计")
+    history.add_argument("device")
+    history.add_argument("--kind", choices=["host", "mounts", "disks", "interfaces"], default="host")
+    history.add_argument("--id", help="明细 API 返回的资源 ID")
+    history.add_argument("--range", choices=["15m", "1h", "24h", "7d"])
+    history.add_argument("--from", dest="start", type=int)
+    history.add_argument("--to", type=int)
+    history.add_argument("--step", type=int, help="粒度，单位秒")
+    history.add_argument("--metrics", help="逗号分隔的指标名")
+    history.add_argument("--summary", action="store_true")
     request = sub.add_parser("request")
     request.add_argument("method", choices=["GET", "POST", "PUT"])
     request.add_argument("path")
@@ -169,6 +179,20 @@ def main(argv=None):
                 result = client.request("POST", path + "/collect", {"v": 1})
             else:
                 result = client.request("GET", path)
+        elif args.command == "history":
+            if (args.kind == "host") == bool(args.id):
+                p.error("仅查询明细历史时必填 --id")
+            path = {"host": "metrics", "mounts": "disk/mounts", "disks": "metrics/disks",
+                    "interfaces": "metrics/interfaces"}[args.kind]
+            suffix = "history"
+            if args.summary:
+                if args.kind not in ("host", "interfaces"):
+                    p.error("--summary 仅支持整机或网卡")
+                suffix = "summary" if args.kind == "host" else "traffic"
+            fields = {"id": args.id, "range": args.range, "from": args.start, "to": args.to,
+                      "step": args.step, "metrics": args.metrics}
+            query = urllib.parse.urlencode({k: v for k, v in fields.items() if v is not None})
+            result = client.request("GET", "/devices/" + esc(args.device) + "/" + path + "/" + suffix + "?" + query)
         elif args.command == "request":
             body = None
             if args.body_file:

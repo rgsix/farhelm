@@ -54,6 +54,12 @@ HTTP resources require both `devices.read` and `metrics.read` for the device. `G
 
 `POST /api/v1/devices/:id/metrics/collect {v:1}` is a fixed, read-only Linux SSH observation for pure SSH devices only. It returns `{v,device_id,host}`. The on-demand snapshot expires after 5 minutes and is bound to the configured SSH and route revisions. Concurrent readers share the same collection. There is no automatic route from Agent telemetry to SSH. See [v0.3 resource monitoring](docs/host-metrics.md).
 
+## Resource history (v0.3.1)
+
+The server archives accepted samples from the active, authorized Agent connection at server receipt time. No new ACK or replay is required. A bounded queue feeds a separate SQLite worker. `metric_storage` is visible only with resource access. A degraded store may have gaps, including uncommitted samples after an abrupt restart. Core task and terminal audit storage is independent.
+
+Under `/api/v1/devices/:id`, GET `metrics/history`, `metrics/summary`, `metrics/disks/history`, `metrics/interfaces/history`, `metrics/interfaces/traffic` and `disk/mounts/history` require current devices.read, metrics.read and scope, including when returning an asynchronous result. Existing retained data is visible to newly authorized readers. Pass an object ID in the query parameter `id` for non-host series, optional comma-separated `metrics`, and either `range=15m|1h|24h|7d` or Unix millisecond `from` and `to` (exclusive). Optional step is in seconds. Raw rolling slots last one hour. Host minute and device five-minute aggregates last seven days. Sparse mount observations preserve actual timestamps. Summaries omit points. Missing points are unknown. Stats use observed intervals, preserve sample peaks and report valid duration. See [metric-history](contracts/v1/metric-history.schema.json).
+
 ## Device disk usage
 
 Agents advertise `disk.usage.v1`. Server sends `agent.disk.request {request_id}`; Agent replies `agent.disk.result {request_id,usage,error}`. `usage` is either null or `{total_bytes,used_bytes,available_bytes,filesystem_count}`; success has null error, failure has null usage. Only the pending request on the current authenticated device connection can supply a result. See `agent-disk-envelope.schema.json`.

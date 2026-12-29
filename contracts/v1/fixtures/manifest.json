@@ -1,5 +1,15 @@
 [
   {
+    "path": "valid/metric-history.json",
+    "schema": "metric-history.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/metric-history.json",
+    "schema": "metric-history.schema.json",
+    "valid": false
+  },
+  {
     "path": "valid/device-host.json",
     "schema": "device-host.schema.json",
     "valid": true

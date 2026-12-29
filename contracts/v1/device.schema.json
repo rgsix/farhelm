@@ -5,6 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "metric_storage": { "enum": ["ok", "degraded"] },
     "id": {
       "$ref": "common.schema.json#/$defs/id"
     },

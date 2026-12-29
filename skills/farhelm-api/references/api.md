@@ -7,6 +7,8 @@
 | 身份 / 有效权限               | `GET /me`                                                                         | 有效令牌           |
 | 设备列表                      | `GET /devices`                                                                    | `devices.read`     |
 | 系统、硬件、资源快照 | `GET /devices/:id/system`、`GET /devices/:id/metrics` | `devices.read` 和 `metrics.read` |
+| 整机曲线和统计 | `GET /devices/:id/metrics/history`、`GET /devices/:id/metrics/summary` | `devices.read` 和 `metrics.read` |
+| 单对象曲线 | `GET /devices/:id/{disk/mounts,metrics/disks,metrics/interfaces}/history?id=RESOURCE_ID`，网卡另有 `/traffic` | 同上 |
 | 手动读取纯 SSH 快照 | `POST /devices/:id/metrics/collect`，请求体 `{"v":1}` | `devices.read` 和 `metrics.read` |
 | 健康检查 / 网络 / 通道 / 探测 | `GET /devices/:id/health-checks`、`/network`、`/network-route`、`/network-probes` | `devices.read`     |
 | 配置健康检查                  | `PUT /devices/:id/health-checks`                                                  | `health.manage`    |

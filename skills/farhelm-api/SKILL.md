@@ -19,6 +19,8 @@ description: 使用 Farhelm API Token 巡检服务器系统与资源、查询设
 python3 <技能目录>/scripts/farhelm.py devices
 python3 <技能目录>/scripts/farhelm.py system DEVICE_ID
 python3 <技能目录>/scripts/farhelm.py metrics DEVICE_ID
+python3 <技能目录>/scripts/farhelm.py history DEVICE_ID --range 24h --metrics cpu_percent,memory_percent --summary
+python3 <技能目录>/scripts/farhelm.py history DEVICE_ID --kind interfaces --id RESOURCE_ID --range 7d
 python3 <技能目录>/scripts/farhelm.py list tasks --device-id DEVICE_ID
 python3 <技能目录>/scripts/farhelm.py request GET /devices/DEVICE_ID/health-checks
 python3 <技能目录>/scripts/farhelm.py exec DEVICE_ID --cwd /tmp --idempotency-key UNIQUE_REQUEST_ID -- /usr/bin/uptime

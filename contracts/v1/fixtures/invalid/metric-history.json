@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "device_id": "one",
+  "kind": "host",
+  "resource_id": null,
+  "from": 1786000000000,
+  "to": 1786000020000,
+  "step_ms": -1,
+  "resolution_ms": 15000,
+  "truncated": false,
+  "storage": "ok",
+  "series": [
+    {
+      "metric": "cpu_percent",
+      "min": 2,
+      "max": 3,
+      "avg": 2.5,
+      "count": 2,
+      "covered_ms": 15000,
+      "peak_at": 1786000006000,
+      "last": 3,
+      "last_at": 1786000006000,
+      "points": [
+        {
+          "at": 1786000005000,
+          "min": 2,
+          "max": 3,
+          "avg": 2.5,
+          "count": 2,
+          "covered_ms": 15000,
+          "peak_at": 1786000006000
+        }
+      ]
+    }
+  ]
+}

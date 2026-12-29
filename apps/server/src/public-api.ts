@@ -69,6 +69,20 @@ export const publicOperations: Operation[] = [
     permission: "metrics.read",
     response: "device-metrics-response",
   },
+  ...[
+    ["metrics/history", "整机指标历史"],
+    ["metrics/summary", "整机区间统计"],
+    ["metrics/disks/history", "指定块设备 I/O 历史"],
+    ["metrics/interfaces/history", "指定网卡历史"],
+    ["metrics/interfaces/traffic", "指定网卡流量与覆盖时长"],
+    ["disk/mounts/history", "挂载点历史快照"],
+  ].map(([path, summary]): Operation => ({
+    method: "GET",
+    path: "/devices/:id/" + path,
+    permission: "metrics.read",
+    summary: summary!,
+    response: "metric-history",
+  })),
   {
     method: "POST",
     path: "/devices/:id/metrics/collect",
@@ -360,6 +374,49 @@ export function openApiDocument() {
           ? { type: "string", enum: ["stdout", "stderr"] }
           : { type: "string" },
     }));
+    if (op.response === "metric-history") {
+      if (
+        ![
+          "/devices/:id/metrics/history",
+          "/devices/:id/metrics/summary",
+        ].includes(op.path)
+      )
+        parameters.push({
+          name: "id",
+          in: "query",
+          required: true,
+          description: "资源 ID，取自明细列表",
+          schema: { type: "string", maxLength: 100 },
+        });
+      parameters.push(
+        {
+          name: "range",
+          in: "query",
+          description: "与 from、to 互斥",
+          schema: { enum: ["15m", "1h", "24h", "7d"] },
+        },
+        {
+          name: "metrics",
+          in: "query",
+          description: "逗号分隔的指标名称",
+          schema: { type: "string" },
+        },
+      );
+      for (const name of ["from", "to"])
+        parameters.push({
+          name,
+          in: "query",
+          description: "成对提供 Unix 毫秒，最多七天",
+          schema: { type: "integer", minimum: 0 },
+        });
+      if (!op.path.includes("/mounts/"))
+        parameters.push({
+          name: "step",
+          in: "query",
+          description: "聚合粒度（秒），受原始数据保留期和 720 个时段限制",
+          schema: { enum: [15, 60, 300, 1800, 3600] },
+        });
+    }
     if (op.path === "/devices/:id/terminal-commands") {
       for (const name of ["from", "to"])
         parameters.push({

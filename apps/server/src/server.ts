@@ -58,6 +58,7 @@ import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
+import { MetricHistory, hostRecord, historyQuery } from "./metric-history.js";
 import { SshMetrics } from "./ssh-metrics.js";
 import { historyPage, taskSummary } from "./history.js";
 import { watchTlsContext } from "../../../lib/tls-context.mjs";
@@ -864,6 +865,7 @@ export async function buildServer(config: ServerConfig) {
     rate,
   });
   const sshMetrics = new SshMetrics();
+  const metricHistory = new MetricHistory(store.dataDir);
   const disks = registerDeviceDisks(app, {
     store,
     rate,
@@ -1679,7 +1681,7 @@ export async function buildServer(config: ServerConfig) {
       return {
         id: d.id,
         name: d.name,
-        ...(host ? { host } : {}),
+        ...(host ? { host, metric_storage: metricHistory.state } : {}),
         disk_usage: d.disk_snapshot
           ? {
               ...JSON.parse(d.disk_snapshot),
@@ -1751,6 +1753,24 @@ export async function buildServer(config: ServerConfig) {
     const device = requireDevice(id);
     if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
     return { user, id, device };
+  }
+  for (const [path, kind, summary] of [
+    ["metrics/history", "host", false],
+    ["metrics/summary", "host", true],
+    ["metrics/interfaces/history", "interfaces", false],
+    ["metrics/interfaces/traffic", "interfaces", true],
+    ["metrics/disks/history", "disks", false],
+    ["disk/mounts/history", "mounts", false],
+  ] as const) {
+    app.get("/api/v1/devices/:id/" + path, async (req) => {
+      const { user, id } = hostReader(req);
+      rate.check("metric-history:" + user.id, 180);
+      const q = historyQuery(id, kind, req.query, summary);
+      const result = await metricHistory.read(q);
+      apiTokens.revalidate(req);
+      hostReader(req);
+      return { ...result, storage: metricHistory.state };
+    });
   }
   for (const field of ["system", "metrics"] as const) {
     app.get("/api/v1/devices/:id/" + field, async (req) => {
@@ -2917,7 +2937,12 @@ export async function buildServer(config: ServerConfig) {
             if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
             if (Buffer.byteLength(data.toString()) > 8192)
               fail(400, "METRICS_TOO_LARGE");
-            c.metrics.receive(b);
+            const sample = c.metrics.receive(b);
+            if (sample && networkRoutes.allowed(c.deviceId)) {
+              metricHistory.append(
+                hostRecord(c.deviceId, sample.reading, sample.at, sample.ms),
+              );
+            }
           } else if (env.type === "agent.disk.result") {
             if (!c.ready || !c.disk) fail(400, "HELLO_REQUIRED");
             disks.receive(c.deviceId, c.healthSession, b);
@@ -3083,6 +3108,7 @@ export async function buildServer(config: ServerConfig) {
     for (const [id, result] of sshScriptResults)
       persistSshScriptResult(id, result);
     await disks.close();
+    await metricHistory.close();
     terminals.close();
     forwarding.close();
     await tcpMappings.close();

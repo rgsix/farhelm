@@ -1388,6 +1388,20 @@ test("host metrics require explicit current permissions, preserve v1 hello and d
     assertValid("device-metrics-response", metrics.body);
     assert.deepEqual(metrics.body.metrics, sample.body.metrics);
     assert.deepEqual(system.body.system, sample.body.system);
+    const past = await read(
+      "/devices/one/metrics/history?range=15m&metrics=cpu_percent",
+    );
+    assertValid("metric-history", past.body);
+    assert.equal(past.body.series[0].last, sample.body.metrics.cpu_percent);
+    assert.equal((await read("/devices/two/metrics/history")).status, 403);
+    assert.equal(
+      (await read("/devices/one/metrics/summary", restricted.secret)).status,
+      403,
+    );
+    assert.equal(
+      (await read("/devices/one/metrics/history?range=30d")).status,
+      400,
+    );
     for (const field of ["system", "metrics"]) {
       const result = await run(
         "python3",

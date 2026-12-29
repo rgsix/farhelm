@@ -95,8 +95,15 @@ export class MetricsSession {
     )
       return;
     const reading = validateHost(b.system, b.metrics);
+    const interval = this.latest ? now - this.latest.checked_at : 0;
     this.latest = { ...reading, checked_at: now };
     this.seq = seq;
+    return {
+      reading,
+      at: now,
+      seq,
+      ms: interval > 0 && interval <= 30000 ? interval : 0,
+    };
   }
   view(now: number) {
     if (!this.latest) return unavailable("agent", "waiting");
