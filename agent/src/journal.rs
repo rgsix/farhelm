@@ -262,7 +262,11 @@ impl Journal {
                 if kind == "SIGNAL" {
                     "PROCESS_SIGNAL"
                 } else if kind == "FILE" {
-                    "FILE_UPLOAD"
+                    if request.contains("\"file.upload\"") {
+                        "FILE_UPLOAD"
+                    } else {
+                        "FILE_CHANGE"
+                    }
                 } else {
                     "SERVICE_CONTROL"
                 },

@@ -51,7 +51,7 @@
         "enrollment.created",
         "device.enrolled",
         "device.revoked",
-        "file.configured", "file.read", "file.transfer", "file.denied",
+        "file.configured", "file.read", "file.transfer", "file.denied", "file.change",
         "service.read", "service.configured", "service.logs", "service.requested", "service.unconfirmed",
         "process.signal_requested",
         "process.unconfirmed",
@@ -1497,6 +1497,7 @@
     "detail"
   ],
   "allOf": [
+    {"if":{"properties":{"action":{"const":"file.change"}}},"then":{"properties":{"detail":{"$ref":"file-change-audit.schema.json"}}}},
     {"if":{"properties":{"action":{"enum":["file.read","file.configured","file.denied","file.transfer"]}}},"then":{"properties":{"detail":{"$ref":"file-audit.schema.json"}}}},
     {"if":{"properties":{"action":{"enum":["service.read","service.configured","service.logs","service.requested"]}}},"then":{"properties":{"detail":{"$ref":"service-audit.schema.json"}}}},
     {"if":{"properties":{"action":{"const":"process.signal_requested"}}},"then":{"properties":{"detail":{"$ref":"process-signal-audit.schema.json"}}}},

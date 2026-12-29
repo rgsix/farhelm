@@ -7,11 +7,11 @@ pub(crate) fn outcome(start: i64, status: &str) -> Value {
     json!({"file_result":status,"status":status,"audit_complete":status!="UNKNOWN","started_at":start,"finished_at":now_ms().max(start)})
 }
 // A transaction may have reached linkat even if its receipt could not be saved.
-struct Intent {
-    journal: Journal,
-    id: String,
-    started: i64,
-    status: &'static str,
+pub(super) struct Intent {
+    pub(super) journal: Journal,
+    pub(super) id: String,
+    pub(super) started: i64,
+    pub(super) status: &'static str,
 }
 impl Drop for Intent {
     fn drop(&mut self) {
@@ -217,7 +217,7 @@ fn split(path: &str) -> Result<(&str, &str)> {
     ensure!(!path.is_empty(), "FILE_PROTECTED");
     Ok(path.rsplit_once('/').unwrap_or(("", path)))
 }
-fn absent(parent: &File, name: &str) -> Result<()> {
+pub(super) fn absent(parent: &File, name: &str) -> Result<()> {
     let dest = CString::new(name.as_bytes())?;
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     ensure!(

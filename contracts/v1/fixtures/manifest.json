@@ -1,5 +1,35 @@
 [
   {
+    "schema": "file-change-audit.schema.json",
+    "path": "invalid/file-change-audit.json",
+    "valid": false
+  },
+  {
+    "schema": "file-change-audit.schema.json",
+    "path": "valid/file-change-audit.json",
+    "valid": true
+  },
+  {
+    "schema": "file-plan.schema.json",
+    "path": "invalid/file-plan.json",
+    "valid": false
+  },
+  {
+    "schema": "file-plan.schema.json",
+    "path": "valid/file-plan.json",
+    "valid": true
+  },
+  {
+    "schema": "file-change.schema.json",
+    "path": "invalid/file-change.json",
+    "valid": false
+  },
+  {
+    "schema": "file-change.schema.json",
+    "path": "valid/file-change.json",
+    "valid": true
+  },
+  {
     "schema": "file-transfer.schema.json",
     "path": "invalid/file-transfer.json",
     "valid": false

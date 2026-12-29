@@ -343,7 +343,25 @@
           "maxLength": 128
         },
         "action": {
-          "const": "file.upload"
+          "enum": [
+            "file.upload",
+            "file.create",
+            "file.mkdir",
+            "file.edit",
+            "file.replace",
+            "file.rename",
+            "file.copy",
+            "file.move",
+            "file.chmod",
+            "file.chgrp",
+            "file.backup",
+            "file.restore",
+            "file.trash",
+            "file.untrash",
+            "file.purge",
+            "file.lock",
+            "file.unlock"
+          ]
         },
         "created_at": {
           "type": "integer",
@@ -391,7 +409,7 @@
         "size": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 536870912
+          "maximum": 2147483648
         }
       },
       "required": [

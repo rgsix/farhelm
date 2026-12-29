@@ -353,6 +353,309 @@
             "request_id"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "prepare"
+            },
+            "plan": {
+              "$ref": "file-plan.schema.json"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "plan"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "apply"
+            },
+            "plan": {
+              "$ref": "file-plan.schema.json"
+            },
+            "policy": {
+              "type": "object",
+              "properties": {
+                "quota": {
+                  "type": "integer",
+                  "minimum": 67108864,
+                  "maximum": 1099511627776
+                },
+                "versions": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 365
+                },
+                "trash_days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 90
+                }
+              },
+              "required": [
+                "quota",
+                "versions",
+                "days",
+                "trash_days"
+              ],
+              "additionalProperties": false
+            },
+            "stamp": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "task": {
+              "$ref": "file-change.schema.json"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "plan",
+            "policy",
+            "stamp",
+            "task"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "stage"
+            },
+            "stage": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 536870912
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 536870912
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "stage",
+            "size",
+            "offset",
+            "digest"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "catalog"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "trash": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "path",
+            "offset",
+            "trash"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "archive"
+            },
+            "record": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind",
+            "record",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "root_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "storage"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "root_id",
+            "request_id",
+            "kind"
+          ],
+          "additionalProperties": false
         }
       ]
     }

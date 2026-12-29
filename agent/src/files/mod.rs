@@ -1,4 +1,5 @@
 //! Descriptor-relative access for user-approved local Linux directories.
+use crate::now_ms;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -162,7 +163,9 @@ impl Root {
         ensure!(s.starts_with('/') && s.len() > 1, "FILE_PROTECTED");
         validate(&s[1..])?;
         let state = state.canonicalize()?;
+        let vault = vault::location(&state);
         for blocked in [
+            vault.as_path(),
             state.as_path(),
             Path::new("/proc"),
             Path::new("/sys"),
@@ -380,7 +383,9 @@ fn preview(root: &Root, path: &str, v: &Value) -> Result<(Value, Vec<u8>)> {
     Ok((json!({"size":size,"sha256":sum(&bytes)}), bytes))
 }
 
+mod change;
 mod transfer;
+mod vault;
 use crate::{config::Config, identity::Access, journal::Journal, protocol::envelope};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -392,6 +397,7 @@ pub struct Files {
     streams: Arc<Mutex<transfer::Transfers>>,
     alive: Arc<AtomicBool>,
     journal: Journal,
+    stages: Arc<Mutex<change::Stages>>,
 }
 pub struct Lease(Arc<AtomicBool>);
 impl Drop for Lease {
@@ -408,6 +414,7 @@ impl Files {
         (
             Self {
                 streams: Default::default(),
+                stages: Default::default(),
                 alive: alive.clone(),
                 journal: j.clone(),
             },
@@ -416,6 +423,9 @@ impl Files {
     }
     pub fn expire(&self) {
         // Dropping a lease can persist its final receipt. Never run that on the socket loop.
+        if let Ok(mut stages) = self.stages.try_lock() {
+            stages.expire()
+        }
         let streams = self.streams.clone();
         tokio::task::spawn_blocking(move || {
             if let Ok(mut locked) = streams.try_lock() {
@@ -430,6 +440,7 @@ impl Files {
         state: &Path,
         device: &str,
         write: bool,
+        confirm: impl FnOnce() -> Result<()>,
     ) -> Result<(Value, Option<Vec<u8>>)> {
         ensure!(
             supported() && self.alive.load(Ordering::Acquire),
@@ -440,6 +451,13 @@ impl Files {
             return self.streams.lock().unwrap().step(&v, input, &self.alive);
         }
         let root = Root::get(&v, state)?;
+        if matches!(
+            kind,
+            "stage" | "prepare" | "apply" | "catalog" | "archive" | "storage"
+        ) {
+            ensure!(write, "FILE_UNSUPPORTED");
+            return self.change(&root, &v, input, state, device, confirm);
+        }
         let path = param(&v, "path")?;
         let result = match kind {
             "probe" => {
@@ -472,29 +490,55 @@ impl Files {
     ) -> Result<Value> {
         let id = uuid::Uuid::parse_str(param(&body, "request_id")?)?;
         let url = cfg.url(&format!("/api/agent/files/{id}"))?;
-        let input = if body["kind"] == "block" && body["digest"].is_string() {
-            let mut res = http
-                .get(url.clone())
-                .bearer_auth(&access.token)
-                .send()
-                .await?
-                .error_for_status()?;
-            let mut bytes = vec![];
-            while let Some(b) = res.chunk().await? {
-                ensure!(bytes.len() + b.len() <= BLOCK, "FILE_LIMIT");
-                bytes.extend_from_slice(&b)
-            }
-            Some(bytes)
-        } else {
-            None
-        };
+        let input =
+            if (body["kind"] == "block" || body["kind"] == "stage") && body["digest"].is_string() {
+                let mut res = http
+                    .get(url.clone())
+                    .bearer_auth(&access.token)
+                    .send()
+                    .await?
+                    .error_for_status()?;
+                let mut bytes = vec![];
+                while let Some(b) = res.chunk().await? {
+                    ensure!(bytes.len() + b.len() <= BLOCK, "FILE_LIMIT");
+                    bytes.extend_from_slice(&b)
+                }
+                Some(bytes)
+            } else {
+                None
+            };
+        let client = http.clone();
+        let endpoint = url.clone();
+        let bearer = access.token.clone();
         let (reply, output) = tokio::task::spawn_blocking(move || {
+            let task = body["task"]["task_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let confirm = move || {
+                tokio::runtime::Handle::current().block_on(async move {
+                    let response = client
+                        .get(endpoint)
+                        .bearer_auth(bearer)
+                        .send()
+                        .await?
+                        .error_for_status()
+                        .context("FILE_CHANGED")?;
+                    ensure!(
+                        response.content_length() == Some(36)
+                            && response.bytes().await?.as_ref() == task.as_bytes(),
+                        "FILE_CHANGED"
+                    );
+                    Ok(())
+                })
+            };
             self.execute(
                 body,
                 input,
                 &cfg.state,
                 &access.device_id,
                 cfg.execution_enabled,
+                confirm,
             )
         })
         .await??;

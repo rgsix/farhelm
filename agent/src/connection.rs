@@ -225,6 +225,11 @@ async fn connect(
             request
                 .headers_mut()
                 .insert("x-farhelm-files", "v1".parse()?);
+            if cfg.execution_enabled {
+                request
+                    .headers_mut()
+                    .insert("x-farhelm-file-changes", "v1".parse()?);
+            }
         }
         // Existing servers accept this optional handshake header without
         // changing their bounded v1 hello capabilities list.

@@ -1,0 +1,6 @@
+{
+  "op": "chmod",
+  "path": "app.conf",
+  "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mode": 416
+}

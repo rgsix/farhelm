@@ -67,6 +67,9 @@
     },
     {
       "$ref": "file-upload.schema.json"
+    },
+    {
+      "$ref": "file-change.schema.json"
     }
   ]
 }

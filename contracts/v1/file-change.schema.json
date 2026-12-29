@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-change.schema.json",
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "actor_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "action": {
+      "enum": [
+        "file.create",
+        "file.mkdir",
+        "file.edit",
+        "file.replace",
+        "file.rename",
+        "file.copy",
+        "file.move",
+        "file.chmod",
+        "file.chgrp",
+        "file.backup",
+        "file.restore",
+        "file.trash",
+        "file.untrash",
+        "file.purge",
+        "file.lock",
+        "file.unlock"
+      ]
+    },
+    "created_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expires_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483648
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "task_id",
+    "device_id",
+    "actor_id",
+    "action",
+    "created_at",
+    "expires_at",
+    "target",
+    "sha256",
+    "size",
+    "payload_hash"
+  ],
+  "additionalProperties": false
+}
