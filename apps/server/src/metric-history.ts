@@ -1,9 +1,10 @@
+import { networkMetrics } from "./network-details.js";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { fail, keys, object } from "./util.js";
 import type { HostReading } from "./host-metrics.js";
 
-export type Kind = "host" | "interfaces" | "disks" | "mounts";
+export type Kind = "host" | "network" | "interfaces" | "disks" | "mounts";
 export interface MetricRecord {
   source?: "agent" | "ssh";
   device: string;
@@ -13,6 +14,7 @@ export interface MetricRecord {
   at: number;
   ms: number;
   values: Record<string, number | null>;
+  deltas?: Record<string, number>;
   bytes?: Record<string, number>;
 }
 export interface HistoryQuery {
@@ -44,6 +46,7 @@ const ranges: Record<string, number> = {
   "7d": WEEK,
 };
 export const metricsByKind = {
+  network: networkMetrics,
   host: [
     "cpu_percent",
     "memory_percent",
@@ -132,7 +135,7 @@ export function historyQuery(
       ? 0
       : from >= now - HOUR
         ? 15000
-        : kind === "host"
+        : kind === "host" || kind === "network"
           ? 60000
           : 300000;
   let step =
@@ -154,7 +157,7 @@ export function historyQuery(
   }
   const id = b.id ?? "";
   if (
-    kind === "host"
+    kind === "host" || kind === "network"
       ? b.id !== undefined
       : typeof id !== "string" || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(id)
   )

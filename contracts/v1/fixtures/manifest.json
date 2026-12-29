@@ -1,5 +1,25 @@
 [
   {
+    "schema": "network-overview.schema.json",
+    "path": "invalid/network-overview.json",
+    "valid": false
+  },
+  {
+    "schema": "network-overview.schema.json",
+    "path": "valid/network-overview.json",
+    "valid": true
+  },
+  {
+    "schema": "network-details-envelope.schema.json",
+    "path": "invalid/network-details-envelope.json",
+    "valid": false
+  },
+  {
+    "schema": "network-details-envelope.schema.json",
+    "path": "valid/network-details-envelope.json",
+    "valid": true
+  },
+  {
     "schema": "file-change-audit.schema.json",
     "path": "invalid/file-change-audit.json",
     "valid": false

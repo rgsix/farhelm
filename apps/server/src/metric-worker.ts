@@ -99,18 +99,20 @@ function store(r: MetricRecord) {
       r.at,
       1,
       r.ms,
-      r.bytes?.[key] ?? 0,
+      r.deltas?.[key] ?? r.bytes?.[key] ?? 0,
       r.at,
     ];
     if (r.kind === "mounts") raw[key][11] = r.source ?? "agent";
   }
-  if (r.kind !== "host") {
+  if (r.kind !== "host" && r.kind !== "network") {
     if (!admit.get(r.device, r.kind, r.id, r.device, r.kind)) return false;
     catalog.run(r.device, r.kind, r.id, r.name, r.at);
   }
   if (!Object.keys(raw).length) return;
   const grains =
-    r.kind === "mounts" ? [0] : [15000, r.kind === "host" ? 60000 : 300000];
+    r.kind === "mounts"
+      ? [0]
+      : [15000, r.kind === "host" || r.kind === "network" ? 60000 : 300000];
   for (const grain of grains) {
     const at = grain ? Math.floor(r.at / grain) * grain : r.at;
     const row = get.get(r.device, r.kind, r.id, grain, at);
@@ -190,6 +192,8 @@ function query(q: HistoryQuery) {
   }
   const times = [...buckets.keys()].reverse();
   const series = Object.entries(totals).map(([metric, s]) => {
+    const delta =
+      q.kind === "network" && !["curr_estab", "time_wait"].includes(metric);
     const traffic =
       q.kind === "interfaces" &&
       ["rx_bytes_per_sec", "tx_bytes_per_sec"].includes(metric);
@@ -202,6 +206,7 @@ function query(q: HistoryQuery) {
             {
               at: Math.max(at, from),
               ...(q.kind === "mounts" ? { source: v[11] ?? "agent" } : {}),
+              ...(delta ? { delta: v[9] } : {}),
               avg: v[0] / v[1],
               max: v[3],
               min: v[2],
@@ -211,7 +216,12 @@ function query(q: HistoryQuery) {
             },
           ];
         });
-    return { metric, ...describe(s, to - from, traffic), points };
+    return {
+      metric,
+      ...describe(s, to - from, traffic),
+      ...(delta ? { delta: s[9] } : {}),
+      points,
+    };
   });
   return {
     v: 1,

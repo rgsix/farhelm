@@ -45,7 +45,7 @@ fn read(path: impl AsRef<Path>, limit: u64) -> Option<String> {
 fn label(root: &Path, key: &str) -> Option<String> {
     Some(read(root.join(key), 128)?.trim().to_owned())
 }
-fn safe(name: &str) -> bool {
+pub(crate) fn safe(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name != "."

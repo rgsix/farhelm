@@ -12,6 +12,7 @@
     "kind": {
       "enum": [
         "host",
+        "network",
         "interfaces",
         "disks",
         "mounts"
@@ -124,7 +125,8 @@
                   "type": "integer",
                   "minimum": 0
                 },
-                "source": {
+                "delta": { "type": "integer", "minimum": 0 },
+              "source": {
                   "enum": [
                     "agent",
                     "ssh"
@@ -143,6 +145,7 @@
               "additionalProperties": false
             }
           },
+          "delta": { "type": "integer", "minimum": 0 },
           "bytes": {
             "type": "number",
             "minimum": 0

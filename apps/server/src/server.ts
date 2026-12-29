@@ -58,6 +58,7 @@ import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
 import { registerProcessControl, validateOutcome } from "./process-control.js";
+import { NetworkDetails } from "./network-details.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { ServiceSession, serviceUnit } from "./service-session.js";
 import { validateServiceOutcome } from "./service-control.js";
@@ -154,6 +155,7 @@ interface Connection {
   disk: boolean;
   files?: FileSession;
   services?: ServiceSession;
+  netDetails?: NetworkDetails;
   processes?: ProcessSession;
   metrics?: MetricsSession;
   resources?: ResourceSession;
@@ -1845,6 +1847,71 @@ export async function buildServer(config: ServerConfig) {
       return c.services;
     },
   });
+  const networkPath = "/api/v1/devices/:id/network";
+  function networkAccess(
+    req: FastifyRequest,
+    permission: Permission = "network.inspect",
+  ) {
+    const user = permitted(req, permission);
+    if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+    const id = str((req.params as any).id, 1, 128);
+    requireScope(user, id);
+    const device = requireDevice(id);
+    if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    const current = connections.get(id);
+    const c =
+      current?.ready && live(current) && networkRoutes.allowed(id)
+        ? current
+        : undefined;
+    return { id, user, c, ssh: device.connection_kind === "ssh" };
+  }
+  for (const path of ["/overview", "/routes", "/interfaces/:index"]) {
+    app.get(networkPath + path, async (req, reply) => {
+      const { id, user, c, ssh } = networkAccess(req);
+      keys(object(req.query), []);
+      rate.check("network-links:" + user.id, 180);
+      reply.header("Cache-Control", "no-store");
+      const latest = c?.netDetails?.latest;
+      const status = ssh
+        ? "on_demand"
+        : !c
+          ? "offline"
+          : !c.netDetails
+            ? "unsupported"
+            : !latest
+              ? "waiting"
+              : Date.now() - latest.checked_at > 45000
+                ? "stale"
+                : "current";
+      const index = (req.params as any).index;
+      if (index !== undefined && !/^[1-9]\d{0,9}$/.test(index))
+        fail(400, "INVALID_INTERFACE");
+      return {
+        v: 1,
+        device_id: id,
+        status,
+        details: !latest
+          ? null
+          : index
+            ? {
+                ...latest,
+                links: latest.links.filter((l) => l.index === Number(index)),
+                routes: latest.routes.filter((r) => r.index === Number(index)),
+              }
+            : latest,
+      };
+    });
+  }
+  app.get(networkPath + "/history", async (req) => {
+    const { id, user } = networkAccess(req);
+    rate.check("metric-history:" + user.id, 180);
+    const result = await metricHistory.read(
+      historyQuery(id, "network", req.query),
+    );
+    apiTokens.revalidate(req);
+    networkAccess(req);
+    return { ...result, storage: metricHistory.state };
+  });
   const sshProcesses = new SshProcesses();
   function processAccess(req: FastifyRequest) {
     const user = permitted(req, "processes.read");
@@ -3100,6 +3167,10 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-service-verify"] === "v1",
               )
             : undefined,
+        netDetails:
+          req.headers["x-farhelm-network-details"] === "v1"
+            ? new NetworkDetails()
+            : undefined,
         processes:
           req.headers["x-farhelm-processes"] === "v1"
             ? new ProcessSession(
@@ -3268,6 +3339,7 @@ export async function buildServer(config: ServerConfig) {
                     settings.current(),
                   );
               }
+              if (c.netDetails) send(c, "agent.network.details.start", {});
               if (c.resources) send(c, "agent.resources.start", {});
               if (c.metrics) send(c, "agent.metrics.start", {});
               if (c.networkProbes) networkProbes.deliver(c.deviceId);
@@ -3345,6 +3417,13 @@ export async function buildServer(config: ServerConfig) {
           ) {
             if (!c.ready || !c.processes) fail(400, "PROCESSES_NOT_NEGOTIATED");
             c.processes.receive(b);
+          } else if (env.type === "agent.network.details.sample") {
+            if (!c.ready || !c.netDetails)
+              fail(400, "NETWORK_DETAILS_NOT_NEGOTIATED");
+            if (networkRoutes.allowed(c.deviceId)) {
+              const record = c.netDetails.receive(c.deviceId, b);
+              if (record) metricHistory.append(record);
+            }
           } else if (env.type === "agent.metrics.sample") {
             if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
             if (Buffer.byteLength(data.toString()) > 8192)

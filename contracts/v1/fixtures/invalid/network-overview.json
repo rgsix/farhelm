@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "device_id": "test",
+  "status": "current",
+  "details": {
+    "links": [],
+    "routes": [],
+    "source": null,
+    "partial": false,
+    "routes_partial": false,
+    "stats": {
+      "curr_estab": "1",
+      "time_wait": "1",
+      "active_opens": "1",
+      "passive_opens": "1",
+      "failures": "1",
+      "retransmits": "1",
+      "udp_in": "1",
+      "udp_out": "1",
+      "udp_errors": "1"
+    },
+    "checked_at": 42
+  },
+  "extra": 1
+}

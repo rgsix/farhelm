@@ -231,6 +231,9 @@ async fn connect(
                     .insert("x-farhelm-file-changes", "v1".parse()?);
             }
         }
+        request
+            .headers_mut()
+            .insert("x-farhelm-network-details", "v1".parse()?);
         // Existing servers accept this optional handshake header without
         // changing their bounded v1 hello capabilities list.
         request
@@ -458,6 +461,17 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let (files, _files_guard) = crate::files::Files::new(journal);
     let mut file_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
+    let local_ip = match socket.get_ref() {
+        tokio_tungstenite::MaybeTlsStream::Plain(s) => Some(s),
+        tokio_tungstenite::MaybeTlsStream::Rustls(s) => Some(s.get_ref().0),
+        _ => None,
+    }
+    .and_then(|s| s.local_addr().ok())
+    .map(|a| a.ip());
+    let mut link_samples = tokio::task::JoinSet::<Result<String>>::new();
+    let mut link_enabled = false;
+    let mut link_tick = tokio::time::interval(Duration::from_secs(15));
+    link_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut process_gc = tokio::time::interval(Duration::from_secs(5));
     let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut downloads = tokio::task::JoinSet::<(UpgradeSpec, Result<()>)>::new();
@@ -582,6 +596,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             Some(reply)=process_reads.join_next(), if !process_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
             }
+            _=link_tick.tick(), if link_enabled && link_samples.is_empty()=>{
+                link_samples.spawn_blocking(move||crate::network_details::sample(local_ip));
+            }
+            Some(result)=link_samples.join_next(), if !link_samples.is_empty()=>{
+                if let Ok(Ok(frame))=result {socket.send(Message::Text(frame.into())).await?;}
+            }
             sample=metrics.next()=>{
                 socket.send(Message::Text(envelope("agent.metrics.sample",&sample)?.into())).await?;
                 if let Some(details)=sample.details {
@@ -700,6 +720,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                         match envelope.r#type.as_str(){
                             "agent.terminal.resume.ready"=>{
                                 socket.send(Message::Text(crate::protocol::envelope("terminal.resume.list",json!({"session_ids":terminals.resumable_ids()}))?.into())).await?;
+                            }
+                            "agent.network.details.start"=>{
+                                ensure!(envelope.body==json!({}));
+                                link_enabled=true;
                             }
                             "agent.resources.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid resource negotiation");
