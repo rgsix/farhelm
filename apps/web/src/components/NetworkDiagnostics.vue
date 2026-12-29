@@ -15,6 +15,11 @@ import {
   conclusion,
   statuses,
   type Links,
+  type NicSample,
+  diagnosticSummary,
+  observe,
+  repeated,
+  literalHost,
   type Sockets,
   type Runs,
   type Run,
@@ -28,6 +33,8 @@ const props = defineProps<{
   health?: HealthResponse;
   summary?: Sockets;
   links?: Links;
+  nic?: NicSample;
+  relaySince?: number;
   runs?: Runs;
   mappings: Mapping[];
 }>();
@@ -129,32 +136,77 @@ async function run() {
 }
 async function copy(r: Run) {
   try {
-    await copyText(
-      [
-        formatTime(r.started_at) +
-          " · " +
-          (r.kind === "probe" ? "网络探测" : "业务检查") +
-          " · v" +
-          r.revision,
-        ...r.stages.map(
-          (s) =>
-            labels[s.stage] +
-            " " +
-            s.reason +
-            " " +
-            (s.status ?? "") +
-            " " +
-            s.duration_ms +
-            " ms",
-        ),
-        conclusion(r),
-      ].join("\n"),
-    );
+    await copyText(diagnosticSummary(r));
     message.value = "已复制脱敏摘要";
   } catch {
     message.value = "复制失败";
   }
 }
+function download(r: Run) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(
+    new Blob([diagnosticSummary(r)], { type: "text/plain;charset=utf-8" }),
+  );
+  a.href = url;
+  a.download = "farhelm-network-" + r.started_at + ".txt";
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const tcpHistory = ref<ReturnType<typeof observe>>([]),
+  drops = ref<ReturnType<typeof observe>>([]);
+watch(
+  () => props.summary,
+  (s) => {
+    tcpHistory.value =
+      !ssh && s && !s.truncated && !s.failed.length
+        ? observe(tcpHistory.value, s.checked_at, {
+            close: s.counts.CLOSE_WAIT ?? 0,
+          })
+        : [];
+  },
+  { immediate: true },
+);
+watch(
+  () => props.nic,
+  (s) => {
+    if (ssh || !s?.checked_at || s.status !== "current" || s.truncated) {
+      drops.value = [];
+      return;
+    }
+    const values: Record<string, number> = {};
+    for (const item of s.items)
+      if (item.rx_dropped != null && item.tx_dropped != null)
+        values[item.id] = item.rx_dropped + item.tx_dropped;
+    drops.value = observe(drops.value, s.checked_at, values);
+  },
+  { immediate: true },
+);
+const dropping = computed(
+  () =>
+    props.nic?.items
+      .filter((i) => repeated(drops.value, i.id))
+      .map((i) => i.name) ?? [],
+);
+const outage = computed(() =>
+  props.probe?.events?.find(
+    (e) =>
+      !e.platform_connected &&
+      e.status === "platform_unreachable" &&
+      e.results.length &&
+      e.results.every((p) => p.reachable),
+  ),
+);
+const alternate = computed(() => {
+  const p = props.probe,
+    r = current.value;
+  return (
+    p?.result_fresh &&
+    p.result &&
+    r?.stages.some((s) => s.reason === "DNS_FAILED") &&
+    Math.abs(r.started_at - p.result.observed_at) <= 60000 &&
+    p.result.results.some((t) => t.reachable && literalHost(t.target))
+  );
+});
 const expected = computed(() => {
   const ports = new Map<number, string[]>();
   const add = (port: number, label: string) =>
@@ -223,7 +275,23 @@ watch(
       v-if="device.network_route?.agent?.easytier.state === 'relay'"
       class="muted"
     >
-      当前路径经过中继。可查看网络记录，核对是否发生过直连切换。
+      <template v-if="relaySince"
+        >{{
+          formatTime(relaySince)
+        }}
+        记录到直连转中继，请对照应用延迟和网络记录。</template
+      >
+      <template v-else
+        >当前路径经过中继。可查看网络记录，核对是否发生过直连切换。</template
+      >
+    </p>
+    <p v-if="outage" class="muted">
+      {{ formatTime(outage.observed_at) }}
+      控制通道断开时，已配置的探测目标均可达。可核对平台入口和控制路径。
+    </p>
+    <p v-if="dropping.length" class="notice warning">
+      {{ dropping.join("、") }}
+      连续三次采样均有新增丢弃，请对照网卡流量和错误数。
     </p>
     <p v-if="ssh" class="muted">纯 SSH 设备仅展示现有观测和手动快照。</p>
     <p v-if="!ssh && !probe?.result_fresh" class="muted">
@@ -251,9 +319,14 @@ watch(
       ><small>{{
         summary.truncated || summary.failed.length
           ? "仅部分可见"
-          : "单次样本无法判断变化趋势"
+          : tcpHistory.length < 3
+            ? "样本不足，暂不判断趋势"
+            : "已观察最近三次快照"
       }}</small>
     </div>
+    <p v-if="repeated(tcpHistory, 'close', true)" class="notice warning">
+      连续三次快照中 CLOSE_WAIT 逐次增加，请核对进程连接排行和应用日志。
+    </p>
     <template v-if="can('network.inspect')"
       ><div v-for="[port, names] in expected" :key="port" class="net-inset">
         <div class="net-bar">
@@ -300,7 +373,12 @@ watch(
           </option>
         </select>
         <button class="text-button" @click="copy(current)">复制脱敏摘要</button>
+        <button class="text-button" @click="download(current)">导出摘要</button>
       </div>
+      <p v-if="alternate" class="notice warning">
+        这次解析失败前后一分钟内，有 IP
+        探测成功。可优先检查域名解析，两次检查的目标可能不同。
+      </p>
       <div class="net-columns">
         <article
           class="net-inset"

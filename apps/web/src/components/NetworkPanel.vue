@@ -24,6 +24,8 @@ import {
   networkError,
   conclusion,
   type Owner,
+  type NicSample,
+  expireSshSnapshot,
   type Sockets,
   type Links,
   type Mapping,
@@ -62,6 +64,8 @@ const pages = computed(
 );
 const links = shallowRef<Links>(),
   summary = shallowRef<Sockets>(),
+  nic = shallowRef<NicSample>(),
+  relaySince = ref<number>(),
   probe = shallowRef<NetworkProbeResponse>(),
   health = shallowRef<HealthResponse>(),
   mappings = shallowRef<Mapping[]>([]),
@@ -70,6 +74,11 @@ const alerts = ref<string[]>([]),
   busy = ref(false),
   startPort = ref<number>(),
   collecting = ref(false);
+if (ssh.value)
+  expireSshSnapshot(
+    summary,
+    () => (alerts.value = ["SSH 快照已过期，请重新采集。"]),
+  );
 const filter = ref("");
 type Events = {
   sources: string[];
@@ -169,6 +178,20 @@ async function refresh() {
         "/network/connections/summary",
         (v) => (summary.value = v),
       );
+  }
+  if (tab === "diagnostics" && !ssh.value) {
+    if (can("metrics.read"))
+      fetch<NicSample>("网卡", "/metrics/interfaces", (v) => (nic.value = v));
+    if (route.value?.easytier.state === "relay")
+      fetch<Events>("连接路径", "/network/timeline?source=route", (v) => {
+        const [last, prev] =
+          v?.items.filter((e) => e.subject === "agent") ?? [];
+        relaySince.value =
+          last?.state.endsWith("/relay") && prev?.state.endsWith("/p2p")
+            ? last.at
+            : undefined;
+      });
+    else relaySince.value = undefined;
   }
   if ((home || tab === "diagnostics") && can("network.diagnose"))
     fetch<Runs>("诊断", "/network/diagnostics", (v) => (runs.value = v));
@@ -487,6 +510,8 @@ onBeforeUnmount(() => {
         :user="user"
         :links="links"
         :summary="summary"
+        :nic="nic"
+        :relay-since="relaySince"
         :health="health"
         :probe="probe"
         :runs="runs"

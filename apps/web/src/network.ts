@@ -1,3 +1,4 @@
+import { watch, type ShallowRef } from "vue";
 import type { Device, HealthCheck, NetworkProbeResponse } from "./api/types";
 import { ApiError } from "./api/client";
 export type Link = {
@@ -73,6 +74,22 @@ export type Sockets = {
     owner?: Owner;
   }[];
 };
+export function expireSshSnapshot(
+  data: ShallowRef<Sockets | undefined>,
+  expired: () => void,
+) {
+  watch(data, (s, _, cleanup) => {
+    if (!s) return;
+    const timer = window.setTimeout(
+      () => {
+        data.value = undefined;
+        expired();
+      },
+      Math.max(0, Math.min(300000, s.checked_at + 300000 - Date.now())),
+    );
+    cleanup(() => window.clearTimeout(timer));
+  });
+}
 export type Mapping = {
   name: string;
   listen_host: string;
@@ -201,9 +218,71 @@ export function conclusion(run: Run) {
     return "TLS 握手或校验失败。核对证书、域名、设备时钟与信任链。";
   if (fail?.stage === "http")
     return "没有收到 HTTP 响应，请核对协议和上游服务。";
-  if ((code && code >= 400) || fail?.stage === "health")
+  if ((run.kind === "probe" && code && code >= 400) || fail?.stage === "health")
     return "已收到 HTTP 响应。请核对业务预期、服务日志与上游依赖。";
   return run.kind === "health"
     ? "本次业务复检通过。"
     : "已验证目标可达，业务状态请查看健康检查。";
+}
+
+export type NicSample = {
+  status: string;
+  truncated: boolean;
+  checked_at: number | null;
+  items: {
+    id: string;
+    name: string;
+    rx_dropped: number | null;
+    tx_dropped: number | null;
+  }[];
+};
+type Observation = { at: number; values: Record<string, number> };
+// Keep three consecutive, complete observations in this page only. Re-reading
+// a pinned snapshot must never count as a second occurrence.
+export function observe(
+  previous: Observation[],
+  at: number,
+  values: Record<string, number>,
+) {
+  const last = previous.at(-1);
+  if (last?.at === at) return previous;
+  const next = { at, values };
+  if (!last || at < last.at || at - last.at > 35000) return [next];
+  return [...previous.slice(-2), next];
+}
+export function repeated(samples: Observation[], key: string, rising = false) {
+  if (samples.length !== 3) return false;
+  const values = samples.map((s) => s.values[key]);
+  return values.every(
+    (n, i) => n != null && (rising ? i === 0 || n > values[i - 1]! : n > 0),
+  );
+}
+export function literalHost(url: string) {
+  try {
+    const host = new URL(url).hostname;
+    return host.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+export function diagnosticSummary(r: Run) {
+  return [
+    new Date(r.started_at).toISOString() +
+      " · " +
+      (r.kind === "probe" ? "网络探测" : "业务检查") +
+      " · v" +
+      r.revision,
+    ...r.stages.map((s) =>
+      [
+        s.stage,
+        s.reason,
+        s.status,
+        s.duration_ms + " ms",
+        s.expires_at ? new Date(s.expires_at).toISOString() : null,
+      ]
+        .filter((x) => x != null)
+        .join(" "),
+    ),
+    conclusion(r),
+  ].join("\n");
 }

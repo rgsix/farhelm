@@ -9,6 +9,7 @@ import {
   localTarget,
   localPort,
   type Sockets,
+  expireSshSnapshot,
   type Links,
   type Listener,
   type Mapping,
@@ -49,6 +50,11 @@ const data = shallowRef<Sockets>(),
   busy = ref(false),
   paused = ref(false),
   error = ref("");
+if (ssh)
+  expireSshSnapshot(data, () => {
+    detail.value = undefined;
+    error.value = "SSH 快照已过期，请重新采集。";
+  });
 const scopes: Record<string, string> = {
   loopback: "回环",
   wildcard: "全部本地地址",
@@ -113,7 +119,9 @@ function schedule() {
   clearTimeout(timer);
   if (canPoll())
     timer = window.setTimeout(
-      () => load(false),
+      () => {
+        if (canPoll()) void load(false);
+      },
       props.listeners ? 10000 : 5000,
     );
 }

@@ -2,7 +2,16 @@ import { expect, it, vi, afterEach } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { api } from "../src/api/client";
 import type { Device, User } from "../src/api/types";
-import { localTarget, endpoint, conclusion, type Run } from "../src/network";
+import {
+  observe,
+  repeated,
+  diagnosticSummary,
+  literalHost,
+  localTarget,
+  endpoint,
+  conclusion,
+  type Run,
+} from "../src/network";
 import NetworkPanel from "../src/components/NetworkPanel.vue";
 import NetworkSockets from "../src/components/NetworkSockets.vue";
 import { historyPath } from "../src/resource-history";
@@ -60,6 +69,7 @@ it("links exact local addresses and separates HTTP reachability from business ou
   expect(endpoint("::1", 443)).toBe("[::1]:443");
   expect(
     conclusion({
+      kind: "probe",
       state: "complete",
       stages: [{ stage: "http", ok: true, status: 500 }],
     } as Run),
@@ -67,4 +77,46 @@ it("links exact local addresses and separates HTTP reachability from business ou
   expect(historyPath("one", "network", undefined, { range: "24h" })).toBe(
     "/devices/one/network/history?range=24h",
   );
+});
+it("requires three distinct and recent observations for changes in the same instance", () => {
+  const first = observe([], 100, { a: 1, close: 0 });
+  const two = observe(first, 101, { a: 1, close: 1 });
+  expect(repeated(observe(two, 101, { a: 1, close: 3 }), "close", true)).toBe(
+    false,
+  );
+  const three = observe(two, 102, { a: 1, close: 2 });
+  expect(repeated(three, "a")).toBe(true);
+  expect(repeated(three, "close", true)).toBe(true);
+  expect(repeated(observe(three, 103, { b: 1, close: 2 }), "b")).toBe(false);
+  expect(repeated(observe(three, 103, { b: 1, close: 2 }), "close", true)).toBe(
+    false,
+  );
+  expect(repeated(observe(three, 40000, { a: 1 }), "a")).toBe(false);
+  expect(repeated(observe(three, 1, { a: 1 }), "a")).toBe(false);
+});
+it("exports stage evidence without identifiers and honors an explicitly expected status", () => {
+  const result = diagnosticSummary({
+    kind: "health",
+    id: "private",
+    target: "internal",
+    revision: 3,
+    started_at: 1,
+    state: "complete",
+    stages: [
+      {
+        stage: "http",
+        reason: "HTTP_RESPONSE",
+        ok: true,
+        status: 404,
+        duration_ms: 2,
+      },
+      { stage: "health", ok: true, reason: "OK", duration_ms: 1 },
+    ],
+  } as Run);
+  expect(result).toContain("404");
+  expect(result).toContain("业务复检通过");
+  expect(result).not.toMatch(/private|internal/);
+  expect(literalHost("tcp://[::1]:1234")).toBe(true);
+  expect(literalHost("http://127.0.0.1")).toBe(true);
+  expect(literalHost("http://localhost")).toBe(false);
 });
