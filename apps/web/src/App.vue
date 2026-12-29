@@ -400,8 +400,22 @@ const isExecAllowed = computed(
 );
 
 const logoutBusy = ref(false);
+function mayLeaveFiles() {
+  return (
+    detailTab.value !== "files" ||
+    !user.value ||
+    !hasPermission(
+      user.value,
+      "files.read",
+      detailDeviceId.value ?? undefined,
+    ) ||
+    window.dispatchEvent(
+      new Event("farhelm:leaving-files", { cancelable: true }),
+    )
+  );
+}
 async function logout() {
-  if (logoutBusy.value) return;
+  if (logoutBusy.value || !mayLeaveFiles()) return;
   logoutBusy.value = true;
   const generation = sessionGeneration;
   try {
@@ -749,6 +763,20 @@ async function onCreated(id: string) {
   await selectTask(id);
 }
 function navigateTo(route: AppRoute, replace = false) {
+  if (
+    (route.deviceId !== detailDeviceId.value ||
+      route.tab !== detailTab.value) &&
+    !mayLeaveFiles()
+  ) {
+    const current = routeHash({
+      view: view.value,
+      deviceId: detailDeviceId.value,
+      tab: detailTab.value,
+    });
+    if (window.location.hash !== current)
+      window.history.replaceState(null, "", current);
+    return;
+  }
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
   detailTab.value = route.deviceId ? route.tab : undefined;

@@ -106,7 +106,7 @@ const drafts = ref<
     { c: Context; path: string; entry: Entry; key: string; dirty: boolean }[]
   >([]),
   activeDraft = ref("");
-const explorer = ref<HTMLElement>();
+
 function editFile(entry: Entry, path = join(route.value!.path, entry.name)) {
   const c = context.value!;
   const key = c.root.id + "/" + path;
@@ -128,16 +128,8 @@ function leave() {
     !hasDirty() || window.confirm("离开文件页将丢弃未保存的编辑，仍要离开？")
   );
 }
-function protect(e: MouseEvent) {
-  if (
-    e.target instanceof Element &&
-    e.target.closest("a,button,[role=tab],[role=link]") &&
-    !explorer.value?.contains(e.target) &&
-    !leave()
-  ) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }
+function protect(e: Event) {
+  if (!leave()) e.preventDefault();
 }
 function unload(e: BeforeUnloadEvent) {
   if (hasDirty()) {
@@ -146,7 +138,7 @@ function unload(e: BeforeUnloadEvent) {
   }
 }
 function service(unit: string) {
-  if (leave()) emit("service", unit);
+  emit("service", unit);
 }
 function checkGrants(now: Folder[]) {
   drafts.value = drafts.value.filter((d) =>
@@ -436,7 +428,7 @@ watch(online, () => {
 onMounted(() => {
   void init();
   window.addEventListener("beforeunload", unload);
-  document.addEventListener("click", protect, true);
+  window.addEventListener("farhelm:leaving-files", protect);
   accessTimer = setInterval(verify, 5000);
 });
 onBeforeUnmount(() => {
@@ -445,7 +437,7 @@ onBeforeUnmount(() => {
   seq++;
   clearInterval(accessTimer);
   window.removeEventListener("beforeunload", unload);
-  document.removeEventListener("click", protect, true);
+  window.removeEventListener("farhelm:leaving-files", protect);
   clearTimeout(press);
 });
 async function jump(path: string) {
@@ -556,7 +548,6 @@ function title(r: Entry) {
 </script>
 <template>
   <section
-    ref="explorer"
     class="panel explorer"
     aria-label="文件管理"
     :class="{ drag }"

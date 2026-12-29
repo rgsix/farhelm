@@ -37,6 +37,21 @@ export async function verifyFileUI({
   await expect(ui.locator(".editor .cm-content")).toContainText("hello");
   await change("port: 8000");
   await shot("editor");
+  await ui
+    .locator("dialog.editor")
+    .getByRole("button", { name: "收起", exact: true })
+    .click();
+  const dismissed = ui.waitForEvent("dialog");
+  const navigation = ui
+    .getByRole("button", { name: "返回设备列表", exact: false })
+    .first()
+    .click();
+  const guard = await dismissed;
+  assert.match(guard.message(), /未保存/);
+  await guard.dismiss();
+  await navigation;
+  await ui.locator(".draft-list button").first().click();
+  await expect(ui.locator(".editor .cm-content")).toContainText("port: 8000");
   docker("exec", name, "sh", "-ec", "echo 'port: 8050' > '" + dest + "'");
   await button("保存").click();
   await expect(ui.locator(".editor")).toContainText("检测到服务器文件已变化");
