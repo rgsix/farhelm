@@ -320,7 +320,7 @@ export function registerAlertApi(
       ...stats,
       recovered,
       kinds,
-      devices,
+      devicesList: devices,
       buckets,
       recent,
       degraded: engine.degraded,
@@ -369,7 +369,7 @@ export function registerAlertApi(
       .get(u.id, ...args)!;
     const items = db
       .prepare(
-        "SELECT n.id,n.at,e.alert_id,e.event,e.severity,a.kind,a.label,d.name device_name,r.user_id IS NOT NULL AS seen" +
+        "SELECT n.id,n.at,e.alert_id,e.event,e.severity,a.kind,a.label,json_extract(a.rule_json,'$.name') AS name,d.name device_name,r.user_id IS NOT NULL AS seen" +
           source +
           " AND n.id>? AND n.id<? ORDER BY n.id " +
           (after ? "ASC" : "DESC") +

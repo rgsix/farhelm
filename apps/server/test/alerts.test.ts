@@ -275,6 +275,8 @@ test("counts, inbox, batch and single-alert access use device and source grants;
   assert.equal(item.kind, "health");
   const overview = await call("/alerts/overview?range=7d");
   assert.equal(overview.active, 1);
+  assert.equal(overview.devices, 1);
+  assert.equal(overview.devicesList[0].name, "one");
   assert.equal(overview.buckets.at(-1).opened, 1);
   assert.doesNotMatch(JSON.stringify(overview), /private|capacity/);
   await call("/alerts/" + hidden.id, undefined, 404);
