@@ -1,5 +1,12 @@
 # 更新记录
 
+## v0.3.3（开发中，未发布）
+
+- 设备详情新增[系统服务与日志](docs/services.md)，支持 systemd 列表、关注、状态筛选、进程联动、服务组资源趋势、journal 历史及实时跟踪。
+- 新增 `services.read`、`services.restart`、`services.manage` 和 `logs.read`。读取日志和操作服务还需明确的设备、单元及动作授权。已有普通角色和 Token 不自动扩权。
+- 启动、停止、重启和重载通过在线确认及 `service.control` 任务执行。操作结果、服务状态、关联业务检查分别显示，结果不确定时不自动重跑。纯 SSH 和 API Token 仅支持巡检。
+- 先升级平台再升级 Agent。详见[详细规划](docs/roadmap-v0.3.3.md)及[本地验证](docs/services.md#本地验证范围)。
+
 ## v0.3.2（开发中，未发布）
 
 - 设备详情新增[进程页](docs/processes.md)，可从性能页按 CPU 或内存排序进入，按进程名、PID、用户、状态与服务筛选，查看父子关系和浏览期间最近 5 分钟的 CPU、RSS 趋势。

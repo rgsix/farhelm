@@ -1,10 +1,12 @@
 # Farhelm · 遥舵
 
-[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [v0.3.2 进程管理规划](docs/roadmap-v0.3.2.md) · [版本更新记录](CHANGELOG.md)
+[v0.3 服务器管理规划](docs/roadmap-v0.3.md) · [v0.3.1 性能监控规划](docs/roadmap-v0.3.1.md) · [v0.3.2 进程管理规划](docs/roadmap-v0.3.2.md) · [v0.3.3 服务管理规划](docs/roadmap-v0.3.3.md) · [版本更新记录](CHANGELOG.md)
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
 **分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，当前正式版为 **v0.2.24**（Agent v0.2.24）。
+
+**v0.3.3 开发版**增加[系统服务与日志](docs/services.md)。从进程进入服务，查看运行状态、资源趋势与 journal 日志。明确授权后可启动、停止、重启或重载指定服务，并分别核对任务回执、服务状态和 HTTP / TCP 复检。日志与操作默认关闭。纯 SSH 设备仅支持手动只读采集。
 
 **v0.3.2 开发版**增加[实时进程管理](docs/processes.md)。可从性能页按 CPU 或内存定位当前进程，查看父子关系、关联服务和最近 5 分钟趋势。受控结束只针对单个已核验的进程，强制结束需要独立权限和二次确认。纯 SSH 设备和 API Token 的进程接口只读。
 

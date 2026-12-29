@@ -1,6 +1,6 @@
 # 遥舵 v0.3.3 服务管理与服务日志
 
-本计划细化 [v0.3 路线图](roadmap-v0.3.md)，承接[实时进程管理](processes.md)和[设备业务健康检查](health-checks.md)。下文是交付目标，实际支持情况与验收范围以更新记录和使用说明为准。
+本计划细化 [v0.3 路线图](roadmap-v0.3.md)，承接[实时进程管理](processes.md)和[设备业务健康检查](health-checks.md)。下文是交付目标，实际支持情况与验收范围见[更新记录](../CHANGELOG.md)和[使用说明与本地验证](services.md)。
 
 ## 目标和范围
 
