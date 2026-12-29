@@ -211,12 +211,12 @@ export class ProcessSession {
   private shared = new Map<string, Promise<ProcessPage>>();
   private reads = new Map<string, number>();
   constructor(readonly control = false) {}
-  shouldAudit(actor: string) {
+  auditRead(actor: string, persist: () => void) {
     const now = Date.now();
-    if ((this.reads.get(actor) ?? 0) > now) return false;
+    if ((this.reads.get(actor) ?? 0) > now) return;
+    persist();
     if (this.reads.size >= 512) this.reads.clear();
     this.reads.set(actor, now + 60000);
-    return true;
   }
   request<T>(
     type: string,

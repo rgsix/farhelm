@@ -1829,10 +1829,11 @@ export async function buildServer(config: ServerConfig) {
         q.limit = 20;
         q.offset = 0;
       }
-      if (ctx.session?.shouldAudit(user.id))
+      ctx.session?.auditRead(user.api_token_id ?? user.id, () =>
         store.audit("device.processes_requested", user.id, id, null, {
           source: "viewer",
-        });
+        }),
+      );
       const page = ctx.session
         ? await ctx.session.read(q, (type, body) => send(ctx.c, type, body))
         : sshProcesses.read(ctx.key, q);

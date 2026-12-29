@@ -95,3 +95,18 @@ test("SSH is explicit, read only, shared, bounded and revision bound", async () 
   assert.throws(() => cache.read("host/2", q));
   assert.throws(() => parseProcesses(raw.slice(0, -8)));
 });
+
+test("a failed audit write cannot suppress the next process read audit", () => {
+  const session = new ProcessSession();
+  assert.throws(
+    () =>
+      session.auditRead("actor", () => {
+        throw new Error("audit unavailable");
+      }),
+    /audit unavailable/,
+  );
+  const logged: string[] = [];
+  for (const actor of ["actor", "actor", "other"])
+    session.auditRead(actor, () => logged.push(actor));
+  assert.deepEqual(logged, ["actor", "other"]);
+});
