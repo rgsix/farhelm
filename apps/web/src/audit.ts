@@ -97,6 +97,7 @@ export const auditActionLabels: Record<string, string> = {
   "agent.release_uploaded": "上传 Agent 升级包",
   "agent.release_imported": "导入 Agent 版本",
   "agent.release_availability": "更改 Agent 版本可用状态",
+  "alert.action": "告警管理",
   "network.diagnostic": "即时网络诊断",
   "network.probes_configured": "修改网络探测",
   "access.user_created": "创建账号",

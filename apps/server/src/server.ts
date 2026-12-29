@@ -68,6 +68,7 @@ import {
   registerDiagnostics,
   DiagnosticSession,
 } from "./network-diagnostics.js";
+import { registerAlertApi } from "./alert-api.js";
 import { AlertStore } from "./alert-store.js";
 import { AlertSources } from "./alert-sources.js";
 import { timeline, trimNetwork } from "./network-timeline.js";
@@ -939,6 +940,14 @@ export async function buildServer(config: ServerConfig) {
     },
     upgradeOrMove,
   );
+  registerAlertApi(app, sources, {
+    rate,
+    storage: availableStorage,
+    access(req) {
+      apiTokens.revalidate(req);
+      return permitted(req, "alerts.read");
+    },
+  });
   const disks = registerDeviceDisks(app, {
     store,
     observed: (...args) => alerts.guard(() => sources.mounts(...args)),

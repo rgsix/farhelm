@@ -203,3 +203,177 @@ test("state transitions use accepted check results, not network replay or unknow
   inputs.health("one", { ...report, healthy: 1, at: 4000, reason: "OK" });
   assert.equal(e.active().length, 0);
 });
+
+import Fastify from "fastify";
+import { RateLimiter } from "../src/util.js";
+import { registerAlertApi } from "../src/alert-api.js";
+import type { User } from "../src/types.js";
+function apiSetup(t: test.TestContext) {
+  const e = setup(t),
+    app = Fastify();
+  const admin = e.store.seedUser({
+    username: "owner",
+    password: "local-alert-fixture-1",
+    role: "admin",
+    deviceScope: "*",
+  });
+  const reader: User = {
+    ...e.store.seedUser({
+      username: "member",
+      password: "local-alert-fixture-2",
+      role: "business",
+      deviceScope: ["one"],
+    }),
+    permissions: ["devices.read", "alerts.read", "alerts.handle"],
+  };
+  let user = admin;
+  registerAlertApi(app, new AlertSources(e, () => undefined), {
+    access: () => user,
+    rate: new RateLimiter(),
+    storage() {},
+  });
+  t.after(async () => {
+    await app.close();
+  });
+  const call = async (
+    path: string,
+    payload?: any,
+    status = 200,
+    method?: any,
+  ) => {
+    const res = await app.inject({
+      method: method ?? (payload ? "POST" : "GET"),
+      url: "/api/v1" + path,
+      payload,
+    });
+    assert.equal(res.statusCode, status, path + " " + res.body.slice(0, 300));
+    return res.json();
+  };
+  const start = Date.now();
+  const sample = (kind: string, subject: string, v: number) =>
+    e.sample({
+      device: "one",
+      kind,
+      subject,
+      at: start - 1000,
+      value: v,
+      expires: start + 60000,
+    });
+  sample("health", "orders", 1);
+  sample("capacity", "private", 96);
+  return { e, call, reader, admin, use: (u: User) => (user = u) };
+}
+test("counts, inbox, batch and single-alert access use device and source grants; reads stay personal", async (t) => {
+  const { e, call, use, reader, admin } = apiSetup(t);
+  const all = await call("/alerts");
+  assert.equal(all.total, 2);
+  const hidden = all.items.find((i: any) => i.kind === "capacity");
+  use(reader);
+  const list = await call("/devices/one/alerts?muted=0&fresh=1");
+  assert.equal(list.total, 1);
+  const item = list.items[0];
+  assert.equal(item.kind, "health");
+  const overview = await call("/alerts/overview?range=7d");
+  assert.equal(overview.active, 1);
+  assert.equal(overview.buckets.at(-1).opened, 1);
+  assert.doesNotMatch(JSON.stringify(overview), /private|capacity/);
+  await call("/alerts/" + hidden.id, undefined, 404);
+  const inbox = await call("/notifications");
+  assert.equal(inbox.unread, 1);
+  await call("/notifications/read", { v: 1, through: inbox.cursor });
+  assert.equal((await call("/notifications")).unread, 0);
+  const items = [item, hidden].map(({ id, revision }) => ({ id, revision }));
+  await call("/alerts/batch/acknowledge", { v: 1, items }, 404);
+  assert.equal(e.active().find((a) => a.id === item.id)?.ack_at, null);
+  await call("/alerts/" + item.id + "/acknowledge", {
+    v: 1,
+    revision: 1,
+    note: "investigating",
+  });
+  use(admin);
+  assert.equal((await call("/notifications")).unread, 2);
+  await call("/alerts/" + item.id + "/acknowledge", { v: 1, revision: 1 }, 409);
+  const after = await call("/alerts/" + item.id + "/events");
+  assert.equal(after.events[0].actor, "member");
+  use({ ...reader, device_scope: [] });
+  assert.equal((await call("/alerts")).total, 0);
+  assert.equal((await call("/notifications")).items.length, 0);
+  use({ ...admin, api_token_id: "x" });
+  await call("/alert-rules", undefined, 403);
+  await call(
+    "/alerts/" + item.id + "/comments",
+    { v: 1, revision: 2, note: "no" },
+    403,
+  );
+});
+test("overlapping silences suppress repeated reminders and recovery, final unmute emits only once", async (t) => {
+  const { e, call } = apiSetup(t);
+  const body = {
+    v: 1,
+    scope: "device",
+    target: "one",
+    ends_at: Date.now() + 600000,
+  };
+  const a = await call("/alert-silences", body),
+    b = await call("/alert-silences", body);
+  assert.equal((await call("/alerts?muted=1")).total, 2);
+  const cancel = (id: string) =>
+    call("/alert-silences/" + id, { v: 1 }, 200, "DELETE");
+  const now = Date.now();
+  e.sample({
+    device: "one",
+    kind: "health",
+    subject: "orders",
+    at: now,
+    value: 0,
+    expires: now + 60000,
+  });
+  await cancel(a.id);
+  assert.equal((await call("/notifications")).unread, 2);
+  await cancel(b.id);
+  assert.equal((await call("/notifications")).unread, 3);
+  assert.equal(
+    (await call("/alerts?history=1&disposition=recovered")).total,
+    1,
+  );
+  assert.equal((await call("/alerts?muted=0")).total, 1);
+});
+test("rule writes check revisions, scope, conflicts and device overrides", async (t) => {
+  const { call, reader, use } = apiSetup(t);
+  const { id, ...rule } = defaultRule("cpu");
+  const body = {
+    v: 1,
+    rule: {
+      ...rule,
+      revision: 0,
+      target: "one",
+      scope: "device",
+      trigger_for: 0,
+    },
+  };
+  await call("/alert-rules", body);
+  await call("/alert-rules", body, 409);
+  await call("/alert-rules/" + id, { v: 1, rule }, 200, "PUT");
+  await call("/alert-rules/" + id, { v: 1, rule }, 409, "PUT");
+  use({ ...reader, permissions: [...reader.permissions!, "alerts.manage"] });
+  assert.equal((await call("/alert-rules")).items.length, 0);
+  await call("/alert-rules", body, 403);
+  await call(
+    "/alert-rules",
+    {
+      v: 1,
+      rule: {
+        ...body.rule,
+        kind: "health",
+        scope: "all",
+        target: "",
+        warning: 1,
+        critical: null,
+        recover: 0.5,
+        trigger_for: 1,
+        recover_for: 1,
+      },
+    },
+    403,
+  );
+});

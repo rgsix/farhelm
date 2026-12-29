@@ -206,3 +206,7 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 ## v0.3.7 告警授权
 
 `alerts.read` 要求 `devices.read`、设备范围以及对应的来源查看权限。`alerts.handle` 与 `alerts.manage` 都需要 `alerts.read`，仅 Web 会话可用。Token 仅可显式申请告警读取，仍受所有者当前授权约束。
+
+告警 API 使用 `/api/v1` 前缀和 `v:1`。GET `/alerts` 与 `/devices/:id/alerts` 可传 history、device、group、kind、severity、ack、muted、fresh、q、page、limit、duration（秒）、range、disposition。GET `/alerts/overview` 的 range 支持 24h、7d、30d，offset 为浏览器 getTimezoneOffset 分钟。GET `/alerts/:id` 和 `/alerts/:id/events` 可用 before 向前取最多 100 条时间线。记录按设备、类型和对象合并，级别升级重置确认，状态 active、observing 为活动，recovered 单独表示恢复，target_removed 和 rule_changed 为结束。fresh 为证据有效性。检查项及规则版本切换不继承旧的连续样本。
+
+仅 Web 可 POST `/alerts/:id/acknowledge`、`/comments`、`/silence`，提交 revision、可选 note 和静默的 ends_at。批量 POST `/alerts/batch/acknowledge` 或 `/alerts/batch/silence` 用 items 传至多 100 个 id 和 revision，任一冲突回滚。`/alert-options`、`/alert-rules`、`/alert-silences` 按授权列出选项、规则和窗口，规则 POST 或 PUT 传 rule，DELETE 传 revision。维护窗口 POST 传 scope、target、starts_at、ends_at 和 reason，DELETE 提前结束。GET `/notifications` 支持 after、before，POST `/notifications/read` 使用 id 或 through 标记个人已读。管理审计仅记录操作及对象引用，不写入备注或探测正文。
