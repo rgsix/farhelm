@@ -57,6 +57,7 @@ import { deployment } from "./deployment.js";
 import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
+import { registerProcessControl, validateOutcome } from "./process-control.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
@@ -693,6 +694,8 @@ export async function buildServer(config: ServerConfig) {
       )
       .all(id) as any[];
     for (const row of rows) {
+      // Online process assignments have their own connection-bound deadline.
+      if (JSON.parse(row.task_json).action === "process.signal") continue;
       const task = JSON.parse(row.task_json) as Task;
       const timeoutSupported =
         c.extendedScriptTimeout || !needsExtendedTimeout(task.timeout_ms);
@@ -1755,13 +1758,17 @@ export async function buildServer(config: ServerConfig) {
     return device;
   });
   const sshProcesses = new SshProcesses();
-  function processReader(req: FastifyRequest) {
+  function processAccess(req: FastifyRequest) {
     const user = permitted(req, "processes.read");
     if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
     const id = str((req.params as any).id, 1, 128);
     requireScope(user, id);
     const device = requireDevice(id);
     if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    return { id, user, device };
+  }
+  function processReader(req: FastifyRequest) {
+    const { id, user, device } = processAccess(req);
     if (device.connection_kind === "ssh") {
       const revision = db
         .prepare("SELECT revision FROM device_connections WHERE device_id=?")
@@ -1779,6 +1786,33 @@ export async function buildServer(config: ServerConfig) {
     if (!c.processes) fail(409, "PROCESS_AGENT_UPDATE_REQUIRED");
     return { id, user, c, session: c.processes };
   }
+  const processControl = registerProcessControl(app, {
+    store,
+    rate,
+    availableStorage,
+    authorize(req) {
+      const { id, user, device } = processAccess(req);
+      if (device.connection_kind !== "agent" || user.api_token_id)
+        fail(403, "PERMISSION_DENIED");
+      return { id, user, owner: bearer(req) };
+    },
+    online(id) {
+      const c = connections.get(id);
+      if (
+        !c?.ready ||
+        !live(c) ||
+        Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+        !networkRoutes.allowed(id)
+      )
+        fail(409, "AGENT_OFFLINE");
+      if (!c.processes?.control || upgrades.active(id))
+        fail(409, "PROCESS_CONTROL_UNAVAILABLE");
+      return {
+        session: c.processes,
+        send: (type, body) => send(c, type, body),
+      };
+    },
+  });
   const processPath = "/api/v1/devices/:id/processes";
   for (const suffix of ["", "/summary", "/:ref", "/:ref/relations"]) {
     app.get(processPath + suffix, async (req, reply) => {
@@ -2505,6 +2539,8 @@ export async function buildServer(config: ServerConfig) {
     requireScope(user, row.device_id);
     if (user.role !== "admin" && row.actor_id !== user.id)
       fail(403, "TASK_OWNER_REQUIRED");
+    if (JSON.parse(row.task_json).action === "process.signal")
+      fail(409, "PROCESS_TASK_NOT_CANCELLABLE");
     if (!TERMINAL.has(row.status))
       store.transaction(() => {
         db.prepare(
@@ -2603,6 +2639,8 @@ export async function buildServer(config: ServerConfig) {
         row.dispatch_state !== "expired_unconfirmed"
       )
         fail(409, "TASK_TERMINAL");
+      if (JSON.parse(row.task_json).action === "process.signal")
+        fail(409, "PROCESS_TASK_NO_OUTPUT");
       const task = JSON.parse(row.task_json) as Task;
       const total = db
         .prepare(
@@ -2663,6 +2701,7 @@ export async function buildServer(config: ServerConfig) {
       fail(400, "INVALID_EVENT_KIND");
     const payload = object(b.payload);
     if (b.kind !== "finished") keys(payload, []);
+    else if ("outcome" in payload) validateOutcome(payload);
     else {
       keys(payload, [
         "status",
@@ -2758,7 +2797,13 @@ export async function buildServer(config: ServerConfig) {
       )
         fail(409, "INVALID_TRANSITION");
       let resultPayload = event.payload;
-      if (event.kind === "finished") {
+      const isSignal = JSON.parse(row.task_json).action === "process.signal";
+      if (event.kind === "finished" && isSignal !== "outcome" in event.payload)
+        fail(409, "TASK_RESULT_MISMATCH");
+      if (event.kind === "finished" && isSignal) {
+        if (previousStatus !== "RUNNING") fail(409, "SIGNAL_WITHOUT_START");
+        db.prepare("DELETE FROM process_pending WHERE task_id=?").run(row.id);
+      } else if (event.kind === "finished") {
         const p = event.payload;
         const task = JSON.parse(row.task_json) as Task;
         // Older Agents may have persisted a result across a wall-clock step.
@@ -2954,12 +2999,14 @@ export async function buildServer(config: ServerConfig) {
         terminals.disconnect(auth.id, "AGENT_CONNECTION_REPLACED");
         forwarding.disconnect(auth.id);
         disks.disconnect(auth.id, old.healthSession);
+        if (old.processes) processControl.close(old.processes);
         old.processes?.close();
       }
       connections.set(auth.id, c);
       old?.socket.close(4001, "Superseded connection");
       socket.on("error", () => {});
       socket.on("close", () => {
+        if (c.processes) processControl.close(c.processes);
         c.processes?.close();
         if (connections.get(auth.id) === c) {
           terminals.disconnect(auth.id);
@@ -3126,7 +3173,10 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "script.io.result") {
             if (!c.ready || !c.scriptLines) fail(400, "HELLO_REQUIRED");
             agentScriptIo.receive(c.deviceId, b);
-          } else if (env.type === "agent.processes.result") {
+          } else if (
+            env.type === "agent.processes.result" ||
+            env.type === "agent.processes.prepared"
+          ) {
             if (!c.ready || !c.processes) fail(400, "PROCESSES_NOT_NEGOTIATED");
             c.processes.receive(b);
           } else if (env.type === "agent.metrics.sample") {
@@ -3270,6 +3320,7 @@ export async function buildServer(config: ServerConfig) {
     try {
       const now = Date.now();
       ++ticks;
+      processControl.tick(now);
       for (const [id, result] of sshScriptResults)
         persistSshScriptResult(id, result);
       terminals.tick();
