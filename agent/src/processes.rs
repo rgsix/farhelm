@@ -357,6 +357,7 @@ impl Snapshot {
     fn view(&self, q: &Query) -> Value {
         let mut counts = HashMap::new();
         let needle = q.q.to_lowercase();
+        let by_pid = !needle.is_empty() && needle.bytes().all(|b| b.is_ascii_digit());
         let mut list = Vec::new();
         let mut target = None;
         for r in self.rows.values() {
@@ -377,8 +378,8 @@ impl Snapshot {
                 continue;
             }
             if (needle.is_empty()
-                || r.name.to_lowercase().contains(&needle)
-                || r.pid.to_string() == needle)
+                || (by_pid && r.pid.to_string() == needle)
+                || (!by_pid && r.name.to_lowercase().contains(&needle)))
                 && (q.user.is_empty()
                     || r.user == q.user
                     || r.uid.is_some_and(|id| id.to_string() == q.user))
@@ -505,6 +506,7 @@ mod tests {
             for pid in 1..=n {
                 let mut r = sample();
                 r.pid = pid;
+                r.name = format!("worker-{}", pid % 10);
                 r.key = format!("{pid:032x}");
                 r.cpu = Some(pid as f64);
                 rows.insert(pid, r);
@@ -527,6 +529,11 @@ mod tests {
             let bytes = serde_json::to_vec(&page).unwrap().len();
             assert!(bytes < 64000);
             eprintln!("{n} synthetic rows: {:?}, {bytes} page bytes", t.elapsed());
+            q.q = "2".into();
+            q.offset = 0;
+            let filtered = snap.view(&q);
+            assert_eq!(filtered["total"], 1);
+            assert_eq!(filtered["items"][0]["pid"], 2);
         }
     }
 }

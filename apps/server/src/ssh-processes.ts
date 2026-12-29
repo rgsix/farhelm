@@ -178,13 +178,15 @@ export class SshProcesses {
     )
       fail(409, "SNAPSHOT_EXPIRED");
     const { rows, ...meta } = sample;
+    const byPid = /^\d+$/.test(q.q);
     const match = rows.filter((r) =>
       q.target
         ? r.ref === q.target
         : !q.operable &&
           (!q.q ||
-            r.name.toLowerCase().includes(q.q.toLowerCase()) ||
-            String(r.pid) === q.q) &&
+            (byPid
+              ? String(r.pid) === q.q
+              : r.name.toLowerCase().includes(q.q.toLowerCase()))) &&
           (!q.user || r.user === q.user || String(r.uid) === q.user) &&
           (!q.state || group(r.state) === q.state) &&
           (!q.service || r.service?.includes(q.service)),

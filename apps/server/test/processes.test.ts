@@ -59,7 +59,7 @@ test("simultaneous reads share one request and old replies cannot satisfy new re
   await assert.rejects(next, /AGENT_OFFLINE/);
 });
 const raw =
-  "100 4096 4 8192 50\n2\t1\tworker a\tS\t1001\tdev\t-\t1\t123\t-\t34\t10000\n3\t2\tworker b\tR\t1001\tdev\tapp.service\t2\t1234\t157.1\t40\t9000\nEND 1\n";
+  "100 4096 4 8192 50\n2\t1\tworker a\tS\t1001\tdev\t-\t1\t123\t-\t34\t10000\n3\t2\tworker b2\tR\t1001\tdev\tapp.service\t2\t1234\t157.1\t40\t9000\nEND 1\n";
 test("SSH is explicit, read only, shared, bounded and revision bound", async () => {
   const cache = new SshProcesses();
   const q = processQuery({});
@@ -75,6 +75,12 @@ test("SSH is explicit, read only, shared, bounded and revision bound", async () 
   const page = cache.read("host/1", q);
   assert.equal(page.items[0]?.pid, 3);
   assert.ok(page.partial);
+  const filtered = cache.read("host/1", processQuery({ q: "2" }));
+  assert.deepEqual(
+    filtered.items.map((row) => row.pid),
+    [2],
+  );
+  assert.equal(cache.read("host/1", processQuery({ q: "WORK" })).total, 2);
   assertValid("device-processes", {
     v: 1,
     device_id: "host",
