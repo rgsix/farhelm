@@ -14,6 +14,7 @@ export const detailPages = [
   "disks",
   "disk-io",
   "interfaces",
+  "processes",
   "workbench",
   "activity",
 ] as const;

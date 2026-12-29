@@ -64,6 +64,18 @@ const canRead = computed(
     hasPermission(props.user, "devices.read", props.device.id) &&
     hasPermission(props.user, "metrics.read", props.device.id),
 );
+const ProcessPanel = defineAsyncComponent(() => import("./ProcessPanel.vue"));
+const canInspect = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "devices.read", props.device.id) &&
+    hasPermission(props.user, "processes.read", props.device.id),
+);
+const initialSort = ref<"cpu" | "rss">("cpu");
+function inspect(sort: "cpu" | "rss") {
+  initialSort.value = sort;
+  emit("navigate", "processes");
+}
 const pages = computed(
   () =>
     [
@@ -71,6 +83,7 @@ const pages = computed(
       { id: "performance", label: "性能", visible: canRead.value },
       { id: "disks", label: "磁盘", visible: true },
       { id: "interfaces", label: "网卡", visible: canRead.value },
+      { id: "processes", label: "进程", visible: canInspect.value },
       {
         id: "workbench",
         label: "操作台",
@@ -290,7 +303,24 @@ onBeforeUnmount(() => {
     >
       历史存储受限，部分样本可能缺失。
     </p>
+    <ProcessPanel
+      v-if="tab === 'processes' && ready && canInspect"
+      :key="device.id"
+      :device="device"
+      :user="user"
+      :initial-sort="initialSort"
+      @performance="emit('navigate', 'performance')"
+    />
     <template v-if="tab === 'performance' && ready && canRead">
+      <div v-if="canInspect" class="detail-actions">
+        <button class="button secondary small" @click="inspect('cpu')">
+          查看当前进程 · 按 CPU
+        </button>
+        <button class="button secondary small" @click="inspect('rss')">
+          查看当前进程 · 按内存
+        </button>
+        <span class="muted">当前进程仅反映采集时刻，无法回溯历史峰值。</span>
+      </div>
       <p v-if="device.connection_kind === 'ssh'" class="notice neutral">
         纯 SSH 设备只在手动采集时读取资源，单次快照不会拼接为连续曲线。
       </p>
