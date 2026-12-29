@@ -75,7 +75,7 @@ python3 skills/farhelm-api/scripts/farhelm.py alert ALERT_ID
 - [服务专项测试](services.md#本地验证范围)在一次性 Debian 虚拟机中验证指定单元从 failed 到 active 的触发与恢复。v0.3.6 平台搭配 v0.3.7 Agent 验证了心跳、资源样本和健康检查，v0.3.7 平台搭配 v0.3.6 Agent 验证了基于业务健康检查的告警。
 - 临时 SSH 目标只提供三类挂载点规则。手动采集前没有剩余容量告警，显式采集后按 SSH 快照触发，未产生 Agent 离线告警。
 - 服务端以模拟时钟向 50 台设备注入 8 分钟共 1,650 个主机样本，验证 CPU 持续触发、恢复观察和去重。得到 50 条告警、50 次恢复、100 条通知。该项只验证状态和计数。
-- 原任务故障恢复、真实 PTY、SSH 目标、网络、文件、进程和双架构升级及失败回滚通过本地回归。仅代表上述本地环境。50 台持续 24 小时和 500 台模拟负载留给 v0.3.8。
+- 原任务故障恢复、真实 PTY、SSH 目标、网络、文件、进程和双架构升级及失败回滚通过本地回归。仅代表上述本地环境。50 台实测 1 小时、24 小时负载估算和 500 台模拟负载见 [v0.3.8 验收记录](acceptance/v0.3.8.md)。
 
 运行告警专项前，需要 Docker、`farhelm-agent-dev:local` 或由 `FLEET_TEST_ALERTS_IMAGE` 指定的含 Python 3 非 root 测试镜像、兼容架构的 Linux Agent 和可用的 Playwright Chromium。
 
