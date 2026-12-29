@@ -13,6 +13,7 @@ import {
   type RateLimiter,
 } from "./util.js";
 import { writeBody } from "./service-policy.js";
+import { serviceUnit } from "./service-session.js";
 import { FileSession } from "./file-session.js";
 export const base = "/api/v1/devices/:id/files";
 export type Options = {
@@ -197,6 +198,36 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         : [];
     });
     return { v: 1, roots: list };
+  });
+  app.post(base + "/bindings", async (req) => {
+    const { id, user, session } = d.access(req);
+    if (
+      user.api_token_id ||
+      !d.secure(req) ||
+      !hasPermission(user, "services.read")
+    )
+      fail(403, "PERMISSION_DENIED");
+    if (!session.changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    const unit = serviceUnit(writeBody(req, ["unit"]).unit);
+    const visible = new Map(
+      roots(id)
+        .filter((r) => allowed(r, user).includes("read"))
+        .map((r) => [r.id, r.path]),
+    );
+    const paths: string[] = [];
+    if (visible.size) {
+      const values = [...visible.keys()];
+      const records = db
+        .prepare(
+          "SELECT root_id,path FROM file_service_bindings WHERE unit=? AND root_id IN (" +
+            values.map(() => "?").join(",") +
+            ") ORDER BY path LIMIT 101",
+        )
+        .all(unit, ...values);
+      for (const r of records)
+        paths.push(visible.get(String(r.root_id))! + "/" + r.path);
+    }
+    return { v: 1, paths: paths.slice(0, 100), more: paths.length > 100 };
   });
   app.get(base + "/settings", async (req) => {
     const { id } = admin(req);

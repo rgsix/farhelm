@@ -170,7 +170,7 @@ export class ApiClient {
         FILE_ACCESS_DENIED: "主机拒绝访问，请核对 Agent 账号权限",
         FILE_UNSUPPORTED: "主机无法提供安全的文件访问能力",
         FILE_AGENT_UPDATE_REQUIRED:
-          "请升级 Agent 到 v0.3.4 或检查 Linux 内核与代理握手头",
+          "请升级到支持该文件操作的 Agent，检查执行开关、Linux 内核和代理握手头",
         FILE_CHANGED: "文件、目录或授权已变化，请刷新后再试",
         FILE_BUSY: "设备繁忙或并发已满，请稍后再试",
         FILE_FORMAT: "无法安全预览此格式，请选择 UTF-8 文本或支持的图片",

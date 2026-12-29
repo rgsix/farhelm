@@ -1,4 +1,5 @@
 // Requires a disposable, isolated systemd VM with a deliberate test marker. Never runs on the host.
+import { checkFileLimits, editServiceFile } from "./service-files.mjs";
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -40,7 +41,12 @@ const dir = "/tmp/" + prefix,
   root = mkdtempSync(join(tmpdir(), "farhelm-systemd-")),
   tls = join(root, "tls");
 const password = randomUUID();
-let auth, server, agent, browser;
+const testFiles = process.env.FLEET_TEST_SERVICE_FILES === "1";
+let auth,
+  server,
+  agent,
+  browser,
+  mounted = false;
 async function call(path, payload, status = 200, key, method) {
   const response = await server.app.inject({
     method: method ?? (payload ? "POST" : "GET"),
@@ -141,7 +147,16 @@ ExecReload=/usr/bin/echo reloaded-orders
     ),
   );
   vm("cat >" + dir + "/ca.crt", readFileSync(join(tls, "ca.crt")));
-  const launch = `cd ${dir}; read -r FLEET_ENROLLMENT_TOKEN; export FLEET_ENROLLMENT_TOKEN FLEET_SERVER_URL=https://host.docker.internal:${port} FLEET_CA_CERT=${dir}/ca.crt FLEET_STATE_DIR=${dir}/state FLEET_DEVICE_NAME=service-test; echo $$ >pid; exec ./agent`;
+  if (testFiles) {
+    vm("mkdir " + dir + "/limits");
+    admin(
+      "mount -t tmpfs -o size=40M,nr_inodes=128,uid=$(id -u fleet),mode=0700 tmpfs " +
+        dir +
+        "/limits",
+    );
+    mounted = true;
+  }
+  const launch = `cd ${dir}; ${testFiles ? "export FLEET_FILE_VAULT=" + dir + "/limits/vault;" : ""}  read -r FLEET_ENROLLMENT_TOKEN; export FLEET_ENROLLMENT_TOKEN FLEET_SERVER_URL=https://host.docker.internal:${port} FLEET_CA_CERT=${dir}/ca.crt FLEET_STATE_DIR=${dir}/state FLEET_DEVICE_NAME=service-test; echo $$ >pid; exec ./agent`;
   agent = spawn("orb", [...args(), "sh", "-ec", launch], {
     stdio: ["pipe", "ignore", "pipe"],
   });
@@ -154,6 +169,9 @@ ExecReload=/usr/bin/echo reloaded-orders
   const base = "/devices/" + device.id,
     path = base + "/services",
     url = path + "/" + unit;
+  const configFile = testFiles
+    ? await checkFileLimits({ vm, admin, dir, base, unit, call, put, waitFor })
+    : undefined;
   const list = assertValid(
     "device-services",
     await call(path + "?q=" + prefix),
@@ -495,6 +513,8 @@ ExecReload=/usr/bin/echo reloaded-orders
   await button("实时跟踪").click();
   await button("暂停跟踪").click();
   await button("概况").click();
+  if (configFile)
+    await editServiceFile({ ui, button, config: configFile, unit, vm });
   await button("重载").click();
   await ui.getByLabel("操作原因").fill("browser reload");
   await ui.getByRole("button", { name: /确认重载/ }).click();
@@ -515,7 +535,13 @@ ExecReload=/usr/bin/echo reloaded-orders
         () => document.documentElement.scrollWidth <= window.innerWidth + 1,
       ),
     );
-    await ui.screenshot({ path: ".test-output/v033-" + width + ".png" });
+    await ui.screenshot({
+      path:
+        (process.env.FLEET_SERVICE_TEST_SHOTS ?? ".test-output/v033") +
+        "-" +
+        width +
+        ".png",
+    });
   }
   await button("返回列表").click();
   await expect(button("查看 " + unit)).toBeVisible();
@@ -586,7 +612,11 @@ ExecReload=/usr/bin/echo reloaded-orders
     await browser
       .contexts()[0]
       ?.pages()[0]
-      ?.screenshot({ path: ".test-output/v033-failed.png" })
+      ?.screenshot({
+        path:
+          (process.env.FLEET_SERVICE_TEST_SHOTS ?? ".test-output/v033") +
+          "-failed.png",
+      })
       .catch(() => {});
   throw error;
 } finally {
@@ -632,6 +662,7 @@ ExecReload=/usr/bin/echo reloaded-orders
     undefined,
     true,
   );
+  if (mounted) vm("umount " + dir + "/limits", undefined, true);
   vm("rm -rf " + dir);
   rmSync(root, { recursive: true, force: true });
 }

@@ -62,7 +62,30 @@ let generation = 0,
   timer = 0,
   debounce = 0,
   disposed = false;
+const bound = ref<{ paths: string[]; more: boolean }>(),
+  bindingError = ref(""),
+  fetching = ref(false);
+async function lookupFiles() {
+  const name = unit.value,
+    n = generation;
+  bindingError.value = "";
+  fetching.value = true;
+  try {
+    const result = await api.request<{ paths: string[]; more: boolean }>(
+      base + "/files/bindings",
+      { method: "POST", body: { v: 1, unit: name } },
+    );
+    if (unit.value === name && generation === n) bound.value = result;
+  } catch (e) {
+    if (unit.value === name && generation === n)
+      bindingError.value = e instanceof Error ? e.message : "无法读取关联文件";
+  } finally {
+    fetching.value = false;
+  }
+}
 function clear() {
+  bound.value = undefined;
+  bindingError.value = "";
   generation++;
   detail.value = undefined;
   tab.value = "overview";
@@ -499,6 +522,32 @@ onBeforeUnmount(() => {
                 查看文件
               </button>
             </dd>
+            <template
+              v-if="!ssh && hasPermission(user, 'files.read', device.id)"
+            >
+              <dt>关联配置</dt>
+              <dd>
+                <button
+                  class="button small secondary"
+                  @click="lookupFiles"
+                  :disabled="fetching"
+                >
+                  查找关联文件
+                </button>
+                <span v-if="bindingError" role="alert">{{ bindingError }}</span>
+                <template v-if="bound"
+                  ><div v-if="!bound.paths.length" class="muted">
+                    没有可见的配置文件。可在文件编辑器中关联服务。
+                  </div>
+                  <div v-for="file in bound.paths" :key="file">
+                    <button class="text-button" @click="emit('files', file)">
+                      <bdi>{{ file }}</bdi>
+                    </button>
+                  </div>
+                  <small v-if="bound.more">仅显示前 100 项</small>
+                </template>
+              </dd>
+            </template>
             <dt>最近结果</dt>
             <dd>
               {{ detail.result || "—" }} · code {{ detail.exit_code ?? "—" }} /

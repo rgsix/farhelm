@@ -118,7 +118,13 @@ export async function verifyChanges({
     "FILE_NOT_FOUND",
   );
   await run({ op: "create", path });
+  await put("/binding", { ...scope, path, unit: "orders.service" });
+  assert.deepEqual(
+    (await call(base + "/bindings", { v: 1, unit: "orders.service" })).paths,
+    ["/tmp/files/settings.yml"],
+  );
   const blank = await open();
+  assert.equal(blank.unit, "orders.service");
   assert.equal(blank.content, "");
   const text = "\ufeffport: 8080\r\n";
   await run({
