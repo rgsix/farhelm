@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildServer } from "../../apps/server/dist/server.js";
 import { assertValid } from "../contracts/validate.mjs";
+import { startFrontendEntry } from "./platform-entry.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "farhelm-files-test-")),
   tls = join(root, "tls");
@@ -26,6 +27,7 @@ const docker = (...args) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 let server,
+  frontend,
   auth,
   browser,
   started = false;
@@ -72,7 +74,16 @@ try {
     webDist: resolve("apps/web/dist"),
   });
   await server.app.listen({ host: "0.0.0.0", port: 0 });
-  const port = server.app.server.address().port;
+  const apiPort = server.app.server.address().port;
+  if (process.env.FLEET_FILE_TEST_NGINX === "1")
+    frontend = await startFrontendEntry({
+      mode: "nginx",
+      root: resolve("."),
+      temp: root,
+      tls,
+      apiPort,
+    });
+  const port = frontend ? Number(new URL(frontend.origin).port) : apiPort;
   auth = (await call("/login", { username: "admin", password })).access_token;
   const grant = await call("/enrollment-tokens", { v: 1, ttl_seconds: 600 });
   const env = {
@@ -535,6 +546,7 @@ try {
 } finally {
   await browser?.close();
   if (started) docker("rm", "-f", name);
+  await frontend?.close();
   await server?.app.close();
   rmSync(root, { recursive: true, force: true });
 }
