@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, connect } from "node:net";
@@ -94,7 +100,8 @@ try {
     adminPassword: password,
     consoleOrigin: origin,
     agentInstall: {
-      distDir: join(root, ".dev/agent-dist"),
+      distDir:
+        process.env.FLEET_AGENT_DIST_DIR || join(root, ".dev/agent-dist"),
       publicUrl: `https://host.docker.internal:${publicPort}`,
       caCert: join(tls, "ca.crt"),
     },
@@ -128,7 +135,7 @@ try {
     container,
     "--mount",
     `type=bind,source=${temp},target=/fixture,readonly`,
-    "farhelm-agent-build:arm64",
+    process.env.FLEET_TEST_NETWORK_BUILD_IMAGE || "farhelm-agent-build:arm64",
     "sleep",
     "infinity",
   ]);
@@ -516,4 +523,5 @@ try {
       await new Promise((r) => target.server.close(r));
   if (proxy) await new Promise((r) => proxy.close(r));
   await server?.close();
+  rmSync(temp, { recursive: true, force: true });
 }
