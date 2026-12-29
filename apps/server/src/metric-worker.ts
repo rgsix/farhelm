@@ -12,11 +12,12 @@ chmodSync(workerData.file, 0o600);
 db.exec(`PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=1000;
+PRAGMA cache_size=-8192;
 CREATE TABLE IF NOT EXISTS samples(
  device TEXT NOT NULL,kind TEXT NOT NULL,entity TEXT NOT NULL,grain INTEGER NOT NULL,
  at INTEGER NOT NULL, payload TEXT NOT NULL,
  PRIMARY KEY(device,kind,entity,grain,at)
-) WITHOUT ROWID;
+);
 CREATE INDEX IF NOT EXISTS expiry ON samples(grain,at);
 CREATE TABLE IF NOT EXISTS entities(
  device TEXT NOT NULL, kind TEXT NOT NULL, entity TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL,
@@ -25,7 +26,11 @@ CREATE TABLE IF NOT EXISTS entities(
 const get = db.prepare(
   "SELECT payload FROM samples WHERE device=? AND kind=? AND entity=? AND grain=? AND at=?",
 );
-const put = db.prepare("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)");
+// Time-adjacent inserts share data pages. Update an existing rollup in place
+// so its primary and retention indexes are not re-written for every reading.
+const put = db.prepare(
+  "INSERT INTO samples VALUES(?,?,?,?,?,?) ON CONFLICT(device,kind,entity,grain,at) DO UPDATE SET payload=excluded.payload",
+);
 const select = db.prepare(
   "SELECT at,payload FROM samples WHERE device=? AND kind=? AND entity=? AND grain=? AND at>=? AND at<? ORDER BY at DESC LIMIT 10083",
 );
