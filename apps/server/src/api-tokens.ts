@@ -59,8 +59,9 @@ export class ApiTokens {
   }
   private ownerCan(user: User, permission: Permission) {
     if (
-      permission === "files.upload" ||
-      permission === "files.download" ||
+      (permission.startsWith("files.") &&
+        permission !== "files.read" &&
+        permission !== "files.preview") ||
       permission === "services.manage" ||
       permission === "services.restart" ||
       permission === "processes.terminate" ||

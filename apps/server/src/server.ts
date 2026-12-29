@@ -3086,7 +3086,10 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-terminal-duration"] === "configurable-v1",
         files:
           req.headers["x-farhelm-files"] === "v1"
-            ? new FileSession((body) => send(c, "agent.files.query", body))
+            ? new FileSession(
+                (body) => send(c, "agent.files.query", body),
+                req.headers["x-farhelm-file-changes"] === "v1",
+              )
             : undefined,
         services:
           req.headers["x-farhelm-services"] === "v1"

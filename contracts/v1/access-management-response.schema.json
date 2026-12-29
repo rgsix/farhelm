@@ -67,7 +67,7 @@
               "files.read",
               "files.preview",
               "files.download",
-              "files.upload",
+              "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -89,7 +89,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 26
+      "maxItems": 32
     },
     "users": {
       "type": "array",
@@ -173,7 +173,7 @@
                 "files.read",
                 "files.preview",
                 "files.download",
-                "files.upload",
+                "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
                 "logs.read",
                 "processes.read",
                 "processes.terminate",
@@ -183,7 +183,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 26
+            "maxItems": 32
           },
           "effective_device_scope": {
             "anyOf": [
@@ -273,7 +273,7 @@
                 "files.read",
                 "files.preview",
                 "files.download",
-                "files.upload",
+                "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
                 "logs.read",
                 "processes.read",
                 "processes.terminate",
@@ -283,7 +283,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 26
+            "maxItems": 32
           },
           "builtin": {
             "type": "boolean"
@@ -504,7 +504,7 @@
               "files.read",
               "files.preview",
               "files.download",
-              "files.upload",
+              "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -514,7 +514,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 26
+          "maxItems": 32
         },
         "effective_device_scope": {
           "anyOf": [
@@ -600,7 +600,7 @@
               "files.read",
               "files.preview",
               "files.download",
-              "files.upload",
+              "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -610,7 +610,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 26
+          "maxItems": 32
         },
         "builtin": {
           "type": "boolean"

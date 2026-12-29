@@ -31,7 +31,17 @@ export type Options = {
   secure(req: FastifyRequest): boolean;
   upgrading(id: string): boolean;
 };
-export type Action = "read" | "preview" | "download" | "upload";
+const basic = ["read", "preview", "download", "upload"] as const;
+const all = [
+  ...basic,
+  "write",
+  "delete",
+  "permissions",
+  "backup",
+  "restore",
+  "purge",
+] as const;
+export type Action = (typeof all)[number];
 type Root = {
   id: string;
   name: string;
@@ -56,10 +66,7 @@ export function relative(raw: unknown, empty = true) {
     fail(400, "FILE_PROTECTED");
   return s;
 }
-function actions(
-  value: unknown,
-  allowed: Action[] = ["read", "preview", "download", "upload"],
-): Action[] {
+function actions(value: unknown, allowed: readonly Action[] = all): Action[] {
   if (
     !Array.isArray(value) ||
     !value.includes("read") ||
@@ -148,6 +155,11 @@ export function filePolicy(app: FastifyInstance, d: Options) {
       fail(403, "PERMISSION_DENIED");
     }
     if (action !== "read" && !d.secure(req)) fail(403, "FILE_HTTPS_REQUIRED");
+    if (
+      !(basic as readonly string[]).includes(action) &&
+      (!c.session.changes || c.user.api_token_id)
+    )
+      fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     if (action === "upload" && d.upgrading(c.id)) fail(409, "FILE_BUSY");
     return { ...c, r };
   }
@@ -166,9 +178,11 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     return { ...t, guard, host: { root: t.r.path, anchor: t.r.anchor } };
   }
   app.get(base + "/roots", async (req) => {
-    const { id, user } = d.access(req);
+    const { id, user, session } = d.access(req);
     const list = roots(id).flatMap((r) => {
-      const a = allowed(r, user);
+      const a = allowed(r, user).filter(
+        (x) => session.changes || (basic as readonly string[]).includes(x),
+      );
       return a.includes("read")
         ? [
             {
@@ -244,6 +258,11 @@ export function filePolicy(app: FastifyInstance, d: Options) {
       fail(400, "FILE_PROTECTED");
     relative(path.slice(1), false);
     const max = actions(b.actions);
+    if (
+      !session.changes &&
+      max.some((a) => !(basic as readonly string[]).includes(a))
+    )
+      fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     if (!Array.isArray(b.grants) || b.grants.length > 64)
       fail(400, "INVALID_FILE_GRANT");
     const gs: Grant[] = b.grants.map((g: unknown) => {

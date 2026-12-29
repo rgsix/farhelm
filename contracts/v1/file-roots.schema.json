@@ -32,10 +32,16 @@
                 "read",
                 "preview",
                 "download",
-                "upload"
+                "upload",
+                "write",
+                "delete",
+                "permissions",
+                "backup",
+                "restore",
+                "purge"
               ]
             },
-            "maxItems": 4
+            "maxItems": 10
           },
           "mount": {
             "type": [

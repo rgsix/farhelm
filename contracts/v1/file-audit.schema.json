@@ -49,10 +49,16 @@
               "read",
               "preview",
               "download",
-              "upload"
+              "upload",
+              "write",
+              "delete",
+              "permissions",
+              "backup",
+              "restore",
+              "purge"
             ]
           },
-          "maxItems": 4
+          "maxItems": 10
         },
         "grants": {
           "type": "array",
@@ -78,10 +84,16 @@
                     "read",
                     "preview",
                     "download",
-                    "upload"
+                    "upload",
+                    "write",
+                    "delete",
+                    "permissions",
+                    "backup",
+                    "restore",
+                    "purge"
                   ]
                 },
-                "maxItems": 4
+                "maxItems": 10
               }
             },
             "required": [
@@ -112,7 +124,13 @@
             "read",
             "preview",
             "download",
-            "upload"
+            "upload",
+            "write",
+            "delete",
+            "permissions",
+            "backup",
+            "restore",
+            "purge"
           ]
         }
       },

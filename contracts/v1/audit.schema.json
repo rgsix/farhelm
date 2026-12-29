@@ -811,13 +811,13 @@
                       "files.read",
                       "files.preview",
                       "files.download",
-                      "files.upload",
+                      "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
                       "services.manage",
                       "processes.force_terminate"
                     ]
                   },
                   "uniqueItems": true,
-                  "maxItems": 26
+                  "maxItems": 32
                 },
                 "member_ids": {
                   "type": "array",
@@ -2654,13 +2654,13 @@
                         "files.read",
                         "files.preview",
                         "files.download",
-                        "files.upload",
+                        "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
                         "services.manage",
                         "processes.force_terminate"
                       ]
                     },
                     "uniqueItems": true,
-                    "maxItems": 26
+                    "maxItems": 32
                   },
                   "member_ids": {
                     "type": "array",

@@ -53,6 +53,36 @@ export const permissionCatalog: {
     description: "在授权目录添加新文件，禁止覆盖",
   },
   {
+    id: "files.write",
+    label: "修改文件",
+    description: "新建、编辑、复制、重命名及替换现有文件",
+  },
+  {
+    id: "files.delete",
+    label: "删除文件",
+    description: "移至回收站或移走原文件",
+  },
+  {
+    id: "files.permissions",
+    label: "修改文件权限",
+    description: "调整普通权限位和受限所属组",
+  },
+  {
+    id: "files.backup",
+    label: "管理文件备份",
+    description: "创建、锁定和查看历史版本",
+  },
+  {
+    id: "files.restore",
+    label: "恢复文件",
+    description: "恢复版本及回收站内容，另需修改权限",
+  },
+  {
+    id: "files.purge",
+    label: "彻底删除",
+    description: "永久清理回收站和历史版本，无法撤销",
+  },
+  {
     id: "services.read",
     label: "查看服务",
     description: "查看系统服务列表、运行状态和服务详情",

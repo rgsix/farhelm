@@ -45,7 +45,7 @@
           "files.read",
           "files.preview",
           "files.download",
-          "files.upload",
+          "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
           "logs.read",
           "processes.read",
           "processes.terminate",
@@ -55,7 +55,7 @@
         ]
       },
       "uniqueItems": true,
-      "maxItems": 26
+      "maxItems": 32
     }
   },
   "required": ["v", "revision", "name", "description", "permissions"]

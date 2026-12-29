@@ -224,7 +224,7 @@ onMounted(load);
           </button>
         </div>
         <p class="field-hint">
-          仍需具备对应角色权限和设备范围。预览与下载可能暴露业务机密。上传只添加新文件。
+          仍需具备对应角色权限和设备范围。预览与下载可能暴露业务机密。单独的上传权限只添加新文件。授予修改权后可覆盖配置，请避开自动执行目录。
         </p>
         <div class="choices">
           <button class="button primary">

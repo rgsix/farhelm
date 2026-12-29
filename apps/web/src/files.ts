@@ -6,6 +6,12 @@ export const labels = {
   preview: "预览",
   download: "下载",
   upload: "上传",
+  write: "修改",
+  delete: "删除",
+  permissions: "改权",
+  backup: "备份",
+  restore: "恢复",
+  purge: "彻底删除",
 };
 export type FileAction = keyof typeof labels;
 export type Folder = {

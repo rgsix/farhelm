@@ -12,7 +12,10 @@ type Wait = {
 export class FileSession {
   private pending = new Map<string, Wait>();
   private closed = false;
-  constructor(private send: (message: Record<string, unknown>) => boolean) {}
+  constructor(
+    private send: (message: Record<string, unknown>) => boolean,
+    readonly changes = false,
+  ) {}
   async request(
     message: Record<string, unknown>,
     authorize: () => void,
