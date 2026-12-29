@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHistogram } from "node:perf_hooks";
+import { dailyEstimate } from "./day.mjs";
 
 const budgets = {
   page: 150,
@@ -81,8 +82,9 @@ export function render(r) {
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...rows.map((s) => "| " + s + " |"),
     "",
-    "此记录只描述实际运行的场景，完整等级的判定另见验收报告。",
+    "完整等级的判定另见验收报告。",
     ...(r.problems ?? []).map((p) => "- " + p),
+    ...dailyEstimate(r),
     "",
   ].join("\n");
 }

@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { historyWindow } from "./day.mjs";
 
 export async function realAgents(ctx) {
   const { report: r, call, root, origin, tls, cleanup, stop } = ctx;
@@ -207,6 +208,8 @@ export async function realAgents(ctx) {
       };
       if (r.cpu_coverage.ratio < 0.999)
         ctx.problem("CPU coverage below target");
+      if (r.scenario === "soak" && r.elapsed >= 3600)
+        r.history_window = historyWindow(db, r.measured_at, r.elapsed);
     } finally {
       db.close();
     }

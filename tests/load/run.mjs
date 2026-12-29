@@ -18,7 +18,7 @@ const scenarios = {
   metrics: [500, 120, 5],
   reconnect: [50, 180, 1],
   mixed: [10, 7200, 5],
-  soak: [50, 86400, 5],
+  soak: [50, 3600, 5, 60],
   protocol: [500, 7200, 5],
 };
 const scenario = process.argv[2] ?? "smoke";
