@@ -123,9 +123,20 @@ try {
   const device = await waitFor(async () =>
     (await call("/devices")).devices.find((d) => d.control_online),
   );
+  const build = JSON.parse(
+    docker("exec", name, "/usr/local/bin/farhelm-agent", "--build-info"),
+  );
+  assert.equal(device.agent_version, build.version);
   const base = "/devices/" + device.id + "/processes";
   const page = await call(base);
   assertValid("device-processes", page);
+  const summary = assertValid(
+    "device-processes",
+    await call(base + "/summary?snapshot=" + page.snapshot),
+  );
+  assert.equal(summary.visible, page.visible);
+  assert.deepEqual(summary.counts, page.counts);
+  assert.deepEqual(summary.items, []);
   assert.ok(page.items.some((p) => p.blocked === "agent"));
   assert.ok(!JSON.stringify(page).includes(grant.enrollment_token));
   const pick = (kind) => {
@@ -325,6 +336,10 @@ try {
   assertValid("tasks-response", await call("/tasks"));
   console.log(
     "PASS",
+    "Agent",
+    build.version,
+    build.arch,
+    "on",
     docker("exec", name, "uname", "-m"),
     "bounded process inspection, single-target signals, retries and audit",
   );
