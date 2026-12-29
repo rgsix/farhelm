@@ -45,11 +45,12 @@ export class HeartbeatCheckpoints {
         if (entry[1].due <= now) rows.push(entry);
         if (rows.length >= 128 && now !== Infinity) break;
       }
-    if (!rows.length) return;
+    if (!rows.length) return [];
     this.store.transaction(() => {
       for (const [device, { at }] of rows) this.update.run(at, device, at);
     });
     this.store.activity.heartbeat_writes += rows.length;
     for (const [device] of rows) this.pending.delete(device);
+    return rows.map(([device]) => device);
   }
 }

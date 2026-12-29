@@ -3640,7 +3640,6 @@ export async function buildServer(config: ServerConfig) {
               c.reportedVersion = agentVersion;
             } else {
               checkpoints.beat(c.deviceId, at, c.checkpointAt!);
-              if (at >= c.checkpointAt!) c.checkpointAt = at + 28000;
             }
             c.lastHeartbeat = at;
             if (!c.ready) {
@@ -3962,7 +3961,11 @@ export async function buildServer(config: ServerConfig) {
       }
       if (ticks % 5 === 0 && connections.size)
         for (const row of waitingDevices.all()) dispatch(String(row.device_id));
-      checkpoints.flush(now);
+      // Advance only after commit. The next beat may arrive after the due tick.
+      for (const id of checkpoints.flush(now)) {
+        const connection = connections.get(id);
+        if (connection?.ready) connection.checkpointAt = now + 28000;
+      }
       db.prepare("DELETE FROM challenges WHERE expires_at<?").run(now - 60000);
       db.prepare("DELETE FROM device_tokens WHERE expires_at<?").run(now);
       db.prepare("DELETE FROM user_sessions WHERE expires_at<?").run(now);

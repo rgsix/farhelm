@@ -26,7 +26,8 @@ test("checkpoints batch heartbeats without replaying a stale or revoked session"
   cp.flush(800);
   assert.equal(read("one"), 20);
   const count = store.activity.transactions;
-  cp.flush(2600);
+  assert.deepEqual(cp.flush(2600), ["one", "two"]);
+  assert.deepEqual(cp.flush(2601), []);
   assert.equal(store.activity.transactions, count + 1);
   assert.equal(read("one"), 500);
   assert.equal(read("two"), 500);
