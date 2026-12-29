@@ -276,9 +276,7 @@ onBeforeUnmount(() => {
           </div>
           <small
             >{{ formatTime(r.at) }} · {{ r.actor_name ?? r.actor }} ·
-            {{
-              r.metadata ? "仅权限" : r.count + " 项 · " + diskBytes(r.size)
-            }}
+            {{ r.metadata ? "仅权限" : r.count + " 项 · " + diskBytes(r.size) }}
             · {{ permission(r.mode) }} · {{ r.uid }} / {{ r.gid }}</small
           >
           <div v-if="r.note">{{ r.note }}</div>
