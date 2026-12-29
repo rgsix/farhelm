@@ -68,8 +68,12 @@ agent.on("message", (raw) => {
 await once(agent, "open");
 send("agent.hello", {
   agent_version: "access-browser-test-double",
-  capabilities: ["terminal.pty.v1"],
+  capabilities: ["terminal.pty.v1", "terminal.policy.v1"],
 });
+const heartbeat = setInterval(() => {
+  if (agent.readyState === WebSocket.OPEN)
+    send("agent.heartbeat", { agent_version: "access-browser-test-double" });
+}, 3000);
 const vite = spawn(
   process.execPath,
   [
@@ -129,6 +133,14 @@ try {
   admin.on("pageerror", (e) => errors.push(e.message));
   await login(admin, "admin");
   const manager = () => admin.getByRole("dialog");
+  const section = (name: string) =>
+    admin
+      .getByRole("navigation", { name: "访问控制分类" })
+      .getByRole("button", { name, exact: true });
+  const picker = (label: string) =>
+    manager()
+      .getByRole("button", { name: "选择" + label, exact: true })
+      .click();
   async function saveGroup() {
     await manager()
       .getByRole("button", { name: "保存设备组", exact: true })
@@ -148,7 +160,9 @@ try {
       .getByRole("button", { name: "确认" + operation, exact: true })
       .click();
     await expect(manager()).toHaveCount(0);
-    await expect(admin.getByRole("status")).toContainText("关联发生变化");
+    await expect(
+      admin.getByRole("status").filter({ hasText: "关联发生变化" }),
+    ).toBeVisible();
   }
   await admin.getByRole("button", { name: "管理设备组", exact: true }).click();
   for (const name of ["生产组", "地区组", "空组"]) {
@@ -156,10 +170,12 @@ try {
       .getByRole("button", { name: "创建设备组", exact: true })
       .click();
     await manager().getByLabel("设备组名称", { exact: true }).fill(name);
-    if (name !== "空组")
+    if (name !== "空组") {
+      await picker("组内设备");
       await manager()
         .getByLabel("组内设备 生产 Linux", { exact: true })
         .check();
+    }
     await saveGroup();
   }
   await manager()
@@ -169,13 +185,13 @@ try {
   await filter.selectOption({ label: "生产组" });
   await expect(admin.getByText("默认 Linux", { exact: true })).toHaveCount(0);
   await admin
-    .getByRole("checkbox", { name: "选择当前筛选的全部设备", exact: true })
+    .getByRole("checkbox", { name: "选择当前页设备", exact: true })
     .check();
   await filter.selectOption({ label: "未分组" });
   await expect(admin.getByText("生产 Linux", { exact: true })).toHaveCount(0);
   await admin.getByLabel("选择设备 默认 Linux", { exact: true }).check();
-  await expect(admin.getByText("已选 2 台", { exact: false })).toContainText(
-    "1 台在当前筛选外",
+  await expect(admin.locator(".selected-count")).toContainText(
+    "已选 2 台（1 台不在当前页）",
   );
   await batch("添加", "地区组");
   await filter.selectOption({ label: "地区组" });
@@ -197,12 +213,10 @@ try {
     fullPage: true,
   });
   await admin.getByRole("button", { name: "清空选择", exact: true }).click();
-  await admin.getByRole("button", { name: "用户与权限", exact: true }).click();
-  await expect(admin.getByRole("tab", { name: /设备组/ })).toHaveCount(0);
-  await admin.getByRole("tab", { name: /角色/ }).click();
-  await expect(
-    admin.getByRole("tab", { name: "角色 2", exact: true }),
-  ).toBeVisible();
+  await admin.getByRole("button", { name: "访问控制", exact: true }).click();
+  await expect(section("设备组")).toHaveCount(0);
+  await section("角色").click();
+  await expect(admin.locator(".access-panel tbody tr")).toHaveCount(2);
   await expect(
     admin.getByRole("button", { name: "查看角色 管理员", exact: true }),
   ).toBeVisible();
@@ -210,6 +224,7 @@ try {
     .getByRole("button", { name: "查看角色 普通用户", exact: true })
     .click();
   await expect(admin.locator('input[value="devices.read"]')).toBeChecked();
+  await expect(admin.locator('input[value="metrics.read"]')).not.toBeChecked();
   await expect(
     admin.locator('input[value="terminal.connect"]'),
   ).not.toBeChecked();
@@ -224,15 +239,17 @@ try {
   });
   await admin.getByRole("button", { name: "创建角色", exact: true }).click();
   await admin.getByLabel("角色名称", { exact: true }).fill("终端专员");
+  await admin.locator('input[value="metrics.read"]').check();
+  await expect(admin.locator('input[value="devices.read"]')).toBeChecked();
   await admin.locator('input[value="terminal.connect"]').check();
   await save(admin);
-  await admin.getByRole("tab", { name: /用户组/ }).click();
+  await section("用户组").click();
   await admin.getByRole("button", { name: "创建用户组", exact: true }).click();
   await admin.getByLabel("用户组名称", { exact: true }).fill("运维组");
   await admin.getByLabel("分配角色 终端专员", { exact: true }).check();
   await admin.getByLabel("批量选择设备组 生产组", { exact: true }).check();
   await save(admin);
-  await admin.getByRole("tab", { name: /^用户 \d/ }).click();
+  await section("用户").click();
   await admin.getByRole("button", { name: "创建用户", exact: true }).click();
   await admin.getByLabel("账号", { exact: true }).fill("operator");
   await admin.getByLabel("初始密码", { exact: true }).fill(password);
@@ -258,10 +275,16 @@ try {
     user.getByRole("button", { name: "管理设备组", exact: true }),
   ).toHaveCount(0);
   await expect(user.getByText("默认 Linux", { exact: true })).toHaveCount(0);
-  for (const name of ["用户与权限", "任务中心", "操作审计", "终端会话"])
+  for (const name of ["访问控制", "任务中心", "操作审计", "终端会话"])
     await expect(user.getByRole("button", { name, exact: true })).toHaveCount(
       0,
     );
+  await expect(
+    user.getByRole("columnheader", { name: "服务器资源" }),
+  ).toBeVisible();
+  await expect(
+    user.getByText("Agent 未启用采集", { exact: true }),
+  ).toBeVisible();
   await user.getByRole("button", { name: "连接终端", exact: true }).click();
   await expect(
     user.getByRole("dialog").getByText("已连接", { exact: true }),
@@ -274,12 +297,13 @@ try {
   await manager()
     .getByRole("button", { name: "编辑设备组 生产组", exact: true })
     .click();
+  await picker("组内设备");
   await manager().getByLabel("组内设备 生产 Linux", { exact: true }).uncheck();
   await saveGroup();
   await manager()
     .getByRole("button", { name: "关闭设备组窗口", exact: true })
     .click();
-  await admin.getByRole("button", { name: "用户与权限", exact: true }).click();
+  await admin.getByRole("button", { name: "访问控制", exact: true }).click();
   assert.equal(closed.length, 0);
   assert.equal(
     (
@@ -291,10 +315,11 @@ try {
     ).n,
     1,
   );
-  await admin.getByRole("tab", { name: /用户组/ }).click();
+  await section("用户组").click();
   await admin
     .getByRole("button", { name: "编辑用户组 运维组", exact: true })
     .click();
+  await picker("授权设备");
   await admin.getByLabel("授权设备 生产 Linux", { exact: true }).uncheck();
   await save(admin);
   await expect.poll(() => closed.length).toBe(1);
@@ -303,10 +328,11 @@ try {
   ).toBeVisible({ timeout: 15000 });
   await login(user, "operator");
   await expect(user.getByText("生产 Linux", { exact: true })).toHaveCount(0);
-  await admin.getByRole("tab", { name: /用户组/ }).click();
+  await section("用户组").click();
   await admin
     .getByRole("button", { name: "编辑用户组 运维组", exact: true })
     .click();
+  await picker("授权设备");
   await admin.getByLabel("授权设备 生产 Linux", { exact: true }).check();
   await admin.getByLabel("授权设备 默认 Linux", { exact: true }).check();
   await save(admin);
@@ -315,7 +341,7 @@ try {
   await login(user, "operator");
   await expect(user.getByText("默认 Linux", { exact: true })).toBeVisible();
   await expect(user.getByText("生产 Linux", { exact: true })).toBeVisible();
-  await admin.getByRole("tab", { name: /^用户 \d/ }).click();
+  await section("用户").click();
   await admin
     .getByRole("button", { name: "编辑用户 operator", exact: true })
     .click();
@@ -349,6 +375,7 @@ try {
       "Group filters including ungrouped, visible select-all and selections across filters",
       "Atomic multi-device tag add/remove preserves other labels and supports empty and overlapping groups",
       "Device-group management lives on devices page; readers can filter but cannot manage",
+      "Inherited metrics.read grant shows only scoped resources and identifies old Agents",
       "Inherited grant restricts device list and UI operations",
       "Changing device tags leaves authorization and terminals intact; removing user-group scope closes terminals and revokes login",
       "Group grant update takes effect after login",
@@ -364,6 +391,7 @@ try {
 } finally {
   await browser?.close();
   vite.kill("SIGTERM");
+  clearInterval(heartbeat);
   agent.terminate();
   await server.close();
   rmSync(temp, { recursive: true, force: true });
