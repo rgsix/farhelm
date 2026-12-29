@@ -142,6 +142,7 @@ try {
   );
   assert.equal(detail.items[0].pid, normal.pid);
   assert.equal(detail.parent.pid, normal.ppid);
+  assert.equal(detail.parent.blocked, "agent", "protect the launch shell");
   await call(
     base + "/" + page.items.find((p) => p.blocked === "agent").ref + "/prepare",
     { v: 1, signal: "Term" },

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     io::Read,
     os::unix::fs::MetadataExt,
@@ -165,7 +165,37 @@ fn inspect(r: &mut Row, generation: &str, names: &HashMap<u32, String>, enabled:
     let identity = format!("{generation}:{}:{}:{:?}:{}", r.pid, r.start, r.uid, r.name);
     r.key = hex::encode(&Sha256::digest(identity)[..16]);
 }
-fn lineage(pid: u32, rows: &HashMap<u32, Row>) -> Option<&'static str> {
+// Protect the chain that keeps the Agent alive, including a wrapper or login
+// shell above its supervisor. Sibling workloads are not part of that chain.
+fn agent_parents() -> Option<HashSet<u32>> {
+    let mut parents = HashSet::new();
+    let mut pid = unsafe { libc::getppid() } as u32;
+    for _ in 0..128 {
+        if pid == 1 {
+            return Some(parents);
+        }
+        if pid == 0 || !parents.insert(pid) {
+            return None;
+        }
+        let row = parse_stat(&bounded(&format!("/proc/{pid}/stat"), 8192)?, 100, 0, 1)?;
+        if row.pid != pid {
+            return None;
+        }
+        pid = row.ppid;
+    }
+    None
+}
+fn lineage(
+    pid: u32,
+    rows: &HashMap<u32, Row>,
+    parents: Option<&HashSet<u32>>,
+) -> Option<&'static str> {
+    let Some(parents) = parents else {
+        return Some("unverified");
+    };
+    if parents.contains(&pid) {
+        return Some("agent");
+    }
     let mut id = pid;
     for _ in 0..128 {
         if id == std::process::id()
@@ -257,10 +287,11 @@ impl Sampler {
             rows.insert(pid, r);
         }
         ensure!(!rows.is_empty());
+        let parents = agent_parents();
         let guards: Vec<_> = rows
             .values()
             .filter(|r| r.blocked.is_none())
-            .filter_map(|r| lineage(r.pid, &rows).map(|b| (r.pid, b)))
+            .filter_map(|r| lineage(r.pid, &rows, parents.as_ref()).map(|b| (r.pid, b)))
             .collect();
         for (pid, reason) in guards {
             rows.get_mut(&pid).unwrap().blocked = Some(reason)
@@ -438,6 +469,19 @@ mod tests {
             service("0::/system.slice/thing.service/group").as_deref(),
             Some("thing.service")
         );
+    }
+    #[test]
+    fn launcher_chain_is_protected_without_blocking_siblings() {
+        let mut parent = sample();
+        parent.pid = 2147483640;
+        let mut sibling = sample();
+        sibling.pid = parent.pid + 1;
+        sibling.ppid = parent.pid;
+        let parents = HashSet::from([parent.pid]);
+        let rows = HashMap::from([(parent.pid, parent.clone()), (sibling.pid, sibling.clone())]);
+        assert_eq!(lineage(parent.pid, &rows, Some(&parents)), Some("agent"));
+        assert_eq!(lineage(sibling.pid, &rows, Some(&parents)), None);
+        assert_eq!(lineage(sibling.pid, &rows, None), Some("unverified"));
     }
     #[test]
     fn live_snapshot_is_shared_and_protected() {

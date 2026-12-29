@@ -65,7 +65,10 @@ fn file_id(path: &str) -> Option<FileId> {
     fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
 }
 fn verify(pid: u32, target: &str, generation: &str) -> Option<FileId> {
-    if pid <= 1 || file_id(&format!("/proc/{pid}/ns/pid"))? != file_id("/proc/self/ns/pid")? {
+    if pid <= 1
+        || agent_parents()?.contains(&pid)
+        || file_id(&format!("/proc/{pid}/ns/pid"))? != file_id("/proc/self/ns/pid")?
+    {
         return None;
     }
     let exe = file_id(&format!("/proc/{pid}/exe"))?;
