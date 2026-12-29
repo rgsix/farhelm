@@ -802,7 +802,7 @@
                       "audit.read",
                       "audit.read_all",
                       "health.manage",
-                      "network.manage",
+                      "network.manage", "network.inspect", "network.peers", "network.diagnose",
                       "metrics.read",
                       "services.read",
                       "logs.read",
@@ -818,7 +818,7 @@
                     ]
                   },
                   "uniqueItems": true,
-                  "maxItems": 32
+                  "maxItems": 35
                 },
                 "member_ids": {
                   "type": "array",
@@ -1275,7 +1275,7 @@
                   "audit.read",
                   "audit.read_all",
                   "health.manage",
-                  "network.manage",
+                  "network.manage", "network.inspect",
                   "metrics.read",
                   "services.read",
                   "files.read",
@@ -1285,7 +1285,7 @@
                 ]
               },
               "uniqueItems": true,
-              "maxItems": 18,
+              "maxItems": 19,
               "minItems": 1
             },
             "device_scope": {
@@ -2646,7 +2646,7 @@
                         "audit.read",
                         "audit.read_all",
                         "health.manage",
-                        "network.manage",
+                        "network.manage", "network.inspect", "network.peers", "network.diagnose",
                         "metrics.read",
                         "services.read",
                         "logs.read",
@@ -2662,7 +2662,7 @@
                       ]
                     },
                     "uniqueItems": true,
-                    "maxItems": 32
+                    "maxItems": 35
                   },
                   "member_ids": {
                     "type": "array",
@@ -3323,7 +3323,7 @@
                     "audit.read",
                     "audit.read_all",
                     "health.manage",
-                    "network.manage",
+                    "network.manage", "network.inspect",
                     "metrics.read",
                     "services.read",
                     "files.read",
@@ -3333,7 +3333,7 @@
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 18,
+                "maxItems": 19,
                 "minItems": 1
               },
               "device_scope": {
@@ -3407,7 +3407,7 @@
                     "audit.read",
                     "audit.read_all",
                     "health.manage",
-                    "network.manage",
+                    "network.manage", "network.inspect",
                     "metrics.read",
                     "services.read",
                     "files.read",
@@ -3417,7 +3417,7 @@
                   ]
                 },
                 "uniqueItems": true,
-                "maxItems": 18,
+                "maxItems": 19,
                 "minItems": 1
               },
               "device_scope": {

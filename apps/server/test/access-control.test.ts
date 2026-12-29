@@ -238,6 +238,21 @@ test("only admin and read-only ordinary user are defaults; operational and audit
       ["普通用户", "管理员"].sort(),
     );
     assert.ok(defaults.every((r: any) => r.builtin));
+    for (const p of ["network.inspect", "network.peers", "network.diagnose"]) {
+      for (const role of defaults)
+        assert.equal(role.permissions.includes(p), role.id === "admin");
+    }
+    assert.equal(
+      (
+        await f.api("POST", "/roles", {
+          v: 1,
+          name: "缺少权限",
+          description: "",
+          permissions: ["devices.read", "network.peers"],
+        })
+      ).body.error,
+      "NETWORK_PERMISSION_DEPENDENCY",
+    );
     f.device("one");
     f.device("two");
     const user = await f.user("readonly", {

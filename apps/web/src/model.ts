@@ -36,6 +36,8 @@ export function hasPermission(
     ? user.permissions.includes(permission)
     : permission === "terminal.sudo" ||
         permission === "scripts.manage" ||
+        (permission.startsWith("network.") &&
+          permission !== "network.manage") ||
         permission.startsWith("files.") ||
         permission.startsWith("services.") ||
         permission === "logs.read" ||

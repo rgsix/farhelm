@@ -225,6 +225,7 @@ function selectDeviceGroup(group: ManagedDeviceGroup, selected: boolean) {
 }
 function permissionChanged() {
   const selected = new Set(draft.value.permissions);
+  if (selected.has("network.peers")) selected.add("network.inspect");
   if (selected.size) selected.add("devices.read");
   if (!selected.has("terminal.connect")) selected.delete("terminal.sudo");
   if (selected.has("processes.force_terminate"))
@@ -761,6 +762,8 @@ onBeforeUnmount(() => {
                         )) ||
                       (permission.id === 'devices.read' &&
                         draft.permissions.includes('services.read')) ||
+                      (permission.id === 'network.inspect' &&
+                        draft.permissions.includes('network.peers')) ||
                       (permission.id === 'processes.read' &&
                         draft.permissions.includes('processes.terminate')) ||
                       (permission.id === 'processes.terminate' &&

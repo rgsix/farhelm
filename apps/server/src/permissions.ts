@@ -32,6 +32,9 @@ export const PERMISSIONS = [
   "audit.read",
   "audit.read_all",
   "health.manage",
+  "network.inspect",
+  "network.peers",
+  "network.diagnose",
   "network.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -49,6 +52,7 @@ export function rolePermissions(role: Role): Permission[] {
           (p) =>
             !p.endsWith(".read_all") &&
             p !== "metrics.read" &&
+            (!p.startsWith("network.") || p === "network.manage") &&
             !p.startsWith("processes.") &&
             !p.startsWith("files.") &&
             !p.startsWith("services.") &&

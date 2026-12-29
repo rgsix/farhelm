@@ -32,7 +32,7 @@
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage",
+              "network.manage", "network.inspect",
               "metrics.read",
               "services.read",
               "files.read",
@@ -54,7 +54,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 18
+      "maxItems": 19
     }
   },
   "required": ["v", "tokens", "permissions"]

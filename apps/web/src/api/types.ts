@@ -447,6 +447,9 @@ export type Permission =
   | "audit.read"
   | "audit.read_all"
   | "health.manage"
+  | "network.inspect"
+  | "network.peers"
+  | "network.diagnose"
   | "network.manage";
 export type DeviceScope = "*" | string[];
 export interface ManagedUser {

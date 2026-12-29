@@ -62,6 +62,8 @@ export class ApiTokens {
       (permission.startsWith("files.") &&
         permission !== "files.read" &&
         permission !== "files.preview") ||
+      permission === "network.peers" ||
+      permission === "network.diagnose" ||
       permission === "services.manage" ||
       permission === "services.restart" ||
       permission === "processes.terminate" ||
@@ -298,6 +300,7 @@ export class ApiTokens {
         (permissions.includes("files.read") ||
           permissions.includes("services.read") ||
           permissions.includes("metrics.read") ||
+          permissions.includes("network.inspect") ||
           permissions.includes("processes.read")) &&
         !permissions.includes("devices.read")
       )

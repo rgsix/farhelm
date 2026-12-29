@@ -181,6 +181,21 @@ export const permissionCatalog: {
     description: "配置并运行授权设备的业务健康检查",
   },
   {
+    id: "network.inspect",
+    label: "查看网络详情",
+    description: "查看路由、监听端口、连接统计和历史，允许手动采集 SSH 快照",
+  },
+  {
+    id: "network.peers",
+    label: "查看网络对端",
+    description: "查看连接的对端地址及端口，需查看网络详情",
+  },
+  {
+    id: "network.diagnose",
+    label: "运行网络诊断",
+    description: "对已配置的目标发起即时检查，业务复检另需管理业务检查权限",
+  },
+  {
     id: "network.manage",
     label: "管理网络探测",
     description: "配置授权设备的网络探测",
@@ -436,6 +451,11 @@ export function registerAccessControl(
       !permissions.includes("files.read")
     )
       fail(400, "FILE_PERMISSION_DEPENDENCY");
+    if (
+      permissions.includes("network.peers") &&
+      !permissions.includes("network.inspect")
+    )
+      fail(400, "NETWORK_PERMISSION_DEPENDENCY");
     if (permissions.length && !permissions.includes("devices.read"))
       fail(400, "DEVICE_READ_PERMISSION_REQUIRED");
     if (

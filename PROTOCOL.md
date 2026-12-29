@@ -178,3 +178,7 @@ Web-only routes under `/api/v1/devices/:id/files` are excluded from the API Toke
 | `PUT binding`, `POST bindings` | Administrator associates a relative path with an explicit systemd unit. Readers require service access and visibility of the relevant directory |
 
 The Agent interprets only typed operations and never executes file contents. Browser drafts and diffs never enter the task or audit schema. The platform holds references, metadata and outcomes. The Agent owns the version catalog and snapshots. Interrupted publications are never redone on startup. Unreferenced or missing vault objects are flagged for review without automatic adoption.
+
+## v0.3.6 网络查看与诊断授权
+
+设备范围和 `devices.read` 是前置条件。`network.inspect` 允许读取本机路由、套接字和统计及手动只读 SSH 采集。`network.peers` 还要求 inspect，仅 Web 会话可查看完整对端。`network.diagnose` 独立授权已配置目标的即时诊断，业务复检另需 `health.manage`。三项仅内置管理员默认拥有。Token 仅可显式申请其中的 inspect。进程、服务、日志和映射权限独立校验。
