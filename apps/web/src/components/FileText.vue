@@ -7,13 +7,13 @@ import {
   highlightActiveLine,
   highlightActiveLineGutter,
 } from "@codemirror/view";
-import { EditorState, Compartment, type Extension } from "@codemirror/state";
+import { EditorState, Compartment } from "@codemirror/state";
 import { search, searchKeymap, openSearchPanel } from "@codemirror/search";
 import {
-  StreamLanguage,
   syntaxHighlighting,
   defaultHighlightStyle,
 } from "@codemirror/language";
+import { language } from "../file-language";
 import { copyText } from "../clipboard";
 const props = defineProps<{ name: string; text: string }>();
 const el = ref<HTMLDivElement>(),
@@ -22,51 +22,6 @@ const el = ref<HTMLDivElement>(),
 const wrap = new Compartment(),
   lang = new Compartment();
 let editor: EditorView | undefined;
-async function language(name: string): Promise<Extension> {
-  const ext = name.split(".").pop()?.toLowerCase();
-  switch (ext) {
-    case "vue":
-    case "js":
-    case "ts":
-    case "mjs":
-      return (await import("@codemirror/lang-javascript")).javascript({
-        typescript: ext === "ts",
-      });
-    case "json":
-      return (await import("@codemirror/lang-json")).json();
-    case "yml":
-    case "yaml":
-      return (await import("@codemirror/lang-yaml")).yaml();
-    case "py":
-      return (await import("@codemirror/lang-python")).python();
-    case "xml":
-      return (await import("@codemirror/lang-xml")).xml();
-    case "sql":
-      return (await import("@codemirror/lang-sql")).sql();
-    case "md":
-      return (await import("@codemirror/lang-markdown")).markdown();
-    case "sh":
-    case "bash":
-      return StreamLanguage.define(
-        (await import("@codemirror/legacy-modes/mode/shell")).shell,
-      );
-    case "conf":
-      return StreamLanguage.define(
-        (await import("@codemirror/legacy-modes/mode/nginx")).nginx,
-      );
-    case "toml":
-      return StreamLanguage.define(
-        (await import("@codemirror/legacy-modes/mode/toml")).toml,
-      );
-    case "ini":
-    case "properties":
-      return StreamLanguage.define(
-        (await import("@codemirror/legacy-modes/mode/properties")).properties,
-      );
-    default:
-      return [];
-  }
-}
 function openSearch() {
   if (editor) openSearchPanel(editor);
 }

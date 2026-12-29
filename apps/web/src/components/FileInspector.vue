@@ -29,7 +29,11 @@ const props = defineProps<{
   device: string;
   preview: boolean;
 }>();
-const emit = defineEmits<{ close: []; download: [entry: Entry] }>();
+const emit = defineEmits<{
+  close: [];
+  download: [entry: Entry];
+  edit: [entry: Entry];
+}>();
 const dialog = ref<HTMLDialogElement>();
 const attrs = ref(props.entry),
   text = ref<string>(),
@@ -179,6 +183,12 @@ onBeforeUnmount(() => {
             </button></template
           >
         </template>
+        <button
+          v-if="allowed && !isImage && !big && root.actions.includes('write')"
+          @click="emit('edit', attrs)"
+        >
+          编辑文件
+        </button>
         <button @click="load(mode, true)">重新加载</button>
         <button @click="copy">复制路径</button>
         <button

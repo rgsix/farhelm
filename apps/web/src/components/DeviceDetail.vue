@@ -350,6 +350,7 @@ onBeforeUnmount(() => {
       历史存储受限，部分样本可能缺失。
     </p>
     <FilePanel
+      @service="fromProcess"
       v-if="tab === 'files' && ready && canFiles"
       :key="device.id"
       :user="user"

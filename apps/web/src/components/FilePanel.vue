@@ -35,6 +35,8 @@ import {
   memoryLimit,
   maxFile,
 } from "../file-queue";
+import type { Context } from "../file-changes";
+const FileEditor = defineAsyncComponent(() => import("./FileEditor.vue"));
 import FileTransfers from "./FileTransfers.vue";
 const FileUpload = defineAsyncComponent(() => import("./FileUpload.vue"));
 import FileTree from "./FileTree.vue";
@@ -45,7 +47,11 @@ const props = defineProps<{
   user: User;
   start?: { path: string; mount: boolean };
 }>();
-const emit = defineEmits<{ install: []; consume: [] }>();
+const emit = defineEmits<{
+  install: [];
+  consume: [];
+  service: [unit: string];
+}>();
 const device = props.device.id,
   base = fileBase(device);
 const ssh = props.device.connection_kind === "ssh",
@@ -89,6 +95,68 @@ const inspector = ref<{ entry: Entry; path: string; preview: boolean }>();
 const root = computed(() =>
   roots.value.find((r) => r.id === route.value?.root_id),
 );
+const context = computed<Context | undefined>(() =>
+  root.value
+    ? { device, title: props.device.name, root: root.value }
+    : undefined,
+);
+const drafts = ref<
+    { c: Context; path: string; entry: Entry; key: string; dirty: boolean }[]
+  >([]),
+  activeDraft = ref("");
+const explorer = ref<HTMLElement>();
+function editFile(entry: Entry, path = join(route.value!.path, entry.name)) {
+  const c = context.value!;
+  const key = c.root.id + "/" + path;
+  if (!drafts.value.some((d) => d.key === key)) {
+    if (drafts.value.length >= 5) {
+      error.value = "最多同时编辑 5 个文件，请先关闭一个文件";
+      return;
+    }
+    drafts.value.push({ c, path, entry, key, dirty: false });
+  }
+  inspector.value = undefined;
+  activeDraft.value = key;
+}
+function hasDirty() {
+  return drafts.value.some((d) => d.dirty);
+}
+function leave() {
+  return (
+    !hasDirty() || window.confirm("离开文件页将丢弃未保存的编辑，仍要离开？")
+  );
+}
+function protect(e: MouseEvent) {
+  if (
+    e.target instanceof Element &&
+    e.target.closest("a,button,[role=tab],[role=link]") &&
+    !explorer.value?.contains(e.target) &&
+    !leave()
+  ) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}
+function unload(e: BeforeUnloadEvent) {
+  if (hasDirty()) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+}
+function service(unit: string) {
+  if (leave()) emit("service", unit);
+}
+function checkGrants(now: Folder[]) {
+  drafts.value = drafts.value.filter((d) =>
+    now.some(
+      (r) =>
+        r.id === d.c.root.id &&
+        r.revision === d.c.root.revision &&
+        r.actions.includes("write") &&
+        r.actions.includes("preview"),
+    ),
+  );
+}
 const current = computed<Location | undefined>(() =>
   route.value
     ? { root_id: route.value.root_id, path: route.value.path }
@@ -238,7 +306,10 @@ function reset() {
   settings.value = false;
 }
 function problem(e: unknown) {
-  if (e instanceof ApiError && [401, 403].includes(e.status)) reset();
+  if (e instanceof ApiError && [401, 403].includes(e.status)) {
+    checkGrants([]);
+    reset();
+  }
   error.value = message(e);
 }
 async function load(next: Route, push = false) {
@@ -306,6 +377,7 @@ async function init() {
       api.request<{ favorites: Location[] }>(base + "/favorites"),
     ]);
     if (!alive || n !== generation) return;
+    checkGrants(granted.roots);
     roots.value = granted.roots;
     favorites.value = fav.favorites;
     if (!roots.value.length) return;
@@ -329,7 +401,12 @@ async function init() {
   }
 }
 async function verify() {
-  if (!online.value || !roots.value.length || settings.value) return;
+  if (
+    !online.value ||
+    (!roots.value.length && !drafts.value.length) ||
+    (settings.value && !drafts.value.length)
+  )
+    return;
   const n = generation;
   try {
     const { roots: now } = await api.request<{ roots: Folder[] }>(
@@ -348,9 +425,14 @@ async function verify() {
     }
   }
 }
-watch(online, () => void init());
+watch(online, () => {
+  if (props.device.revoked_at) checkGrants([]);
+  void init();
+});
 onMounted(() => {
   void init();
+  window.addEventListener("beforeunload", unload);
+  document.addEventListener("click", protect, true);
   accessTimer = setInterval(verify, 5000);
 });
 onBeforeUnmount(() => {
@@ -358,6 +440,8 @@ onBeforeUnmount(() => {
   generation++;
   seq++;
   clearInterval(accessTimer);
+  window.removeEventListener("beforeunload", unload);
+  document.removeEventListener("click", protect, true);
   clearTimeout(press);
 });
 async function jump(path: string) {
@@ -468,6 +552,7 @@ function title(r: Entry) {
 </script>
 <template>
   <section
+    ref="explorer"
     class="panel explorer"
     aria-label="文件管理"
     :class="{ drag }"
@@ -527,6 +612,37 @@ function title(r: Entry) {
         </button>
       </div>
     </div>
+    <div v-if="drafts.length" class="tools draft-list">
+      <button
+        v-for="d in drafts"
+        :key="d.key"
+        :title="join(d.c.root.path, d.path)"
+        class="button small secondary"
+        @click="activeDraft = d.key"
+      >
+        {{ d.dirty ? "● " : "" }}{{ d.entry.name }}
+      </button>
+    </div>
+    <FileEditor
+      v-for="d in drafts"
+      :key="d.key"
+      :active="activeDraft === d.key"
+      :online="
+        online &&
+        roots.some(
+          (r) => r.id === d.c.root.id && r.revision === d.c.root.revision,
+        )
+      "
+      :admin="isAdmin"
+      :c="d.c"
+      :path="d.path"
+      :entry="d.entry"
+      @saved="refresh()"
+      @service="service"
+      @minimize="activeDraft = ''"
+      @close="drafts = drafts.filter((item) => item.key !== d.key)"
+      @dirty="d.dirty = $event"
+    />
     <div v-if="ssh" class="empty">
       <strong>文件管理需要 Linux Agent</strong>
       <p>
@@ -904,6 +1020,7 @@ function title(r: Entry) {
         @close="picked = []"
       />
       <FileInspector
+        @edit="editFile($event, inspector!.path)"
         @download="download([$event])"
         v-if="inspector && root"
         v-bind="inspector"
