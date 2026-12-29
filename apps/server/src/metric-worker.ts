@@ -42,7 +42,7 @@ const admit = db.prepare(
 );
 const catalog = db.prepare("INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?)");
 const trim = db.prepare(`DELETE FROM samples WHERE rowid IN
-(SELECT rowid FROM samples WHERE grain=? AND at<? ORDER BY at LIMIT 2048)`);
+(SELECT rowid FROM samples WHERE grain=? AND at<? ORDER BY at LIMIT 256)`);
 const remove = db.prepare("DELETE FROM entities WHERE seen<?");
 let lastTrim = 0;
 const oldest = db.prepare(
@@ -67,12 +67,12 @@ const expiry = (now: number, g: number) =>
 function cleanup(now: number) {
   const until = performance.now() + 20;
   let trimmed = 0;
-  // Each grain gets a turn. A full chunk can borrow more time from this pass.
+  // Keep each chunk small even on a cold, fragmented index. Idle ticks catch up.
   for (const g of grains) {
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; pass < 16; pass++) {
       const n = Number(trim.run(g, expiry(now, g)).changes);
       trimmed += n;
-      if (n < 2048 || performance.now() >= until) break;
+      if (n < 256 || performance.now() >= until) break;
     }
   }
   remove.run(now - WEEK);
@@ -167,7 +167,7 @@ function store(r: MetricRecord) {
     put.run(r.device, r.kind, r.id, grain, at, JSON.stringify(bucket));
   }
 }
-function write(records: MetricRecord[], now: number) {
+function write(records: MetricRecord[], now: number, maintenance = true) {
   const space = statfsSync(workerData.file);
   if (space.bavail * space.bsize < 128 * 1024 * 1024)
     throw Error("low disk space");
@@ -176,7 +176,8 @@ function write(records: MetricRecord[], now: number) {
     let dropped = 0;
     for (const r of records) if (store(r) === false) dropped++;
     const update =
-      now - lastTrim >= (stats.expired ? 1000 : 10000) || now < lastTrim
+      maintenance &&
+      (now - lastTrim >= (stats.expired ? 1000 : 10000) || now < lastTrim)
         ? cleanup(now)
         : undefined;
     db.exec("COMMIT");
@@ -295,12 +296,14 @@ parentPort!.on("message", (job: Job) => {
   let dropped = 0;
   const start = performance.now();
   try {
+    // Queries still see all preceding writes. Never run a retention sweep on
+    // their critical path, particularly on the first query after a restart.
     if (
       job.rows.length ||
-      job.now - lastTrim >= (stats.expired ? 1000 : 10000)
+      (!job.query && job.now - lastTrim >= (stats.expired ? 1000 : 10000))
     ) {
       try {
-        dropped = write(job.rows, job.now);
+        dropped = write(job.rows, job.now, !job.query);
         if (job.rows.length) degraded = dropped > 0;
       } catch {
         dropped = job.rows.length;

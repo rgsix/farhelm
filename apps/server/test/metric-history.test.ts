@@ -189,7 +189,8 @@ test("the Worker catches up beyond one retention chunk and bounds all outstandin
   assert.equal(history.status.dropped, 8194);
   assert.equal(history.status.rows, 0);
   await history.read(q);
-  for (let i = 0; i < 3 && history.status.expired; i++) {
+  assert.equal(history.status.trimmed, 0);
+  for (let i = 0; i < 6 && history.status.trimmed < 4100; i++) {
     await new Promise((resolve) => setTimeout(resolve, 1050));
     await history.read(q);
   }
