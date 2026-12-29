@@ -177,6 +177,22 @@ fn checked(root: &Root, path: &str, expected: &Value, owned: bool) -> Result<Val
     row["fingerprint"] = json!(tree.fingerprint);
     Ok(row)
 }
+fn metadata_only(root: &Root, path: &str, expected: &Value) -> Result<Value> {
+    let mut e = root.describe(path)?;
+    ensure!(
+        e["version"] == *expected && matches!(e["kind"].as_str(), Some("dir" | "file")),
+        "FILE_CHANGED"
+    );
+    let file = open(Some(&root.fd), path, libc::O_RDONLY | libc::O_NONBLOCK)?;
+    root.verify(&file, path)?;
+    let m = file.metadata()?;
+    ensure!(version(&m) == *expected, "FILE_CHANGED");
+    safe_metadata(&file)?;
+    e["id"] = json!(identity(&m));
+    e["size"] = json!(0);
+    e["count"] = json!(1);
+    Ok(e)
+}
 fn parent(root: &Root, path: &str) -> Result<(File, String)> {
     let (p, n) = split(path)?;
     let dir = root.dir(p)?;
@@ -257,6 +273,12 @@ fn facts(root: &Root, store: &Vault, p: &Value) -> Result<Value> {
             ensure!(f["parent"] == f["target_parent"], "FILE_PROTECTED");
         }
         f["target"] = dest(root, to, &p["target_version"])?;
+        if f["target"].is_object() {
+            ensure!(
+                dir.metadata()?.dev() == store.dir.fd.metadata()?.dev(),
+                "FILE_VAULT_MOUNT"
+            );
+        }
     }
     match op {
         "create" | "mkdir" => {
@@ -278,7 +300,7 @@ fn facts(root: &Root, store: &Vault, p: &Value) -> Result<Value> {
         }
         "restore" | "untrash" => {
             if f["record"]["metadata"] == true {
-                let source = checked(root, path, &p["version"], true)?;
+                let source = metadata_only(root, path, &p["version"])?;
                 ensure!(
                     p["with_permissions"] == true && source["id"] == f["record"]["anchor"],
                     "FILE_CHANGED"
@@ -293,18 +315,7 @@ fn facts(root: &Root, store: &Vault, p: &Value) -> Result<Value> {
         }
         "trash" | "move" | "copy" | "rename" | "backup" | "chmod" | "chgrp" => {
             let row = if matches!(op, "chmod" | "chgrp") {
-                let mut e = root.describe(path)?;
-                ensure!(
-                    e["version"] == p["version"]
-                        && matches!(e["kind"].as_str(), Some("dir" | "file")),
-                    "FILE_CHANGED"
-                );
-                let f = open(Some(&root.fd), path, libc::O_RDONLY | libc::O_NONBLOCK)?;
-                safe_metadata(&f)?;
-                e["id"] = json!(identity(&f.metadata()?));
-                e["size"] = json!(0);
-                e["count"] = json!(1);
-                e
+                metadata_only(root, path, &p["version"])?
             } else {
                 checked(root, path, &p["version"], !matches!(op, "copy" | "backup"))?
             };
@@ -500,7 +511,12 @@ impl Files {
             stamp(&facts(root, store, p)?)? == v["stamp"],
             "FILE_CHANGED"
         );
-        confirm()?;
+        if let Err(err) = confirm() {
+            if err.to_string() == "FILE_CANCELLED" {
+                intent.status = "CANCELLED"
+            }
+            return Err(err);
+        }
         ensure!(self.alive.load(Ordering::Acquire), "FILE_DISCONNECTED");
         if history_only(op) {
             intent.status = "UNKNOWN";
@@ -576,24 +592,36 @@ impl Files {
                 let new = open(Some(&dst), &target, O_PATH)?;
                 root.verify(&new, to)?;
                 ensure!(identity(&new.metadata()?) == anchor, "FILE_UNKNOWN");
+                let expected_sha = if publish { &sha } else { param(src, "sha256")? };
+                if !expected_sha.is_empty() {
+                    let readback = Tree::scan(root, to, None, false)?;
+                    ensure!(readback.sha == expected_sha, "FILE_UNKNOWN");
+                }
                 if exchange {
-                    let displaced = open(Some(from), &key, O_PATH)?;
+                    // Never unlink by a public name after a check. A racing external
+                    // writer may change it. Isolate the displaced object first.
+                    let key = if publish {
+                        key
+                    } else {
+                        let isolated = Uuid::new_v4().to_string();
+                        rename(from, &key, &store.dir.fd, &isolated, false)?;
+                        from.sync_all()?;
+                        store.dir.fd.sync_all()?;
+                        isolated
+                    };
+                    let displaced = open(Some(&store.dir.fd), &key, O_PATH)?;
                     ensure!(
                         identity(&displaced.metadata()?) == old["id"],
                         "FILE_UNKNOWN"
                     );
-                    let prev = if publish {
-                        Tree::scan(&store.dir, &key, None, false)?
-                    } else {
-                        Tree::scan(root, path, None, false)?
-                    };
+                    let prev = Tree::scan(&store.dir, &key, None, false)?;
                     ensure!(prev.sha == old["sha256"], "FILE_UNKNOWN");
                     let key = CString::new(key)?;
                     ensure!(
-                        unsafe { libc::unlinkat(from.as_raw_fd(), key.as_ptr(), 0) } == 0,
+                        unsafe { libc::unlinkat(store.dir.fd.as_raw_fd(), key.as_ptr(), 0) } == 0,
                         "FILE_UNKNOWN"
                     );
-                    from.sync_all()?;
+                    store.dir.fd.sync_all()?;
                 }
                 if !publish {
                     store.moved(path, to)?;
@@ -747,6 +775,62 @@ mod tests {
             .mutate(&root, &vault, &base, "test", || Ok(()))
             .is_err());
         assert_eq!(fs::read(&file)?, b"elsewhere");
+        Ok(())
+    }
+    #[test]
+    fn rejected_or_corrupt_backups_never_replace_live_data() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (root, vault, files, _lease) = fixture(tmp.path())?;
+        let file = tmp.path().join("data/config");
+        fs::write(&file, "untouched")?;
+        let copy = msg(
+            &root,
+            &vault,
+            json!({"op":"backup","path":"config","version":version(&file.metadata()?)}),
+        )?;
+        assert!(vault.reserve(&json!({"quota":2}), 9, 1).is_err());
+        files.mutate(&root, &vault, &copy, "test", || Ok(()))?;
+        let id = param(&copy["task"], "task_id")?;
+        let obj = vault.object(id)?;
+        fs::write(vault.path.join(&obj), "corrupted")?;
+        assert!(msg(&root,&vault,json!({"op":"restore","path":"config","record":id,"trash":false,"version":version(&file.metadata()?)})).is_err());
+        let alter = msg(
+            &root,
+            &vault,
+            json!({"op":"chmod","path":"config","version":version(&file.metadata()?),"mode":384}),
+        )?;
+        let before = version(&file.metadata()?);
+        assert!(files
+            .mutate(&root, &vault, &alter, "test", || bail!("FILE_CANCELLED"))
+            .is_err());
+        assert_eq!(before, version(&file.metadata()?));
+        assert_eq!(fs::read(&file)?, b"untouched");
+        Ok(())
+    }
+    #[test]
+    fn replacing_moves_are_checked_and_keep_the_old_target() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (root, vault, files, _lease) = fixture(tmp.path())?;
+        let a = tmp.path().join("data/source");
+        let b = tmp.path().join("data/target");
+        fs::write(&a, "A")?;
+        fs::write(&b, "B")?;
+        let cmd = msg(
+            &root,
+            &vault,
+            json!({"op":"move","path":"source","to":"target","version":version(&a.metadata()?),"target_version":version(&b.metadata()?)}),
+        )?;
+        files.mutate(&root, &vault, &cmd, "test", || Ok(()))?;
+        assert_eq!(fs::read(&b)?, b"A");
+        assert!(!a.exists());
+        assert_eq!(
+            fs::read(
+                vault
+                    .path
+                    .join(vault.object(param(&cmd["task"], "task_id")?)?)
+            )?,
+            b"B"
+        );
         Ok(())
     }
     #[test]

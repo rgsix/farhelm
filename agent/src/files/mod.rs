@@ -517,13 +517,12 @@ impl Files {
                 .to_owned();
             let confirm = move || {
                 tokio::runtime::Handle::current().block_on(async move {
-                    let response = client
-                        .get(endpoint)
-                        .bearer_auth(bearer)
-                        .send()
-                        .await?
-                        .error_for_status()
-                        .context("FILE_CHANGED")?;
+                    let response = client.get(endpoint).bearer_auth(bearer).send().await?;
+                    ensure!(
+                        response.status() != reqwest::StatusCode::GONE,
+                        "FILE_CANCELLED"
+                    );
+                    let response = response.error_for_status().context("FILE_CHANGED")?;
                     ensure!(
                         response.content_length() == Some(36)
                             && response.bytes().await?.as_ref() == task.as_bytes(),

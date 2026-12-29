@@ -87,6 +87,32 @@ export async function verifyChanges({
       path,
       version: (await stat(path)).version,
     });
+  const stop = await prepare({ op: "create", path: "cancelled.conf" });
+  const url = base + "/operations";
+  docker("pause", name);
+  try {
+    const running = await call(
+      url,
+      { v: 1, id: stop.id, confirmation: stop.confirmation },
+      200,
+      randomUUID(),
+    );
+    assert.equal(running.can_cancel, true);
+    assert.equal(
+      (await call(url + "/" + stop.id + "/cancel", { v: 1 })).can_cancel,
+      false,
+    );
+  } finally {
+    docker("unpause", name);
+  }
+  await waitFor(
+    async () => (await call(url + "/" + stop.id)).status === "CANCELLED",
+  );
+  assert.equal(
+    (await call(base + "/stat", { v: 1, root_id, path: "cancelled.conf" }, 409))
+      .error,
+    "FILE_NOT_FOUND",
+  );
   await run({ op: "create", path });
   const blank = await open();
   assert.equal(blank.content, "");

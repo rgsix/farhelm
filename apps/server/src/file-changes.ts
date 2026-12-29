@@ -742,7 +742,7 @@ export function registerChanges(
       t.guard();
       if (policy(t.id).revision !== pin.policy.revision)
         fail(409, "FILE_CHANGED");
-      if (live.cancel) fail(409, "FILE_CANCELLED");
+      if (live.cancel) fail(410, "FILE_CANCELLED");
     };
     void session
       .request(
