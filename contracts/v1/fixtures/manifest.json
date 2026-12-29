@@ -1,5 +1,40 @@
 [
   {
+    "path": "valid/host-system.json",
+    "schema": "host-system.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/host-metrics.json",
+    "schema": "host-metrics.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/host-metrics-first.json",
+    "schema": "host-metrics.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/host-metrics-invalid.json",
+    "schema": "host-metrics.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/agent-metrics-start.json",
+    "schema": "agent-metrics-envelope.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/agent-metrics-sample.json",
+    "schema": "agent-metrics-envelope.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/agent-metrics-seq.json",
+    "schema": "agent-metrics-envelope.schema.json",
+    "valid": false
+  },
+  {
     "path": "valid/device-script-audit-detail.json",
     "schema": "device-script-audit-detail.schema.json",
     "valid": true

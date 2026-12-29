@@ -229,6 +229,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-terminal-duration", "configurable-v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-host-metrics", "v1".parse()?);
         if let Some(id) = resume_id {
             request
                 .headers_mut()
@@ -405,6 +408,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             .await?;
     }
     let mut disk_samples = tokio::task::JoinSet::<serde_json::Value>::new();
+    let mut metrics = crate::metrics::Sampler::default();
     let mut downloads = tokio::task::JoinSet::<(UpgradeSpec, Result<()>)>::new();
     let mut address = AddressState::load(cfg, journal)?;
     if route.policy.is_none() {
@@ -511,6 +515,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 if let Some(event)=journal.network_first()? {
                     socket.send(Message::Text(envelope("agent.network.event",event)?.into())).await?;
                 }
+            }
+            sample=metrics.next()=>{
+                socket.send(Message::Text(envelope("agent.metrics.sample",sample)?.into())).await?;
             }
             Some(sample)=disk_samples.join_next(), if !disk_samples.is_empty()=>{
                 socket.send(Message::Text(envelope("agent.disk.result",sample?)?.into())).await?;
@@ -622,6 +629,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                         match envelope.r#type.as_str(){
                             "agent.terminal.resume.ready"=>{
                                 socket.send(Message::Text(crate::protocol::envelope("terminal.resume.list",json!({"session_ids":terminals.resumable_ids()}))?.into())).await?;
+                            }
+                            "agent.metrics.start"=>{
+                                ensure!(envelope.body == json!({}), "invalid metrics negotiation");
+                                metrics.start();
                             }
                             "agent.disk.request"=>{
                                 let request:crate::disk::Request=serde_json::from_value(envelope.body)?;

@@ -8,6 +8,7 @@ pub mod executor;
 pub mod health;
 pub mod identity;
 pub mod journal;
+pub mod metrics;
 pub mod network;
 pub mod network_probes;
 pub mod protocol;

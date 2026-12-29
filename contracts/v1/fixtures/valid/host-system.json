@@ -1,0 +1,8 @@
+{
+  "hostname": "api-02",
+  "os": "Debian GNU/Linux 12",
+  "kernel": "6.8.0",
+  "arch": "aarch64",
+  "cpu_model": null,
+  "cpu_count": 4
+}

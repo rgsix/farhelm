@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "type": "agent.metrics.sample",
+  "body": {
+    "seq": 1,
+    "system": {
+      "hostname": "api-02",
+      "os": "Debian GNU/Linux 12",
+      "kernel": "6.8.0",
+      "arch": "aarch64",
+      "cpu_model": null,
+      "cpu_count": 4
+    },
+    "metrics": {
+      "uptime_seconds": 86402,
+      "load": [0.2, 0.45, 1.1],
+      "memory_total_bytes": 8589934592,
+      "memory_available_bytes": 4294967296,
+      "swap_total_bytes": 0,
+      "swap_free_bytes": 0,
+      "cpu_percent": 43.6,
+      "rx_bytes_per_sec": 2048,
+      "tx_bytes_per_sec": 4096
+    }
+  }
+}

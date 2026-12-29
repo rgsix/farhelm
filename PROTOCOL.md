@@ -42,6 +42,14 @@ POST /api/v1/commands Idempotency-Key header {device_id,argv,cwd,timeout_ms,max_
 
 Agents advertise `health.probes.v1`. Server sends `health.config {revision,checks}` on hello and config changes, and `health.run {revision}` on authorized manual requests. Agent sends `health.result {revision,check_id,seq,healthy:boolean|null,reason,duration_ms}`. Only current-revision, enabled-check reports on the current authenticated connection count; duplicate/out-of-order sequence numbers are ignored. Results expire after max(15s, 2*interval+timeout), and a new connection requires new results. Consecutive failure thresholds, aggregate semantics and probe bounds are described in [health checks](docs/health-checks.md). These metrics do not claim private-network reachability or endpoint tamper resistance.
 
+## Host telemetry (v0.3)
+
+The Agent offers `x-farhelm-host-metrics: v1` on the authenticated control WebSocket only. No change to the bounded 16-element v1 hello array. A supporting server sends `agent.metrics.start {}` after hello and the existing address handshake. Without both signals neither peer sends telemetry. Superseding the socket resets negotiation, sequence and counter baselines. Duplicate start is harmless.
+
+`agent.metrics.sample {seq,system,metrics}` is a complete observation on this connection, not a task event. See [agent-metrics-envelope](contracts/v1/agent-metrics-envelope.schema.json). Sequence starts at 1 and increases per connection. Ignore duplicate or reordered samples. No ACK, journal, catch-up or task slots. Collect immediately, then after one second for the first rates, then every 15 seconds. Missing samples do not imply zero. Failure to read Linux metrics leaves the last sample to expire.
+
+Linux values reflect what the Agent can see in its current namespaces. Load averages are ordered 1, 5 and 15 minutes. CPU percent uses aggregate tick differences (excluding idle and iowait from busy and avoiding guest double counting). RX/TX bytes per second sum non-loopback interfaces over monotonic elapsed time, not billable traffic. First samples, counter resets and interface changes give null for unavailable rates. Memory uses MemAvailable if present. No process arguments, credentials, file contents or MAC addresses are transmitted by this feature.
+
 ## Device disk usage
 
 Agents advertise `disk.usage.v1`. Server sends `agent.disk.request {request_id}`; Agent replies `agent.disk.result {request_id,usage,error}`. `usage` is either null or `{total_bytes,used_bytes,available_bytes,filesystem_count}`; success has null error, failure has null usage. Only the pending request on the current authenticated device connection can supply a result. See `agent-disk-envelope.schema.json`.

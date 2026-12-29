@@ -1,0 +1,11 @@
+{
+  "uptime_seconds": 86402,
+  "load": [0.2, 0.45, 1.1],
+  "memory_total_bytes": 8589934592,
+  "memory_available_bytes": 4294967296,
+  "swap_total_bytes": 0,
+  "swap_free_bytes": 0,
+  "cpu_percent": 101,
+  "rx_bytes_per_sec": 2048,
+  "tx_bytes_per_sec": 4096
+}
