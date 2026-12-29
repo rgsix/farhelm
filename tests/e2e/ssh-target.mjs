@@ -325,6 +325,25 @@ try {
   assert.equal(device.connection_kind, backupMode ? "agent" : "ssh");
   assert.equal(device.ssh_configured, true);
   assert.equal(device.terminal_backend, "ssh");
+  if (!backupMode) {
+    const path = "/devices/" + device.id + "/processes";
+    const response = await page.request.post(
+      origin + "/api/v1" + path + "/collect",
+      { headers: { authorization: "Bearer " + token }, data: { v: 1 } },
+    );
+    assert.equal(response.status(), 200);
+    const processes = assertValid("device-processes", await response.json());
+    assert.equal(processes.source, "ssh");
+    assert.ok(
+      processes.items.length &&
+        processes.items.every((p) => p.blocked === "ssh"),
+    );
+    const detail = await api(
+      path + "/" + processes.items[0].ref + "?snapshot=" + processes.snapshot,
+    );
+    assert.equal(detail.items[0].pid, processes.items[0].pid);
+    steps.push("SSH process snapshot and read-only process identity");
+  }
   if (backupMode) assert.equal(device.id, "existing-agent");
   assert.equal(device.control_online, false);
   assertValid(
