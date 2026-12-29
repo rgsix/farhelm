@@ -502,6 +502,18 @@ test("admin-only management, password reset, disabled users, immutable builtins,
       ).body.error,
       "INVALID_PERMISSION",
     );
+    for (const permissions of [
+      ["devices.read", "processes.terminate"],
+      ["devices.read", "processes.read", "processes.force_terminate"],
+    ]) {
+      const invalid = await f.api("POST", "/roles", {
+        v: 1,
+        name: "Incomplete process permissions",
+        description: "",
+        permissions,
+      });
+      assert.equal(invalid.body.error, "PROCESS_PERMISSION_DEPENDENCY");
+    }
     assert.equal(
       (
         await f.api("PUT", "/roles/business", {

@@ -239,6 +239,18 @@ try {
   });
   await admin.getByRole("button", { name: "创建角色", exact: true }).click();
   await admin.getByLabel("角色名称", { exact: true }).fill("终端专员");
+  const processRead = admin.locator('input[value="processes.read"]');
+  const terminate = admin.locator('input[value="processes.terminate"]');
+  const force = admin.locator('input[value="processes.force_terminate"]');
+  await force.check();
+  for (const required of [processRead, terminate]) {
+    await expect(required).toBeChecked();
+    await expect(required).toBeDisabled();
+  }
+  await expect(admin.locator('input[value="devices.read"]')).toBeChecked();
+  await force.uncheck();
+  await terminate.uncheck();
+  await processRead.uncheck();
   await admin.locator('input[value="metrics.read"]').check();
   await expect(admin.locator('input[value="devices.read"]')).toBeChecked();
   await admin.locator('input[value="terminal.connect"]').check();

@@ -199,7 +199,7 @@ export class ApiClient {
         PROCESS_AGENT_UPDATE_REQUIRED:
           "当前 Agent 不支持进程快照，请升级 Agent。",
         PROCESS_READ_FAILED: "读取失败，请检查 Linux /proc 的可见范围。",
-        AGENT_OFFLINE: "Agent 离线，无法读取当前进程或执行操作。",
+        AGENT_OFFLINE: "Agent 离线，请等待设备重新上线。",
         PROCESS_CONTROL_UNAVAILABLE:
           "当前 Agent 无法安全操作进程，可能正在升级或未启用执行。",
         PROCESS_PROTECTED: "进程受保护或运行账号不匹配。",

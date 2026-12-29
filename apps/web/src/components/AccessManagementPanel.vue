@@ -227,6 +227,9 @@ function permissionChanged() {
   const selected = new Set(draft.value.permissions);
   if (selected.size) selected.add("devices.read");
   if (!selected.has("terminal.connect")) selected.delete("terminal.sudo");
+  if (selected.has("processes.force_terminate"))
+    selected.add("processes.terminate");
+  if (selected.has("processes.terminate")) selected.add("processes.read");
   if (
     selected.has("scripts.run") ||
     selected.has("tasks.execute") ||
@@ -733,6 +736,12 @@ onBeforeUnmount(() => {
                     :disabled="
                       (permission.id === 'devices.read' &&
                         draft.permissions.some((p) => p !== 'devices.read')) ||
+                      (permission.id === 'processes.read' &&
+                        draft.permissions.includes('processes.terminate')) ||
+                      (permission.id === 'processes.terminate' &&
+                        draft.permissions.includes(
+                          'processes.force_terminate',
+                        )) ||
                       (permission.id === 'tasks.read' &&
                         (draft.permissions.includes('scripts.run') ||
                           draft.permissions.includes('tasks.execute') ||
