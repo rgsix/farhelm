@@ -14,6 +14,7 @@ import {
   type ServicePage,
   type ServiceFilters,
 } from "../services";
+import ServiceLogs from "./ServiceLogs.vue";
 import ServiceSettings from "./ServiceSettings.vue";
 const props = defineProps<{ device: Device; user: User }>();
 const emit = defineEmits<{ processes: [unit: string] }>();
@@ -396,6 +397,14 @@ onBeforeUnmount(() => {
             概况
           </button>
           <button
+            class="text-button"
+            v-if="detail.can_logs"
+            :aria-pressed="tab === 'logs'"
+            @click="tab = 'logs'"
+          >
+            服务日志
+          </button>
+          <button
             v-if="admin || editHealth"
             class="text-button"
             :aria-pressed="tab === 'settings'"
@@ -475,6 +484,12 @@ onBeforeUnmount(() => {
             }}
           </p>
         </template>
+        <ServiceLogs
+          v-if="tab === 'logs' && detail.can_logs"
+          :key="detail.invocation ?? unit"
+          :target="target"
+          :ssh="ssh"
+        />
         <ServiceSettings
           v-if="tab === 'settings'"
           :base="base"

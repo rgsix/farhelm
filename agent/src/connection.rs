@@ -244,6 +244,11 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-services", "v1".parse()?);
+        if std::path::Path::new("/usr/bin/journalctl").is_file() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-service-logs", "v1".parse()?);
+        }
         if cfg.execution_enabled && crate::processes::control::supported() {
             request
                 .headers_mut()

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { registerLogs } from "./service-logs.js";
 import { hasPermission } from "./permissions.js";
 import { fail, keys, object, str } from "./util.js";
 import {
@@ -30,6 +31,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
   const { store } = d,
     { db } = store,
     p = servicePolicy(d);
+  registerLogs(app, d, p);
   function favorites(id: string, actor: string) {
     return new Set(
       db

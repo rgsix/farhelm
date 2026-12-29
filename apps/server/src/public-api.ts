@@ -15,6 +15,13 @@ interface Operation {
 export const publicOperations: Operation[] = [
   {
     method: "GET",
+    path: "/devices/:id/services/:unit/logs",
+    summary: "读取已授权服务的 journal 日志",
+    permission: "logs.read",
+    response: "service-logs",
+  },
+  {
+    method: "GET",
     path: "/devices/:id/services",
     summary: "系统服务快照",
     permission: "services.read",
@@ -436,6 +443,18 @@ export function openApiDocument() {
           ? { type: "string", enum: ["stdout", "stderr"] }
           : { type: "string" },
     }));
+    if (op.response === "service-logs") {
+      for (const [name, schema] of Object.entries({
+        cursor: { type: "string", format: "uuid" },
+        range: {
+          enum: ["5m", "15m", "1h", "6h", "24h", "custom", "boot", "instance"],
+        },
+        from: { type: "integer" },
+        to: { type: "integer" },
+        priority: { type: "integer", minimum: 0, maximum: 7 },
+      }))
+        parameters.push({ name, in: "query", schema });
+    }
     if (op.response === "device-services") {
       for (const [name, schema] of Object.entries({
         snapshot: { type: "string", format: "uuid" },

@@ -116,3 +116,32 @@ test("fail closed on a missing read audit or duplicate page rows", async () => {
   assert.equal(attempts, 1);
   await assert.rejects(s.inventory());
 });
+import { logPage, logText, logRange } from "../src/service-logs.js";
+test("journal ranges and fields are bounded and raw data is never reflected", () => {
+  const now = 1800000000000;
+  assert.throws(() =>
+    logRange({ range: "custom", from: "1", to: String(now) }, now),
+  );
+  assert.throws(() => logRange({ priority: "8" }, now));
+  assert.equal(logRange({}, now).from, now - 900000);
+  assert.equal(logText("token=abc"), "[redacted]");
+  assert.equal(logText("ok\n\x1b\u202e"), "ok\n");
+  const { entries } = fixture("service-logs");
+  const range = logRange({ from: "0", to: "1000", range: "custom" }, now);
+  assert.throws(() =>
+    logPage(
+      { entries, more: false, first: "a", last: "b", raw: "secret" },
+      range,
+    ),
+  );
+  assert.throws(() =>
+    logPage(
+      { entries: [...entries, ...entries], more: false, first: "a", last: "b" },
+      range,
+    ),
+  );
+  assert.deepEqual(
+    logPage({ entries, more: false, first: "a", last: "b" }, range).entries,
+    entries,
+  );
+});

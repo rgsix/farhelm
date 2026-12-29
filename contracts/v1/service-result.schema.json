@@ -446,12 +446,109 @@
                     "SERVICE_READ_FAILED",
                     "SERVICE_NOT_FOUND",
                     "SERVICE_SNAPSHOT_EXPIRED",
-                    "SERVICE_OUTPUT_LIMIT"
+                    "SERVICE_OUTPUT_LIMIT",
+                    "SERVICE_LOG_DENIED",
+                    "SERVICE_LOG_UNAVAILABLE",
+                    "SERVICE_CURSOR_EXPIRED",
+                    "SERVICE_CHANGED",
+                    "SERVICE_PROTECTED",
+                    "SERVICE_BUSY"
                   ]
                 }
               },
               "required": [
                 "error"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "entries": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "priority": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7
+                      },
+                      "pid": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4294967295
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 4096
+                      },
+                      "truncated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "at",
+                      "priority",
+                      "pid",
+                      "text",
+                      "truncated"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "first": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "more": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "entries",
+                "first",
+                "last",
+                "more"
               ],
               "additionalProperties": false
             }

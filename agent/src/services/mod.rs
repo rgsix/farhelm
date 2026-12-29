@@ -15,6 +15,7 @@ use tokio::{io::AsyncReadExt, process::Command, sync::Mutex};
 use uuid::Uuid;
 mod detail;
 mod inventory;
+mod logs;
 
 pub fn supported() -> bool {
     Path::new("/run/systemd/system").is_dir()
@@ -106,6 +107,9 @@ enum Query {
         snapshot: Option<String>,
         offset: usize,
     },
+    Logs {
+        params: logs::LogQuery,
+    },
     Detail {
         unit: String,
     },
@@ -127,6 +131,7 @@ impl Services {
         }
         match q {
             Query::Inventory { snapshot, offset } => self.list(snapshot, offset).await,
+            Query::Logs { params } => logs::read(params).await,
             Query::Detail { unit } => detail::inspect(&unit).await,
         }
     }

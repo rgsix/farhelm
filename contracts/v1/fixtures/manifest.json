@@ -1,5 +1,15 @@
 [
   {
+    "path": "invalid/service-logs.json",
+    "schema": "service-logs.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-logs.json",
+    "schema": "service-logs.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/service-audit.json",
     "schema": "service-audit.schema.json",
     "valid": false
