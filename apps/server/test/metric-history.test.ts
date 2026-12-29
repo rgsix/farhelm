@@ -30,6 +30,7 @@ test("history validates parameters and selects only retained resolutions", () =>
     { step: "15", range: "7d" },
     { from: "0" },
     { metrics: "keys" },
+    { metrics: "cpu_percent,cpu_percent" },
     { id: "one" },
     { to: "1", from: "5" },
     { range: "7d", to: String(now), from: String(t) },
@@ -68,6 +69,7 @@ test("worker persists weighted averages, peaks, gaps, traffic and sparse mount s
     {
       ...row(t, 0),
       kind: "mounts",
+      source: "ssh",
       name: "/data",
       id: "fs1",
       ms: 0,
@@ -81,6 +83,12 @@ test("worker persists weighted averages, peaks, gaps, traffic and sparse mount s
   const raw = await read("1h");
   assertValid("metric-history", { ...raw, storage: "ok" });
   assert.equal(raw.series.length, 1);
+  assert.equal(raw.source, "agent");
+  const custom = await store.read(
+    historyQuery("one", "host", { from: String(t + 1), to: String(t + 90000) }),
+  );
+  assert.equal(custom.series[0].count, 1);
+  assert.equal(custom.series[0].peak_at, t + 15000);
   const s = raw.series[0];
   assert.equal(s.count, 3);
   assert.equal(s.min, 20);
@@ -93,6 +101,12 @@ test("worker persists weighted averages, peaks, gaps, traffic and sparse mount s
   assert.equal(day.series[0].avg, (20 * 5 + 100 * 15 + 50 * 15) / 35);
   assert.deepEqual((await read("7d", true)).series[0].points, []);
   assert.equal((await store.catalog("one", "interfaces"))[0]?.name, "wan");
+  const snapshots = await store.read(
+    historyQuery("one", "mounts", { id: "fs1" }),
+  );
+  assert.equal(snapshots.source, "ssh");
+  assert.equal(snapshots.series[0].points[0].source, "ssh");
+  assertValid("metric-history", { ...snapshots, storage: "ok" });
   assert.equal(
     (await store.read(historyQuery("one", "interfaces", { id: "if0" }, true)))
       .series[0].bytes,

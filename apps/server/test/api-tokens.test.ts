@@ -1414,10 +1414,17 @@ test("host metrics require explicit current permissions, preserve v1 hello and d
       (await read("/devices/one/metrics/history?range=30d")).status,
       400,
     );
-    for (const field of ["system", "metrics"]) {
+    for (const field of ["system", "metrics", "history"]) {
       const result = await run(
         "python3",
-        [resolve("../../skills/farhelm-api/scripts/farhelm.py"), field, "one"],
+        [
+          resolve("../../skills/farhelm-api/scripts/farhelm.py"),
+          field,
+          "one",
+          ...(field === "history"
+            ? ["--range", "24h", "--metrics", "cpu_percent", "--summary"]
+            : []),
+        ],
         {
           env: {
             ...process.env,
@@ -1429,7 +1436,13 @@ test("host metrics require explicit current permissions, preserve v1 hello and d
           timeout: 15000,
         },
       );
-      assert.deepEqual(JSON.parse(result.stdout)[field], sample.body[field]);
+      if (field === "history") {
+        const summary = JSON.parse(result.stdout);
+        assertValid("metric-history", summary);
+        assert.equal(summary.series[0].last, sample.body.metrics.cpu_percent);
+        assert.deepEqual(summary.series[0].points, []);
+      } else
+        assert.deepEqual(JSON.parse(result.stdout)[field], sample.body[field]);
     }
     const list = await read("/devices");
     assertValid("devices-response", list.body);

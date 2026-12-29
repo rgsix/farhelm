@@ -59,6 +59,7 @@ type Stat = [
   ms: number,
   bytes: number,
   firstAt: number,
+  source?: "agent" | "ssh",
 ];
 type Bucket = Record<string, Stat>;
 function merge(dst: Bucket, name: string, s: Stat) {
@@ -101,6 +102,7 @@ function store(r: MetricRecord) {
       r.bytes?.[key] ?? 0,
       r.at,
     ];
+    if (r.kind === "mounts") raw[key][11] = r.source ?? "agent";
   }
   if (r.kind !== "host") {
     if (!admit.get(r.device, r.kind, r.id, r.device, r.kind)) return false;
@@ -166,6 +168,7 @@ function query(q: HistoryQuery) {
     to,
   );
   let truncated = false;
+  const sources = new Set<string>();
   for (const row of rows) {
     const stamp = Number(row.at);
     const at = align(stamp, step);
@@ -179,6 +182,7 @@ function query(q: HistoryQuery) {
       if (q.metrics.length && !q.metrics.includes(key)) continue;
       // Do not include out-of-window peaks from a partial rollup.
       if (s[10] < from || s[6] >= to) continue;
+      sources.add(s[11] ?? "agent");
       merge(target, key, s);
       merge(totals, key, s);
     }
@@ -197,6 +201,7 @@ function query(q: HistoryQuery) {
           return [
             {
               at: Math.max(at, from),
+              ...(q.kind === "mounts" ? { source: v[11] ?? "agent" } : {}),
               avg: v[0] / v[1],
               max: v[3],
               min: v[2],
@@ -212,6 +217,12 @@ function query(q: HistoryQuery) {
     v: 1,
     device_id: q.device,
     kind: q.kind,
+    source:
+      sources.size === 0
+        ? null
+        : sources.size === 1
+          ? [...sources][0]
+          : "mixed",
     resource_id: q.id || null,
     from,
     to,

@@ -5,6 +5,7 @@ import type { HostReading } from "./host-metrics.js";
 
 export type Kind = "host" | "interfaces" | "disks" | "mounts";
 export interface MetricRecord {
+  source?: "agent" | "ssh";
   device: string;
   kind: Kind;
   id: string;
@@ -166,6 +167,7 @@ export function historyQuery(
         : invalid();
   if (
     metrics.length > 16 ||
+    new Set(metrics).size !== metrics.length ||
     metrics.some((m: string) => !metricsByKind[kind].includes(m))
   )
     invalid();

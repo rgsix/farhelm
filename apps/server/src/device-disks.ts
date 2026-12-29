@@ -193,7 +193,9 @@ export function registerDeviceDisks(
           });
           if (mounts)
             d.history?.append(
-              ...mounts.items.map((m) => mountRecord(id, checked, m)),
+              ...mounts.items.map((m) =>
+                mountRecord(id, checked, m, agent ? "agent" : "ssh"),
+              ),
             );
         } catch (error) {
           if (closed) return;

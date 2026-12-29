@@ -24,6 +24,7 @@ export type Series = Omit<Point, "at"> & {
   points: Point[];
 };
 export type HistoryData = {
+  source: "agent" | "ssh" | "mixed" | null;
   from: number;
   to: number;
   step_ms: number;

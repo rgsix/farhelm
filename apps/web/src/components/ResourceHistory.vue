@@ -404,6 +404,16 @@ onBeforeUnmount(() => {
             : "按实际采集时间"
         }}
         · {{ live ? "自动刷新" : "已固定时间" }} · 平台接收时间
+        <span v-if="result.source">
+          ·
+          {{
+            result.source === "mixed"
+              ? "Agent 和 SSH"
+              : result.source === "ssh"
+                ? "SSH"
+                : "Agent"
+          }}</span
+        >
       </p>
       <p
         v-if="result.storage === 'degraded' || result.truncated"

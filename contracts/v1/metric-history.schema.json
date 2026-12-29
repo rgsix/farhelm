@@ -123,6 +123,12 @@
                 "peak_at": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "source": {
+                  "enum": [
+                    "agent",
+                    "ssh"
+                  ]
                 }
               },
               "required": [
@@ -156,6 +162,14 @@
         ],
         "additionalProperties": false
       }
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "ssh",
+        "mixed",
+        null
+      ]
     }
   },
   "required": [
@@ -169,7 +183,8 @@
     "resolution_ms",
     "truncated",
     "storage",
-    "series"
+    "series",
+    "source"
   ],
   "additionalProperties": false
 }

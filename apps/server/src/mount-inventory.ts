@@ -179,7 +179,17 @@ export function mountRecord(
   device: string,
   at: number,
   m: Mount,
+  backend: "agent" | "ssh" = "agent",
 ): MetricRecord {
   const { id, name, source, fs, shared, readonly, ...values } = m;
-  return { device, kind: "mounts", id, name, at, ms: 0, values };
+  return {
+    device,
+    kind: "mounts",
+    source: backend,
+    id,
+    name,
+    at,
+    ms: 0,
+    values,
+  };
 }
