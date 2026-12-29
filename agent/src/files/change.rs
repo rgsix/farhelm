@@ -593,6 +593,8 @@ impl Files {
                     );
                 }
                 rename(from, &key, &dst, &target, exchange)?;
+                #[cfg(test)]
+                tests::after_exchange();
                 intent.status = "UNKNOWN";
                 tmp.keep(); // never discard a concurrently displaced object on an ambiguous result
                 dst.sync_all()?;
@@ -729,6 +731,69 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+    thread_local! {static STOP_AFTER_EXCHANGE: std::cell::Cell<bool>= const {std::cell::Cell::new(false)};}
+    pub(super) fn after_exchange() {
+        if STOP_AFTER_EXCHANGE.get() {
+            std::process::exit(73)
+        }
+    }
+    #[test]
+    fn crash_after_exchange_retains_backup_and_never_replays() -> Result<()> {
+        const CHILD: &str = "FARHELM_UNIT_TEST_EXCHANGE_CHILD";
+        if let Some(tmp) = std::env::var_os(CHILD) {
+            let p = Path::new(&tmp);
+            let (root, vault, files, _lease) = fixture(p)?;
+            let file = p.join("data/config");
+            fs::write(&file, "original")?;
+            let id = Uuid::new_v4().to_string();
+            let data = b"modified".to_vec();
+            let digest = sum(&data);
+            files.stages.lock().unwrap().put(
+                &json!({"offset":0,"size":data.len(),"digest":digest,"stage":id}),
+                &vault,
+                data,
+            )?;
+            let cmd = msg(
+                &root,
+                &vault,
+                json!({"op":"edit","path":"config","version":version(&file.metadata()?),"stage":id,"original":sum("original"),"size":8,"digest":digest}),
+            )?;
+            fs::write(
+                p.join("test-command"),
+                serde_json::to_vec(&json!([vault.scope, cmd]))?,
+            )?;
+            STOP_AFTER_EXCHANGE.set(true);
+            files.mutate(&root, &vault, &cmd, "test", || Ok(()))?;
+            panic!("did not interrupt the child process")
+        }
+        let tmp = tempfile::tempdir()?;
+        let p = tmp.path();
+        let result = std::process::Command::new(std::env::current_exe()?)
+            .arg("--exact")
+            .arg("files::change::tests::crash_after_exchange_retains_backup_and_never_replays")
+            .env(CHILD, p)
+            .status()?;
+        assert_eq!(result.code(), Some(73));
+        let (scope, cmd): (String, Value) =
+            serde_json::from_slice(&fs::read(p.join("test-command"))?)?;
+        let state = p.join("state");
+        let j = Journal::open(&state.join("journal"))?;
+        j.recover_signals()?;
+        let id = param(&cmd["task"], "task_id")?;
+        assert_eq!(j.status(id), "UNKNOWN");
+        assert_eq!(vault::reconcile_vault(&state)?, 1);
+        let vault = Vault::open(&state, &scope)?;
+        assert_eq!(fs::read(vault.path.join(vault.object(id)?))?, b"original");
+        let root = Root::get(&json!({"root":p.join("data"),"kind":"probe"}), &state)?;
+        let (files, _lease) = Files::new(&j);
+        let err = files
+            .mutate(&root, &vault, &cmd, "test", || Ok(()))
+            .unwrap_err();
+        assert_eq!(err.to_string(), "FILE_REPLAY");
+        assert_eq!(fs::read(p.join("data/config"))?, b"modified");
+        Ok(())
+    }
+
     fn fixture(tmp: &Path) -> Result<(Root, Vault, Files, Lease)> {
         let state = tmp.join("state");
         let root = tmp.join("data");
