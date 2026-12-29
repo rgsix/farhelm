@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { createHash, X509Certificate } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { get, request } from "node:https";
 import { initialize } from "../../deploy/server/bootstrap.mjs";
 import { DeploymentController } from "../../apps/server/dist/deployment-settings.js";
@@ -86,6 +87,11 @@ test("offline backup restores bootstrap, deployment journal, CA, HTTPS, identiti
   );
   const instance = running.store.instance;
   await original.stop();
+  const metrics = new DatabaseSync(join(source, "metrics.sqlite"));
+  metrics.exec(
+    "PRAGMA journal_mode=WAL; CREATE TABLE probe(n INTEGER); INSERT INTO probe VALUES(42)",
+  );
+  metrics.close();
   mkdirSync(join(source, "future-state"));
   writeFileSync(
     join(source, "future-state", "retained.json"),
@@ -124,6 +130,23 @@ test("offline backup restores bootstrap, deployment journal, CA, HTTPS, identiti
   }
   assert.equal(statSync(destination).mode & 0o777, 0o700);
   assert.ok(!existsSync(join(destination, "fleet.sqlite-wal")));
+  assert.ok(manifest.some((e) => e.path === "metrics.sqlite"));
+  assert.ok(!existsSync(join(destination, "metrics.sqlite-wal")));
+  const snapshot = new DatabaseSync(join(destination, "metrics.sqlite"), {
+    readOnly: true,
+  });
+  assert.equal(snapshot.prepare("SELECT n FROM probe").get().n, 42);
+  snapshot.close();
+  const withoutHistory = join(root, "core-only");
+  execFileSync("python3", [
+    script,
+    source,
+    withoutHistory,
+    "--server-stopped",
+    "--skip-metrics",
+  ]);
+  assert.ok(!existsSync(join(withoutHistory, "metrics.sqlite")));
+  assert.ok(existsSync(join(withoutHistory, "fleet.sqlite")));
   await initialize({
     ...env,
     FLEET_DATA_DIR: destination,

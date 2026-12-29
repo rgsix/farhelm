@@ -7,11 +7,13 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 # SQLite is snapshotted using its backup API; its transient sidecars are not files
 # to restore. All other persistent state is included, including future additions.
 SKIP = {"fleet.sqlite", "fleet.sqlite-wal", "fleet.sqlite-shm", "fleet.sqlite-journal", "backup-manifest.json", "lost+found"}
+SKIP.update({"metrics.sqlite", "metrics.sqlite-wal", "metrics.sqlite-shm", "metrics.sqlite-journal"})
 
 
 def copy_state(source, destination):
@@ -35,6 +37,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--server-stopped", action="store_true", required=True)
+    parser.add_argument("--skip-metrics", action="store_true", help="omit the independent, short-lived resource history")
     args = parser.parse_args()
     source, destination = args.source.resolve(), args.destination.absolute()
     if destination.exists() or destination.is_symlink():
@@ -53,9 +56,17 @@ def main():
                 raise ValueError(f"{filename} missing; cannot restore persisted identities")
         destination.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".farhelm-backup-", dir=destination.parent))
-        with sqlite3.connect(staging / "fleet.sqlite") as snapshot:
+        with closing(sqlite3.connect(staging / "fleet.sqlite")) as snapshot:
             db.backup(snapshot)
         (staging / "fleet.sqlite").chmod(0o600)
+        metrics = source / "metrics.sqlite"
+        if not args.skip_metrics and (metrics.exists() or metrics.is_symlink()):
+            if not metrics.is_file() or metrics.is_symlink():
+                raise ValueError("metrics.sqlite must be a regular database file")
+            with closing(sqlite3.connect(metrics.as_uri() + "?mode=ro", uri=True)) as history:
+                with closing(sqlite3.connect(staging / metrics.name)) as snapshot:
+                    history.backup(snapshot)
+            (staging / metrics.name).chmod(0o600)
         for entry in sorted(source.iterdir()):
             if entry.name in SKIP:
                 continue

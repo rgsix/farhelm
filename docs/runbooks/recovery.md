@@ -20,6 +20,8 @@
 python3 scripts/backup.py .dev/server /path/to/new-backup --server-stopped
 ```
 
+v0.3.1 起，默认分别备份主库 `fleet.sqlite` 和存在的历史库 `metrics.sqlite`。只需保留核心业务数据时，可追加 `--skip-metrics`。恢复到空目录后，平台从新的采样开始积累曲线。现有磁盘汇总、最近挂载点快照和采集计划仍随主库保留。历史库损坏导致备份失败时，先保留故障文件，再用该选项独立备份核心业务数据。
+
 脚本使用 SQLite backup API 生成数据库快照，不复制 WAL/SHM 等临时边车文件。其余数据目录内容完整保存，包括 `objects/`、`credentials.key`、`ssh_host_ed25519_key`、`certificates/`（CA、叶证书和 ACME 账号）、`ca.crt`、`installation.json`、`deployment.json` 及初始账号文件，并生成 SHA-256 清单。目录权限为 0700，所有文件为 0600。已有设备凭据或私有 CA 身份却缺少相应密钥时拒绝备份；符号链接和特殊文件也会报错，避免遗漏外部依赖。目标目录必须位于数据目录之外，只有全部完成后才生成目标，失败会清理临时副本。备份包含解密能力，必须受控保存，若另存加密密钥也应确保恢复时配回原密钥。--server-stopped是操作员确认，脚本不能验证所有外部写入者；本版本不宣称在线文件/数据库快照原子性。生产停服属于须另行获准的操作。
 
 原生部署还需单独保留 `/etc/farhelm/server.env`；Compose 保留 `deploy/.env`。如果使用数据目录以外的外部证书、Agent 包或环境文件，也必须单独保存。旧部署本来没有 `installation.json` 时，仍按原启动方式恢复，不能用新安装入口覆盖初始化。
