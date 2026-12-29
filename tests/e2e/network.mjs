@@ -1,7 +1,7 @@
 // Isolated Linux container, temporary TLS/state, loopback fixtures only.
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -372,6 +372,18 @@ FIXTURE
     ui.locator(".net-inset").filter({ hasText: "已收到 HTTP 响应" }).first(),
   ).toBeVisible();
   await shot("diagnostics");
+  const [download] = await Promise.all([
+    ui.waitForEvent("download"),
+    button("导出摘要").click(),
+  ]);
+  const summary = readFileSync(await download.path(), "utf8");
+  assert.match(summary, /HTTP_RESPONSE 500/);
+  assert.doesNotMatch(
+    summary,
+    /127\.0\.0\.1|19090|private-response|host\.docker\.internal/,
+  );
+  assert.ok(!summary.includes(check));
+  await download.delete();
   await ui.setViewportSize({ width: 390, height: 844 });
   for (const [title, selector, tag] of [
     ["网络概览", ".net-cards", "390"],
