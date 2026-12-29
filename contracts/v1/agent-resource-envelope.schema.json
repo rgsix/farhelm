@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/agent-resource-envelope.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent.resources.start"
+        },
+        "body": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent.resources.sample"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "boot": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "uptime_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "disks_truncated": {
+              "type": "boolean"
+            },
+            "interfaces_truncated": {
+              "type": "boolean"
+            },
+            "disks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+                  },
+                  "device": {
+                    "type": "string",
+                    "pattern": "^\\d{1,10}:\\d{1,10}$"
+                  },
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "generation": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^(0|[1-9][0-9]{0,19})$"
+                  },
+                  "counters": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$"
+                    },
+                    "minItems": 7,
+                    "maxItems": 7
+                  }
+                },
+                "required": [
+                  "name",
+                  "device",
+                  "aggregate",
+                  "generation",
+                  "counters"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 16
+            },
+            "interfaces": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  },
+                  "kind": {
+                    "enum": [
+                      "physical",
+                      "wireless",
+                      "bridge",
+                      "bond",
+                      "veth",
+                      "tunnel",
+                      "unknown"
+                    ]
+                  },
+                  "up": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "state": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+                  },
+                  "mtu": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "addresses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 45
+                    },
+                    "maxItems": 8
+                  },
+                  "counters": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]{0,19})$"
+                    },
+                    "minItems": 8,
+                    "maxItems": 8
+                  }
+                },
+                "required": [
+                  "name",
+                  "index",
+                  "kind",
+                  "up",
+                  "state",
+                  "mtu",
+                  "addresses",
+                  "counters"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "seq",
+            "boot",
+            "uptime_ms",
+            "disks_truncated",
+            "interfaces_truncated",
+            "disks",
+            "interfaces"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "body"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -76,6 +76,20 @@ export const publicOperations: Operation[] = [
     permission: "metrics.read",
     response: "device-mounts",
   },
+  {
+    method: "GET",
+    path: "/devices/:id/metrics/disks",
+    summary: "块设备 I/O 明细",
+    permission: "metrics.read",
+    response: "device-blocks",
+  },
+  {
+    method: "GET",
+    path: "/devices/:id/metrics/interfaces",
+    summary: "网卡、速率和累计计数",
+    permission: "metrics.read",
+    response: "device-interfaces",
+  },
   ...[
     ["metrics/history", "整机指标历史"],
     ["metrics/summary", "整机区间统计"],

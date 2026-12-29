@@ -4,6 +4,12 @@
   "title": "Farhelm v1 envelope",
   "oneOf": [
     {
+      "$ref": "agent-metrics-envelope.schema.json"
+    },
+    {
+      "$ref": "agent-resource-envelope.schema.json"
+    },
+    {
       "type": "object",
       "additionalProperties": false,
       "properties": {

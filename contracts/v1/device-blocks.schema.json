@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/device-blocks.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "device_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "ssh",
+        null
+      ]
+    },
+    "checked_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "storage": {
+      "enum": [
+        "ok",
+        "degraded"
+      ]
+    },
+    "removed": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "checked_at": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "checked_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "status": {
+      "enum": [
+        "offline",
+        "waiting",
+        "unsupported",
+        "current",
+        "snapshot",
+        "on_demand",
+        "stale"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+          },
+          "device": {
+            "type": "string",
+            "pattern": "^\\d{1,10}:\\d{1,10}$"
+          },
+          "aggregate": {
+            "type": "boolean"
+          },
+          "read_bytes_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "write_bytes_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "read_iops": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "write_iops": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "read_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "write_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "busy_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "device",
+          "aggregate",
+          "read_bytes_per_sec",
+          "write_bytes_per_sec",
+          "read_iops",
+          "write_iops",
+          "read_ms",
+          "write_ms",
+          "busy_percent"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 16
+    }
+  },
+  "required": [
+    "v",
+    "device_id",
+    "source",
+    "checked_at",
+    "truncated",
+    "storage",
+    "removed",
+    "status",
+    "items"
+  ],
+  "additionalProperties": false
+}

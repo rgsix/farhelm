@@ -116,6 +116,35 @@ try {
       sample.metrics.rx_bytes_per_sec != null
     );
   }, "real Agent sends a second Linux host sample");
+  async function checkDetails(id, source) {
+    for (const kind of ["interfaces", "disks"]) {
+      const route = `/devices/${id}/metrics/${kind}`;
+      const data = await api("GET", route);
+      assertValid(
+        kind === "interfaces" ? "device-interfaces" : "device-blocks",
+        data,
+      );
+      assert.equal(data.source, source);
+      assert.equal(data.status, source === "agent" ? "current" : "snapshot");
+      assert.ok(data.items.length > 0, "expected Linux " + kind);
+      const item = data.items[0];
+      const metric = kind === "interfaces" ? "rx_bytes_per_sec" : "read_iops";
+      assert.ok(item[metric] != null, kind + " warmed up");
+      const history = await api("GET", route + "/history?id=" + item.id);
+      assertValid("metric-history", history);
+      if (source === "agent") {
+        assert.ok(history.series.find((s) => s.metric === metric)?.count > 0);
+        if (kind === "interfaces") {
+          const traffic = await api("GET", route + "/traffic?id=" + item.id);
+          assertValid("metric-history", traffic);
+          assert.ok(
+            traffic.series.find((s) => s.metric === metric)?.bytes >= 0,
+          );
+        }
+      } else assert.deepEqual(history.series, []);
+    }
+  }
+  await checkDetails(agentId, "agent");
   const system = await api("GET", `/devices/${agentId}/system`);
   assertValid("device-system-response", system);
   assert.equal(
@@ -399,6 +428,7 @@ try {
   assertValid("device-metrics-collect-response", collected);
   assert.equal(collected.host.source, "ssh");
   assert.equal(collected.host.status, "snapshot");
+  await checkDetails(sshId, "ssh");
   assert.notEqual(collected.host.metrics.cpu_percent, null);
   const sshHostname = docker(["exec", sshName, "uname", "-n"]);
   await resources.getByText(sshHostname, { exact: true }).waitFor();

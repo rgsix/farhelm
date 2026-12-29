@@ -235,6 +235,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-mounts", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-resource-details", "v1".parse()?);
         if let Some(id) = resume_id {
             request
                 .headers_mut()
@@ -520,7 +523,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 }
             }
             sample=metrics.next()=>{
-                socket.send(Message::Text(envelope("agent.metrics.sample",sample)?.into())).await?;
+                socket.send(Message::Text(envelope("agent.metrics.sample",&sample)?.into())).await?;
+                if let Some(details)=sample.details {
+                    if let Ok(frame)=envelope("agent.resources.sample",details) {
+                        if frame.len()<=49152 { socket.send(Message::Text(frame.into())).await?; }
+                    }
+                }
             }
             Some(sample)=disk_samples.join_next(), if !disk_samples.is_empty()=>{
                 socket.send(Message::Text(envelope("agent.disk.result",sample?)?.into())).await?;
@@ -632,6 +640,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                         match envelope.r#type.as_str(){
                             "agent.terminal.resume.ready"=>{
                                 socket.send(Message::Text(crate::protocol::envelope("terminal.resume.list",json!({"session_ids":terminals.resumable_ids()}))?.into())).await?;
+                            }
+                            "agent.resources.start"=>{
+                                ensure!(envelope.body == json!({}), "invalid resource negotiation");
+                                metrics.include_details=true;
                             }
                             "agent.metrics.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid metrics negotiation");

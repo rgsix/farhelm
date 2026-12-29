@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/device-interfaces.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "device_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "ssh",
+        null
+      ]
+    },
+    "checked_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "storage": {
+      "enum": [
+        "ok",
+        "degraded"
+      ]
+    },
+    "removed": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "checked_at": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "checked_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "status": {
+      "enum": [
+        "offline",
+        "waiting",
+        "unsupported",
+        "current",
+        "snapshot",
+        "on_demand",
+        "stale"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "kind": {
+            "enum": [
+              "physical",
+              "wireless",
+              "bridge",
+              "bond",
+              "veth",
+              "tunnel",
+              "unknown"
+            ]
+          },
+          "up": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+          },
+          "mtu": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 45
+            },
+            "maxItems": 8
+          },
+          "rx_bytes_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "tx_bytes_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rx_packets_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "tx_packets_per_sec": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rx_errors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "tx_errors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rx_dropped": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "tx_dropped": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rx_bytes": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "tx_bytes": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "rx_packets": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "tx_packets": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "rx_errors_total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "tx_errors_total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "rx_dropped_total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "tx_dropped_total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "index",
+          "kind",
+          "up",
+          "state",
+          "mtu",
+          "addresses",
+          "rx_bytes_per_sec",
+          "tx_bytes_per_sec",
+          "rx_packets_per_sec",
+          "tx_packets_per_sec",
+          "rx_errors",
+          "tx_errors",
+          "rx_dropped",
+          "tx_dropped",
+          "rx_bytes",
+          "tx_bytes",
+          "rx_packets",
+          "tx_packets",
+          "rx_errors_total",
+          "tx_errors_total",
+          "rx_dropped_total",
+          "tx_dropped_total"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 32
+    }
+  },
+  "required": [
+    "v",
+    "device_id",
+    "source",
+    "checked_at",
+    "truncated",
+    "storage",
+    "removed",
+    "status",
+    "items"
+  ],
+  "additionalProperties": false
+}

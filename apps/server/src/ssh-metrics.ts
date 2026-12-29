@@ -1,6 +1,7 @@
 import { validateHost, unavailable, type HostReading } from "./host-metrics.js";
 import { quoteShellArgument } from "./terminal-shell.js";
 import { fail } from "./util.js";
+import { detailCommand, parseDetails } from "./ssh-resource-details.js";
 
 // Linux right-aligns the first counter in a minimum width field, so a
 // sufficiently large RX count can immediately follow the interface colon.
@@ -27,6 +28,7 @@ sample() {
   awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8,$9} /^cpu[0-9]/{n++} END{print n}' /proc/stat
   awk '${networkFields}' /proc/net/dev
   awk '{print $1}' /proc/uptime
+  ${detailCommand}
 }
 sample
 sleep 1
@@ -35,6 +37,9 @@ awk '{print $1,$2,$3}' /proc/loadavg
 awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^SwapTotal:/{s=$2} /^SwapFree:/{f=$2} END{print t,a==""?"-":a,s,f}' /proc/meminfo
 `);
 export function parseSshMetrics(raw: string): HostReading {
+  return observation(raw).values;
+}
+function observation(raw: string) {
   const lines = raw.trimEnd().split("\n");
   let i = 0;
   function line() {
@@ -69,7 +74,14 @@ export function parseSshMetrics(raw: string): HostReading {
         fail(400, "INVALID_SSH_METRICS");
       net.set(parts[0], parts.slice(1).map(Number));
     }
-    return { cpu, cpu_count, net, uptime: numbers(1)[0]! };
+    const uptime = numbers(1)[0]!,
+      details = [];
+    if (lines[i] === "DETAILS") {
+      i++;
+      for (let row = line(); row !== "DETAILS_END"; row = line())
+        details.push(row);
+    }
+    return { cpu, cpu_count, net, uptime, lines: details };
   }
   const a = sample(),
     b = sample();
@@ -98,7 +110,7 @@ export function parseSshMetrics(raw: string): HostReading {
     }
     return Math.round(sum / elapsed);
   }
-  return validateHost(
+  const values = validateHost(
     { hostname, os, kernel, arch, cpu_model, cpu_count: b.cpu_count },
     {
       uptime_seconds: Math.floor(b.uptime),
@@ -112,6 +124,7 @@ export function parseSshMetrics(raw: string): HostReading {
       tx_bytes_per_sec: speed(1),
     },
   );
+  return { values, details: parseDetails(a, b) };
 }
 
 // Cached only for the current target and route revisions. No polling or
@@ -119,7 +132,12 @@ export function parseSshMetrics(raw: string): HostReading {
 export class SshMetrics {
   private readonly saved = new Map<
     string,
-    { revision: string; checked_at: number; values: HostReading }
+    {
+      revision: string;
+      checked_at: number;
+      values: HostReading;
+      details?: ReturnType<typeof parseDetails>;
+    }
   >();
   private readonly pending = new Map<
     string,
@@ -139,6 +157,12 @@ export class SshMetrics {
       ...record.values,
     };
   }
+  details(id: string, revision: string, checked: number | null) {
+    const record = this.saved.get(id);
+    return record?.revision === revision && record.checked_at === checked
+      ? record.details
+      : undefined;
+  }
   async collect(id: string, revision: string, read: () => Promise<string>) {
     const active = this.pending.get(id);
     if (active) {
@@ -148,8 +172,8 @@ export class SshMetrics {
     if (this.pending.size >= 4) fail(429, "METRICS_BUSY");
     const work = read()
       .then((raw) => {
-        const values = parseSshMetrics(raw);
-        this.saved.set(id, { revision, checked_at: Date.now(), values });
+        const values = observation(raw);
+        this.saved.set(id, { revision, checked_at: Date.now(), ...values });
       })
       .finally(() => this.pending.delete(id));
     this.pending.set(id, { revision, work });

@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "type": "agent.resources.sample",
+  "body": {
+    "seq": 1,
+    "boot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "uptime_ms": 100000,
+    "disks_truncated": false,
+    "interfaces_truncated": false,
+    "disks": [
+      {
+        "name": "vda",
+        "device": "8:0",
+        "aggregate": true,
+        "generation": "9",
+        "counters": [
+          "10",
+          "50",
+          "40",
+          "20",
+          "60",
+          "10",
+          "200"
+        ]
+      }
+    ],
+    "interfaces": [
+      {
+        "name": "eth0",
+        "index": 2,
+        "kind": "physical",
+        "up": true,
+        "state": "up",
+        "mtu": 1500,
+        "addresses": [
+          "192.0.2.2",
+          "2001:db8::1"
+        ],
+        "counters": [
+          "9007199254741099",
+          "400",
+          "10",
+          "5",
+          "0",
+          "0",
+          "0",
+          "0"
+        ]
+      }
+    ]
+  }
+}

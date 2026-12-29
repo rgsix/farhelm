@@ -12,6 +12,7 @@ pub mod metrics;
 pub mod network;
 pub mod network_probes;
 pub mod protocol;
+mod resource_details;
 pub mod routes;
 pub mod script_io;
 pub mod sudo;

@@ -1387,6 +1387,18 @@ test("host metrics require explicit current permissions, preserve v1 hello and d
     assertValid("device-system-response", system.body);
     assertValid("device-metrics-response", metrics.body);
     assert.deepEqual(metrics.body.metrics, sample.body.metrics);
+    for (const path of ["metrics/disks", "metrics/interfaces", "disk/mounts"]) {
+      assert.equal(
+        (await read("/devices/one/" + path, restricted.secret)).status,
+        403,
+      );
+      assert.equal((await read("/devices/two/" + path)).status, 403);
+    }
+    assert.equal(
+      (await read("/devices/one/metrics/disks")).body.status,
+      "unsupported",
+    );
+    assert.ok(!agent.messages.some((m) => m.type === "agent.resources.start"));
     assert.deepEqual(system.body.system, sample.body.system);
     const past = await read(
       "/devices/one/metrics/history?range=15m&metrics=cpu_percent",

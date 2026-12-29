@@ -60,6 +60,19 @@ The server archives accepted samples from the active, authorized Agent connectio
 
 Under `/api/v1/devices/:id`, GET `metrics/history`, `metrics/summary`, `metrics/disks/history`, `metrics/interfaces/history`, `metrics/interfaces/traffic` and `disk/mounts/history` require current devices.read, metrics.read and scope, including when returning an asynchronous result. Existing retained data is visible to newly authorized readers. Pass an object ID in the query parameter `id` for non-host series, optional comma-separated `metrics`, and either `range=15m|1h|24h|7d` or Unix millisecond `from` and `to` (exclusive). Optional step is in seconds. Raw rolling slots last one hour. Host minute and device five-minute aggregates last seven days. Sparse mount observations preserve actual timestamps. Summaries omit points. Missing points are unknown. Stats use observed intervals, preserve sample peaks and report valid duration. See [metric-history](contracts/v1/metric-history.schema.json).
 
+## Block device and interface details
+
+With both `x-farhelm-host-metrics: v1` and `x-farhelm-resource-details: v1`, the server sends `agent.resources.start {}` before the independent base start. Only then may an Agent follow each accepted host reading with one [agent.resources.sample](contracts/v1/agent-resource-envelope.schema.json), matching its sequence within five seconds. The detail frame is capped at 49152 UTF-8 bytes, 16 whole block devices and 32 non-loopback interfaces. A boot fingerprint and monotonic uptime in milliseconds identify resets. Counters are unsigned decimal strings in kernel order as follows.
+
+| Array | Counter order |
+| --- | --- |
+| Block | Reads completed, sectors read, read ms, writes completed, sectors written, write ms, busy ms |
+| Interface | RX bytes, TX bytes, RX packets, TX packets, RX errors, TX errors, RX dropped, TX dropped |
+
+Disk sectors represent 512 bytes. First observations, changed identities, discontinuous sequences, gaps over 30 seconds and regressing counters have no rates. Only whole devices without underlying block slaves contribute to known complete host totals. The platform stores effective byte differences separately from rates. Interface error and drop series count changes per sample. Current totals remain decimal strings.
+
+Under `/api/v1/devices/:id`, GET `metrics/disks` and `metrics/interfaces` require the same scope as history. Each result includes current items and retained IDs absent from the snapshot. Absence only indicates removal when the collection is current and complete. The SSH snapshot uses two read-only samples within a single manual request and never feeds continuous history.
+
 ## Device disk usage
 
 With the optional WebSocket upgrade header `x-farhelm-mounts: v1`, a platform can add `include_mounts:true` to a disk request. Success may contain a `mounts` string, UTF-8 up to 24576 bytes from the [fixed inventory](lib/mount-snapshot.sh). Only local filesystem names, paths, read-only flags, device numbers, capacities and inode counts are sent. An incomplete report is marked truncated. `GET /api/v1/devices/:id/disk/mounts` requires the same permissions as resource history. Only authorized lists carry the highest local `mount_risk` at 85% or above. A short schedule (0.25 or 0.5 hours) requires a connected capable Agent and never triggers scheduled SSH fallback.

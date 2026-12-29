@@ -32,6 +32,8 @@ pub struct Sample {
     seq: u64,
     system: System,
     metrics: Metrics,
+    #[serde(skip)]
+    pub details: Option<crate::resource_details::Details>,
 }
 
 struct Counters {
@@ -198,7 +200,15 @@ fn rates(before: &Counters, after: &Counters) -> Option<[u64; 2]> {
 #[derive(Default)]
 pub struct Sampler {
     previous: Option<Counters>,
-    pending: JoinSet<Result<(System, Metrics, Counters)>>,
+    pending: JoinSet<
+        Result<(
+            System,
+            Metrics,
+            Counters,
+            Option<crate::resource_details::Details>,
+        )>,
+    >,
+    pub include_details: bool,
     due: Option<Instant>,
     seq: u64,
 }
@@ -213,10 +223,20 @@ impl Sampler {
             };
             if self.pending.is_empty() {
                 tokio::time::sleep_until(due).await;
-                self.pending.spawn_blocking(collect);
+                let include = self.include_details;
+                self.pending.spawn_blocking(move || {
+                    let (system, metrics, counters) = collect()?;
+                    let details = if include {
+                        crate::resource_details::collect()
+                    } else {
+                        None
+                    };
+                    Ok((system, metrics, counters, details))
+                });
             }
             self.due = Some(Instant::now() + Duration::from_secs(15));
-            let Some(Ok(Ok((system, mut metrics, counters)))) = self.pending.join_next().await
+            let Some(Ok(Ok((system, mut metrics, counters, mut details)))) =
+                self.pending.join_next().await
             else {
                 self.previous = None;
                 continue;
@@ -233,10 +253,14 @@ impl Sampler {
                 self.due = Some(Instant::now() + Duration::from_secs(1));
             }
             self.seq += 1;
+            if let Some(d) = &mut details {
+                d.seq = self.seq;
+            }
             return Sample {
                 seq: self.seq,
                 system,
                 metrics,
+                details,
             };
         }
     }

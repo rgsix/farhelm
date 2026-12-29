@@ -58,6 +58,7 @@ import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
+import { ResourceSession } from "./resource-details.js";
 import { MetricHistory, hostRecord, historyQuery } from "./metric-history.js";
 import { SshMetrics } from "./ssh-metrics.js";
 import { historyPage, taskSummary } from "./history.js";
@@ -143,6 +144,7 @@ interface Connection {
   health: boolean;
   disk: boolean;
   metrics?: MetricsSession;
+  resources?: ResourceSession;
   mounts?: boolean;
   address: boolean;
   trust: boolean;
@@ -1775,6 +1777,48 @@ export async function buildServer(config: ServerConfig) {
       storage: metricHistory.state,
     };
   });
+  for (const kind of ["disks", "interfaces"] as const) {
+    app.get("/api/v1/devices/:id/metrics/" + kind, async (req) => {
+      const { id, user } = hostReader(req);
+      keys(object(req.query), []);
+      rate.check("metric-history:" + user.id, 180);
+      const catalog = await metricHistory.catalog(id, kind).catch(() => []);
+      apiTokens.revalidate(req);
+      const currentUser = hostReader(req).user;
+      const host = deviceViews(currentUser, id)[0]!.host!;
+      const { source, checked_at } = host;
+      let status = host.status,
+        details;
+      if (status === "current") {
+        const session = connections.get(id)?.resources;
+        details = session?.view(kind, checked_at);
+        if (!details) status = session ? "waiting" : "unsupported";
+      } else if (status === "snapshot") {
+        const revision = db
+          .prepare("SELECT revision FROM device_connections WHERE device_id=?")
+          .get(id)?.revision;
+        details = sshMetrics.details(
+          id,
+          revision + "/" + networkRoutes.current(id).revision,
+          checked_at,
+        )?.[kind];
+        if (!details) status = "unsupported";
+      }
+      const items = details?.items ?? [],
+        ids = new Set(items.map((r) => r.id));
+      return {
+        v: 1,
+        device_id: id,
+        checked_at,
+        source,
+        status,
+        items,
+        truncated: details?.truncated ?? false,
+        removed: catalog.filter((r) => !ids.has(r.id)),
+        storage: metricHistory.state,
+      };
+    });
+  }
   for (const [path, kind, summary] of [
     ["metrics/history", "host", false],
     ["metrics/summary", "host", true],
@@ -2749,6 +2793,11 @@ export async function buildServer(config: ServerConfig) {
             ? new MetricsSession()
             : undefined,
         mounts: req.headers["x-farhelm-mounts"] === "v1",
+        resources:
+          req.headers["x-farhelm-resource-details"] === "v1" &&
+          req.headers["x-farhelm-host-metrics"] === "v1"
+            ? new ResourceSession()
+            : undefined,
         terminalResumeId:
           typeof resumeHeader === "string" &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
@@ -2891,6 +2940,7 @@ export async function buildServer(config: ServerConfig) {
                     settings.current(),
                   );
               }
+              if (c.resources) send(c, "agent.resources.start", {});
               if (c.metrics) send(c, "agent.metrics.start", {});
               if (c.networkProbes) networkProbes.deliver(c.deviceId);
               networkRoutes.deliver(c.deviceId);
@@ -2961,10 +3011,17 @@ export async function buildServer(config: ServerConfig) {
               fail(400, "METRICS_TOO_LARGE");
             const sample = c.metrics.receive(b);
             if (sample && networkRoutes.allowed(c.deviceId)) {
+              c.resources?.expect(sample.seq, sample.at);
               metricHistory.append(
                 hostRecord(c.deviceId, sample.reading, sample.at, sample.ms),
               );
             }
+          } else if (env.type === "agent.resources.sample") {
+            if (!c.ready || !c.resources) fail(400, "RESOURCES_NOT_NEGOTIATED");
+            if (Buffer.byteLength(data.toString()) > 49152)
+              fail(400, "RESOURCES_TOO_LARGE");
+            if (networkRoutes.allowed(c.deviceId))
+              metricHistory.append(...c.resources.receive(c.deviceId, b));
           } else if (env.type === "agent.disk.result") {
             if (!c.ready || !c.disk) fail(400, "HELLO_REQUIRED");
             disks.receive(c.deviceId, c.healthSession, b);
