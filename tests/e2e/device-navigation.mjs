@@ -144,6 +144,9 @@ try {
     .click();
   await expect(page).toHaveURL(origin + "/#/devices/one");
   await expect(page.getByRole("meter")).toBeVisible();
+  await expect(page.getByRole("region", { name: "服务器资源" })).toContainText(
+    "Agent 离线",
+  );
   requests.length = 0;
   await page.clock.runFor(10001);
   await expect
@@ -221,6 +224,9 @@ try {
   await expect(
     direct.getByRole("heading", { name: "一号服务器", exact: true }),
   ).toBeVisible();
+  await expect(direct.getByRole("region", { name: "服务器资源" })).toHaveCount(
+    0,
+  );
   db.prepare("UPDATE users SET device_scope='[]' WHERE id=?").run(reader.id);
   await direct.getByRole("button", { name: "↻ 刷新", exact: true }).click();
   await expect(

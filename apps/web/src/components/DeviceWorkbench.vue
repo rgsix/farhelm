@@ -102,7 +102,7 @@ async function refreshActivity() {
   }
 }
 async function pollActivity() {
-  if (document.hidden || polling || disposed) return;
+  if (document.hidden || polling || disposed || !buttons.value.length) return;
   polling = true;
   try {
     await refreshActivity();

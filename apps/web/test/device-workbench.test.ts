@@ -13,6 +13,35 @@ const user = {
 const button = { id: "button", name: "检查状态", revision: 3 };
 const view = { scripts: [button], runs: [], activity: [] };
 afterEach(() => vi.restoreAllMocks());
+it("空操作台不轮询，加载到操作按钮后恢复状态刷新", async () => {
+  vi.useFakeTimers();
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValueOnce({ ...view, scripts: [] })
+    .mockResolvedValueOnce(view)
+    .mockResolvedValueOnce({ activity: [] });
+  const wrapper = mount(DeviceWorkbench, {
+    props: { user, device },
+    global: { stubs: { TaskDetail: true } },
+  });
+  try {
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(request).toHaveBeenCalledTimes(1);
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "刷新操作台")!
+      .trigger("click");
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(request.mock.calls.at(-1)?.[0]).toBe(
+      "/devices/device/scripts/activity",
+    );
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
+  }
+});
 it("操作员只能点预设按钮，提交结果不明时重试复用同一请求", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   const request = vi
