@@ -322,6 +322,8 @@ test("counts, inbox, batch and single-alert access use device and source grants;
   use({ ...reader, device_scope: [] });
   assert.equal((await call("/alerts")).total, 0);
   assert.equal((await call("/notifications")).items.length, 0);
+  assert.equal((await call("/notifications")).unread, 0);
+  assert.equal((await call("/alerts/overview?range=7d")).recent.length, 0);
   use({ ...admin, api_token_id: "x" });
   await call("/alert-rules", undefined, 403);
   await call(
@@ -509,4 +511,43 @@ test("indexed rules preserve group order, subject specificity and disabled overr
   assert.equal(engine.match("one", "cpu")?.id, "b");
   engine.reload();
   assert.equal(engine.match("one", "cpu")?.id, base.id);
+});
+test("upgrading a pre-index database backfills events once and tracks notification and incident expiry", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "alert-backfill-"));
+  let store = new Store(dir);
+  t.after(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const engine = new AlertStore(store);
+  store.db.exec(
+    "INSERT INTO devices(id,public_key,name,created_at) VALUES('one','test','one',1)",
+  );
+  for (let i = 10; i <= 340; i += 15) cpu(engine, i, 95);
+  const id = engine.active()[0]!.id;
+  store.db.exec(
+    "DROP TRIGGER alert_activity_add;DROP TRIGGER alert_activity_notify;DROP TRIGGER alert_activity_expire;DROP TABLE alert_activity;DELETE FROM meta WHERE key='alert_activity_v1'",
+  );
+  for (let i = 0; i < 2; i++) {
+    store.close();
+    store = new Store(dir);
+    assert.equal(
+      store.db
+        .prepare(
+          "SELECT count(*) n FROM alert_activity WHERE notified=1 AND device_id='one' AND kind='cpu'",
+        )
+        .get()?.n,
+      1,
+    );
+  }
+  store.db.exec("DELETE FROM alert_notifications");
+  assert.equal(
+    store.db.prepare("SELECT notified FROM alert_activity").get()?.notified,
+    0,
+  );
+  store.db.prepare("DELETE FROM alerts WHERE id=?").run(id);
+  assert.equal(
+    store.db.prepare("SELECT count(*) n FROM alert_activity").get()?.n,
+    0,
+  );
 });

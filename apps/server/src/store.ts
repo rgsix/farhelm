@@ -625,6 +625,14 @@ export class Store {
         "utf8",
       ),
     );
+    this.transaction(() =>
+      this.db.exec(
+        readFileSync(
+          new URL("../migrations/064_alert_activity.sql", import.meta.url),
+          "utf8",
+        ),
+      ),
+    );
     this.instance = (
       this.db
         .prepare("SELECT value FROM meta WHERE key='server_instance'")

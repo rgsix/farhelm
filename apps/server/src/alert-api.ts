@@ -53,6 +53,14 @@ function filter(u: User) {
     ],
   };
 }
+// Scope and kind grants are evaluated on every read, even for personal counts.
+function activityFilter(user: User) {
+  const { args } = filter(user);
+  return {
+    sql: "x.device_id IN (SELECT id FROM devices WHERE revoked_at IS NULL AND (?=1 OR id IN (SELECT value FROM json_each(?)))) AND x.kind IN (SELECT value FROM json_each(?))",
+    args,
+  };
+}
 const joined = " alerts a JOIN devices d ON a.device_id=d.id ";
 function payload(req: FastifyRequest, fields: string[]) {
   const b = object(req.body);
@@ -292,10 +300,9 @@ export function registerAlertApi(
         )
         .get(...args, today)?.n,
     );
+    const activity = activityFilter(u);
     const events =
-      " FROM alert_events e JOIN alerts a ON e.alert_id=a.id JOIN devices d ON a.device_id=d.id WHERE " +
-      sql +
-      " AND e.at>=?";
+      " FROM alert_activity x WHERE " + activity.sql + " AND x.at>=?";
     const buckets = Array.from({ length: days === 1 ? 24 : days }, (_, i) => ({
       at: from + i * step,
       opened: 0,
@@ -303,11 +310,11 @@ export function registerAlertApi(
     }));
     for (const p of db
       .prepare(
-        "SELECT CAST((e.at-?)/? AS INTEGER) i,e.event,COUNT(*) n" +
+        "SELECT CAST((x.at-?)/? AS INTEGER) i,x.event,COUNT(*) n" +
           events +
-          " AND e.event IN ('opened','recovered') GROUP BY i,e.event",
+          " AND x.event IN ('opened','recovered') GROUP BY i,x.event",
       )
-      .all(from, step, ...args, from)) {
+      .all(from, step, ...activity.args, from)) {
       const bucket = buckets[Math.min(buckets.length - 1, Number(p.i))];
       if (bucket) bucket[p.event as "opened" | "recovered"] = Number(p.n);
     }
@@ -327,11 +334,11 @@ export function registerAlertApi(
       .all(...args);
     const recent = db
       .prepare(
-        "SELECT e.id,e.alert_id,e.at,e.event,e.severity,a.kind,a.label,d.name device_name" +
+        "SELECT e.id,e.alert_id,e.at,e.event,e.severity,a.kind,a.label,d.name device_name FROM alert_events e JOIN alerts a ON e.alert_id=a.id JOIN devices d ON a.device_id=d.id WHERE e.id IN (SELECT x.id" +
           events +
-          " ORDER BY e.id DESC LIMIT 10",
+          " ORDER BY x.id DESC LIMIT 10) ORDER BY e.id DESC",
       )
-      .all(...args, from);
+      .all(...activity.args, from);
     return {
       v: 1,
       ...stats,
@@ -378,12 +385,19 @@ export function registerAlertApi(
     const source =
       " FROM alert_notifications n JOIN alert_events e ON e.id=n.id JOIN alerts a ON a.id=e.alert_id JOIN devices d ON d.id=a.device_id LEFT JOIN alert_notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE " +
       sql;
+    const activity = activityFilter(u);
     const stats = db
       .prepare(
-        "SELECT COUNT(*) FILTER(WHERE r.user_id IS NULL) unread,COALESCE(MAX(n.id),0) cursor" +
-          source,
+        "SELECT COUNT(*) total,COALESCE(MAX(x.id),0) cursor FROM alert_activity x WHERE x.notified=1 AND " +
+          activity.sql,
       )
-      .get(u.id, ...args)!;
+      .get(...activity.args)!;
+    const seen = db
+      .prepare(
+        "SELECT COUNT(*) n FROM alert_notification_reads r JOIN alert_activity x ON x.id=r.notification_id WHERE r.user_id=? AND x.notified=1 AND " +
+          activity.sql,
+      )
+      .get(u.id, ...activity.args)!;
     const items = db
       .prepare(
         "SELECT n.id,n.at,e.alert_id,e.event,e.severity,a.kind,a.label,json_extract(a.rule_json,'$.name') AS name,d.name device_name,r.user_id IS NOT NULL AS seen" +
@@ -404,7 +418,8 @@ export function registerAlertApi(
       .get(...args);
     return {
       v: 1,
-      ...stats,
+      unread: Number(stats.total) - Number(seen.n),
+      cursor: stats.cursor,
       unacknowledged: count?.n,
       items,
       degraded: engine.degraded,
