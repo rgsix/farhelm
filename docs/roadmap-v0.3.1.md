@@ -1,6 +1,6 @@
 # 遥舵 v0.3.1 服务器性能监控
 
-这份计划细化 [v0.3 系列路线图](roadmap-v0.3.md)。交付范围以代码、[更新记录](../CHANGELOG.md)与验证记录为准。继续沿用 [v0.3.0 资源快照](host-metrics.md)、[磁盘采集计划](device-disks.md)与 [Agent 网络记录](agent-network.md)。
+这份计划细化 [v0.3 系列路线图](roadmap-v0.3.md)。交付范围以代码、[更新记录](../CHANGELOG.md)与[使用和验证说明](resource-history.md)为准。继续沿用 [v0.3.0 资源快照](host-metrics.md)、[磁盘采集计划](device-disks.md)与 [Agent 网络记录](agent-network.md)。
 
 ## 要解决的问题
 

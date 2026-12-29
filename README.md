@@ -6,7 +6,7 @@
 
 **分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，当前正式版为 **v0.2.24**（Agent v0.2.24）。
 
-**v0.3.0 开发版**已支持[服务器概览与资源快照](docs/host-metrics.md)。设备总览可查看 CPU、内存和网络速率，详情可切换设备，查看系统信息、运行时长、Swap 和负载。新版 Agent 自动采集，纯 SSH 设备手动采集。普通角色和 API Token 需显式授予 `metrics.read` 和 `devices.read`。
+**v0.3.1 开发版**在[服务器概览与资源快照](docs/host-metrics.md)基础上增加[七天历史、磁盘与网卡明细](docs/resource-history.md)。平台升级后即可积累 v0.3.0 Agent 的整机指标。新版 Agent 支持挂载点、inode、块设备 I/O 和单网卡流量。纯 SSH 性能快照按需读取。普通角色和 API Token 需显式授予 `metrics.read` 和 `devices.read`。
 
 Rust/Tokio Agent + TypeScript/Fastify 单体 + Vue 3 + SQLite WAL + 本地输出对象目录。单设备授权 Exec 只有一条持久化任务链，支持可选 SSH 统一入口；不依赖 MQ、Redis、Kubernetes、tlog、auditd 或 EasyTierManager。
 
