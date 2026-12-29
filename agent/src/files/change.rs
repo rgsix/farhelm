@@ -661,6 +661,11 @@ impl Files {
                 }
             }
         }
+        // The preceding cleanup ran before taking this operation's snapshot.
+        // Apply the per-file limit including that new record as well.
+        if (old.is_object() || metadata) && store.expire(policy, "").is_err() {
+            eprintln!("file vault retention deferred");
+        }
         intent.status = "SUCCEEDED";
         Ok(json!({"applied":true}))
     }
