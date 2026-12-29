@@ -1286,6 +1286,7 @@ onBeforeUnmount(() => {
           @navigate="openDevice(detailDevice!.id, $event)"
           @task="selectTask($event)"
           @install="handleDeviceAction('install', detailDevice!)"
+          @health="handleDeviceAction('health', detailDevice!)"
           @audit="serviceAudit"
           :user="user"
           :ready="currentReady"

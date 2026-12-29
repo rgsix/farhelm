@@ -20,6 +20,7 @@ export type Series = Omit<Point, "at"> & {
   metric: string;
   last: number;
   last_at: number;
+  delta?: number;
   bytes?: number;
   points: Point[];
 };
@@ -35,12 +36,23 @@ export type HistoryData = {
 };
 export const paths = {
   host: "metrics",
+  traffic: "metrics",
+  network: "network",
   disks: "metrics/disks",
   interfaces: "metrics/interfaces",
   mounts: "disk/mounts",
 };
 export type Kind = keyof typeof paths;
 export const chartGroups: Record<Kind, [string, string[]][]> = {
+  traffic: [["网络吞吐", ["rx_bytes_per_sec", "tx_bytes_per_sec"]]],
+  network: [
+    ["TCP 当前值", ["curr_estab", "time_wait"]],
+    [
+      "TCP 每秒变化",
+      ["active_opens", "passive_opens", "failures", "retransmits"],
+    ],
+    ["IPv4 UDP 每秒报文", ["udp_in", "udp_out", "udp_errors"]],
+  ],
   host: [
     ["CPU 使用率", ["cpu_percent"]],
     ["内存与 Swap", ["memory_percent", "swap_percent"]],
@@ -67,6 +79,15 @@ export const chartGroups: Record<Kind, [string, string[]][]> = {
   ],
 };
 export const names: Record<string, string> = {
+  curr_estab: "ESTABLISHED + CLOSE_WAIT",
+  time_wait: "TIME_WAIT",
+  active_opens: "主动打开 /s",
+  passive_opens: "被动打开 /s",
+  failures: "连接失败 /s",
+  retransmits: "重传 /s",
+  udp_in: "接收 /s",
+  udp_out: "发送 /s",
+  udp_errors: "接收错误 /s",
   cpu_percent: "CPU",
   load_1: "1 分钟",
   load_5: "5 分钟",
@@ -136,6 +157,8 @@ export function historyPath(
       ? { range: period.range }
       : { from: String(period.from), to: String(period.to) },
   );
+  if (kind === "traffic")
+    params.set("metrics", "rx_bytes_per_sec,tx_bytes_per_sec");
   if (id) params.set("id", id);
   return `/devices/${encodeURIComponent(device)}/${paths[kind]}/history?${params}`;
 }

@@ -27,6 +27,7 @@ import {
 const props = defineProps<{
   device: Device;
   user: User;
+  initialOwner?: { pid: number; ref: string };
   initialService?: string;
   initialSort: "cpu" | "rss";
 }>();
@@ -51,7 +52,7 @@ const base = computed(
 );
 const page = ref<ProcessPage>(),
   detail = ref<ProcessPage>(),
-  selected = ref(""),
+  selected = ref(props.initialOwner?.ref ?? ""),
   panel = ref<HTMLElement>();
 const current = computed(() => detail.value?.items[0]);
 const filters = ref({
@@ -316,7 +317,7 @@ watch([online, base, ssh, allowed], () => {
 onMounted(() => {
   document.addEventListener("visibilitychange", visibility);
   clock = window.setInterval(() => (stamp.value = Date.now()), 1000);
-  if (!ssh.value) void load();
+  if (!ssh.value) void load("read", !!props.initialOwner);
 });
 onBeforeUnmount(() => {
   disposed = true;

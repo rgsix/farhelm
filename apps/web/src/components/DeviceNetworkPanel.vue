@@ -4,7 +4,7 @@ import NetworkProbesPanel from "./NetworkProbesPanel.vue";
 import { api } from "../api/client";
 import type { Device, NetworkResponse, User } from "../api/types";
 import { formatTime } from "../model";
-const props = defineProps<{ device: Device; user?: User }>();
+const props = defineProps<{ device: Device; user?: User; inline?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const data = ref<NetworkResponse | null>(null);
 const before = ref<number | null>(null);
@@ -62,11 +62,11 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="network-overlay">
+  <div :class="inline ? 'network-inline' : 'network-overlay'">
     <section
       class="panel network-panel"
-      role="dialog"
-      aria-modal="true"
+      :role="inline ? 'region' : 'dialog'"
+      :aria-modal="inline ? undefined : true"
       :aria-label="`网络记录：${device.name}`"
     >
       <header class="panel-heading">
@@ -75,6 +75,7 @@ onBeforeUnmount(() => {
           <p class="field-hint">本机网卡地址与 Agent 观察到的连接中断</p>
         </div>
         <button
+          v-if="!inline"
           class="icon-button"
           aria-label="关闭网络记录"
           @click="emit('close')"
@@ -196,6 +197,10 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.network-inline .network-panel {
+  width: 100%;
+  max-height: none;
+}
 .network-overlay {
   position: fixed;
   inset: 0;

@@ -152,7 +152,11 @@ async function refresh(reset = false) {
       end.value = localTime(data.to);
     }
     index.value = Math.max(0, times.value.length - 1);
-    if (props.kind === "host") {
+    if (
+      props.kind === "host" ||
+      props.kind === "traffic" ||
+      props.kind === "network"
+    ) {
       void api
         .request<NetworkResponse>(
           "/devices/" + encodeURIComponent(props.device) + "/network",
@@ -338,13 +342,17 @@ onBeforeUnmount(() => {
     <header class="tools">
       <h3>
         {{
-          kind === "host"
-            ? "性能趋势"
-            : kind === "mounts"
-              ? "容量与 inode 趋势"
-              : kind === "disks"
-                ? "磁盘 I/O 趋势"
-                : "接口流量趋势"
+          kind === "traffic"
+            ? "收发速率趋势"
+            : kind === "network"
+              ? "连接与报文历史"
+              : kind === "host"
+                ? "性能趋势"
+                : kind === "mounts"
+                  ? "容量与 inode 趋势"
+                  : kind === "disks"
+                    ? "磁盘 I/O 趋势"
+                    : "接口流量趋势"
         }}
       </h3>
       <div class="tools">
@@ -486,7 +494,12 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr v-for="s in result.series" :key="s.metric">
-                <th>{{ names[s.metric] }}</th>
+                <th>
+                  {{ names[s.metric]
+                  }}<small v-if="s.delta != null">
+                    · 区间新增 {{ s.delta }}</small
+                  >
+                </th>
                 <td data-label="选中">
                   {{
                     display(

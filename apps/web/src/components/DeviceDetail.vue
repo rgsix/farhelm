@@ -20,7 +20,26 @@ const MountInventory = defineAsyncComponent(
 );
 const supportsShort = ref(false);
 const blockView = computed(() => props.tab === "disk-io");
-const activeTab = computed(() => (blockView.value ? "disks" : props.tab));
+const NetworkPanel = defineAsyncComponent(() => import("./NetworkPanel.vue"));
+const networkView = computed(() =>
+  [
+    "network",
+    "interfaces",
+    "listeners",
+    "connections",
+    "diagnostics",
+    "network-records",
+  ].includes(props.tab ?? ""),
+);
+const activeTab = computed(() =>
+  blockView.value ? "disks" : networkView.value ? "network" : props.tab,
+);
+const owner = ref<{ pid: number; ref: string }>();
+function openOwner(o: { pid: number; ref: string }) {
+  processService.value = "";
+  owner.value = o;
+  emit("navigate", "processes");
+}
 const mountPeriod = defineModel<Period>("mountPeriod", {
   default: () => ({ range: "7d" }),
 });
@@ -42,6 +61,12 @@ const props = withDefaults(
   }>(),
   { ready: true },
 );
+watch(
+  () => props.tab,
+  (tab) => {
+    if (tab !== "processes") owner.value = undefined;
+  },
+);
 const addressPreviewLimit = 3;
 const addresses = computed(() => props.device.ip_addresses ?? []);
 const addressesExpanded = ref(false);
@@ -56,6 +81,7 @@ const canManageScripts = computed(() =>
 const emit = defineEmits<{
   close: [];
   changed: [];
+  health: [];
   install: [];
   task: [id: string];
   audit: [id: string];
@@ -126,7 +152,13 @@ const pages = computed(
       { id: undefined, label: "概览", visible: true },
       { id: "performance", label: "性能", visible: canRead.value },
       { id: "disks", label: "磁盘", visible: true },
-      { id: "interfaces", label: "网卡", visible: canRead.value },
+      {
+        id: "network",
+        label: "网络",
+        visible:
+          !props.device.revoked_at &&
+          hasPermission(props.user, "devices.read", props.device.id),
+      },
       { id: "processes", label: "进程", visible: canInspect.value },
       { id: "services", label: "服务", visible: canServices.value },
       { id: "files", label: "文件", visible: canFiles.value },
@@ -376,6 +408,7 @@ onBeforeUnmount(() => {
       :key="device.id"
       :device="device"
       :user="user"
+      :initial-owner="owner"
       :initial-sort="initialSort"
       :initial-service="processService"
       @service="fromProcess"
@@ -617,8 +650,26 @@ onBeforeUnmount(() => {
       @files="browse($event, true)"
       @short="supportsShort = $event"
     />
+    <NetworkPanel
+      v-if="
+        ready &&
+        networkView &&
+        tab &&
+        !device.revoked_at &&
+        hasPermission(user, 'devices.read', device.id)
+      "
+      :key="device.id + JSON.stringify(user.permissions)"
+      :device="device"
+      :user="user"
+      :tab="tab"
+      v-model="period"
+      @navigate="emit('navigate', $event)"
+      @service="fromProcess"
+      @process="openOwner"
+      @health="emit('health')"
+    />
     <ResourceInventory
-      v-if="ready && canRead && (tab === 'interfaces' || blockView)"
+      v-if="ready && canRead && blockView"
       :key="tab"
       :device="device"
       :kind="blockView ? 'disks' : 'interfaces'"

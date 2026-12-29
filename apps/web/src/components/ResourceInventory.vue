@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from "vue";
+import type { Links } from "../network";
 import type { Device } from "../api/types";
 import { formatTime } from "../model";
 import { display, type Period } from "../resource-history";
@@ -7,7 +8,11 @@ import { useInventory, type Resource } from "../composables/useInventory";
 const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
-const props = defineProps<{ device: Device; kind: "interfaces" | "disks" }>();
+const props = defineProps<{
+  device: Device;
+  kind: "interfaces" | "disks";
+  links?: Links;
+}>();
 const period = defineModel<Period>({ required: true });
 type Item = Resource & {
   kind?: string;
@@ -47,15 +52,53 @@ const expand = ref(false);
 const veth = computed(
   () => inventory.value?.items.filter((i) => i.kind === "veth").length ?? 0,
 );
-const visible = computed(() =>
-  inventory.value?.items.filter(
+const query = ref(""),
+  kindFilter = ref(""),
+  linkState = ref(""),
+  sort = ref("");
+const extension = (v: Item) =>
+  props.links?.status === "current"
+    ? props.links.details?.links.find(
+        (l) => l.name === v.name && l.index === v.index,
+      )
+    : undefined;
+function usage(v: Item) {
+  const speed = extension(v)?.speed_mbps;
+  const percent = (n?: number) =>
+    n == null || !speed ? "—" : ((n * 800) / speed / 1e6).toFixed(2) + "%";
+  return percent(v.rx_bytes_per_sec) + " / " + percent(v.tx_bytes_per_sec);
+}
+function weight(v: Item) {
+  if (sort.value === "speed")
+    return (v.rx_bytes_per_sec ?? 0) + (v.tx_bytes_per_sec ?? 0);
+  if (sort.value === "errors")
+    return BigInt(v.rx_errors_total ?? 0) + BigInt(v.tx_errors_total ?? 0);
+  return BigInt(v.rx_bytes ?? 0) + BigInt(v.tx_bytes ?? 0);
+}
+const visible = computed(() => {
+  const needle = query.value.trim().toLowerCase();
+  const list = inventory.value?.items.filter(
     (i) =>
-      i.kind !== "veth" ||
-      expand.value ||
-      veth.value <= 3 ||
-      selected.value === i.id,
-  ),
-);
+      (!kindFilter.value || i.kind === kindFilter.value) &&
+      (!linkState.value || (i.state ?? "unknown") === linkState.value) &&
+      (!needle ||
+        [
+          i.name,
+          ...(i.addresses ?? []),
+          ...(extension(i)?.addresses ?? []),
+        ].some((x) => x.toLowerCase().includes(needle))) &&
+      (i.kind !== "veth" ||
+        expand.value ||
+        kindFilter.value === "veth" ||
+        needle ||
+        selected.value === i.id),
+  );
+  return sort.value
+    ? list?.sort((a, b) =>
+        weight(a) === weight(b) ? 0 : weight(a) > weight(b) ? -1 : 1,
+      )
+    : list;
+});
 const status: Record<string, string> = {
   waiting: "等待 Agent 采样",
   unsupported: "当前采集端未提供明细",
@@ -114,8 +157,39 @@ const bytes = (value?: string) =>
         }}
       </p>
       <div class="tools">
+        <template v-if="net">
+          <input
+            v-model="query"
+            type="search"
+            aria-label="搜索网卡"
+            placeholder="网卡名称或 IP"
+          />
+          <select v-model="kindFilter" aria-label="网卡类型">
+            <option value="">全部类型</option>
+            <option v-for="(label, key) in kinds" :key="key" :value="key">
+              {{ label }}
+            </option>
+          </select>
+          <select v-model="linkState" aria-label="链路状态">
+            <option value="">全部状态</option>
+            <option
+              v-for="s in new Set(
+                inventory.items.map((i) => i.state ?? 'unknown'),
+              )"
+              :key="s"
+            >
+              {{ s }}
+            </option>
+          </select>
+          <select v-model="sort" aria-label="网卡排序">
+            <option value="">默认排序</option>
+            <option value="speed">实时速率最高</option>
+            <option value="bytes">累计流量最多</option>
+            <option value="errors">累计错误最多</option>
+          </select>
+        </template>
         <button
-          v-if="veth > 3"
+          v-if="veth > 0"
           class="text-button"
           :aria-expanded="expand"
           @click="expand = !expand"
@@ -135,6 +209,9 @@ const bytes = (value?: string) =>
           </select></label
         >
       </div>
+      <p v-if="inventory.items.length && !visible?.length" class="muted">
+        没有符合筛选的网卡。
+      </p>
       <div class="inventory-grid">
         <button
           v-for="v in visible"
@@ -154,9 +231,33 @@ const bytes = (value?: string) =>
               · 链路 {{ v.state ?? "未知" }} · MTU {{ v.mtu ?? "—" }}</small
             >
             <span class="mono">{{
-              v.addresses?.join(" · ") || "未获取 IP 地址"
+              extension(v)?.addresses.join(" · ") ||
+              v.addresses?.join(" · ") ||
+              "未获取 IP 地址"
             }}</span>
             <dl>
+              <template v-if="extension(v)">
+                <dt>MAC</dt>
+                <dd>{{ extension(v)?.mac ?? "未知" }}</dd>
+                <dt>协商速率</dt>
+                <dd>
+                  {{
+                    extension(v)?.speed_mbps
+                      ? extension(v)?.speed_mbps + " Mbps"
+                      : "未知"
+                  }}
+                  ·
+                  {{
+                    extension(v)?.duplex === "full"
+                      ? "全双工"
+                      : extension(v)?.duplex === "half"
+                        ? "半双工"
+                        : "双工未知"
+                  }}
+                </dd>
+                <dt>收 / 发占用率</dt>
+                <dd>{{ usage(v) }}</dd>
+              </template>
               <dt>接收 / 发送</dt>
               <dd>
                 {{ display("rx_bytes_per_sec", v.rx_bytes_per_sec) }} /
