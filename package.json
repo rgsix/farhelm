@@ -22,6 +22,7 @@
     "test:health:browser": "node tests/e2e/health-browser.mjs",
     "test:files": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/files.mjs",
     "test:services": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/services.mjs",
+    "test:network": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/network.mjs",
     "test:processes": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/processes.mjs",
     "test:disks": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/device-disks.mjs",
     "test:navigation": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/device-navigation.mjs",
