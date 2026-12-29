@@ -186,3 +186,9 @@ The Agent interprets only typed operations and never executes file contents. Bro
 ### 链路与轻量统计
 
 Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `agent.network.details.start` 后每 15 秒发送 `agent.network.details.sample`。见 `network-details-envelope`。只取本命名空间默认路由、链路扩展、控制连接本地地址和内核统计，未知值为 null。服务端按连接计算差值，倒退、断连和超过 45 秒间隔不计算。GET `/devices/:id/network/overview`、`/routes`、`/interfaces/:index` 共用 `network-overview`，GET `/devices/:id/network/history` 复用 `metric-history`。curr_estab 含 CLOSE_WAIT，time_wait 来自 sockstat。其余为每秒速率，delta 表示有效区间增量。UDP 轻量计数来自 IPv4 SNMP。实际套接字状态另按需采集。
+
+### 套接字快照
+
+协商 `X-Farhelm-Network-Sockets: v1` 后，服务端可在当前会话发起 `agent.network.sockets.query`，包含 UUID request_id 和 peers。只有 Web 对端请求且通过授权才置 true。Agent 用 `agent.network.sockets.result` 从 seq 0 连续回复 owners、sockets、end。每帧含信封最多 65536 字节，最多 1024 行。进程引用与该连接的进程采集代次相同。套接字行依次为协议号、本地 IP、端口、内核状态、对端 IP、对端端口、当前与最大监听队列、所有者下标列表。peers 为 false 时对端 IP 为 null，端口位只传有无对端的 0 或 1。end 表明失败来源、归属权限、部分归属、截断和耗时。连接替换或超时丢弃未完成数据，不重放。详见 `network-socket-envelope`。
+
+`/devices/:id/network/listeners`、`/listeners/:ref`、`/connections/{summary,ports,processes,peers}` 返回 `network-sockets`。明细须指定 snapshot。列表可传 page、limit、protocol、port、scope、family、state、sort、desc。监听搜索 q 仅匹配可见字段。同端口汇总不能认定唯一监听进程。Agent 快照内存保留最多 60 秒、4 份、序列化总量 16 MiB。读取审计仅记录视图。

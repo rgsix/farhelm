@@ -128,7 +128,7 @@
         "access.sudo_deleted",
         "terminal.privilege_requested",
         "terminal.privilege_result",
-        "device.metrics_requested", "device.processes_requested",
+        "device.metrics_requested", "device.processes_requested", "device.network_requested",
         "device.disk_requested",
         "device.metrics_collected", "device.processes_collected",
         "device.disk_collected",
@@ -3623,6 +3623,10 @@
           }
         }
       }
+    },
+    {
+      "if": {"properties":{"action":{"const":"device.network_requested"}}},
+      "then":{"properties":{"detail":{"type":"object","additionalProperties":false,"required":["view"],"properties":{"view":{"enum":["listeners","connections/ports","connections/summary","connections/peers","connections/processes","collect"]}}}}}
     },
     {
       "if": {

@@ -16,6 +16,7 @@ mod netlink;
 pub mod network;
 mod network_details;
 pub mod network_probes;
+mod network_sockets;
 mod processes;
 pub mod protocol;
 mod resource_details;

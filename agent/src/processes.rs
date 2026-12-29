@@ -53,7 +53,7 @@ pub struct Row {
     #[serde(skip)]
     ticks: u64,
     #[serde(skip)]
-    start: u64,
+    pub(crate) start: u64,
 }
 struct Snapshot {
     id: String,
@@ -70,7 +70,7 @@ pub struct Sampler {
     snapshots: VecDeque<Snapshot>,
     pub(crate) enabled: bool,
 }
-fn parse_stat(raw: &str, hz: u64, boot: i64, page: u64) -> Option<Row> {
+pub(crate) fn parse_stat(raw: &str, hz: u64, boot: i64, page: u64) -> Option<Row> {
     let (head, tail) = raw.rsplit_once(')')?;
     let (pid, name) = head.split_once(" (")?;
     let f: Vec<_> = tail.split_whitespace().collect();
@@ -109,7 +109,7 @@ fn service(raw: &str) -> Option<String> {
         .find(|part| part.ends_with(".service"))
         .map(|part| clean(part, 96))
 }
-fn inspect(r: &mut Row, generation: &str, names: &HashMap<u32, String>, enabled: bool) {
+pub(crate) fn inspect(r: &mut Row, generation: &str, names: &HashMap<u32, String>, enabled: bool) {
     let dir = format!("/proc/{}", r.pid);
     let status = bounded(&format!("{dir}/status"), 32768).unwrap_or_default();
     let uids: Vec<u32> = status

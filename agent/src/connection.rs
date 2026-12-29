@@ -234,6 +234,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-network-details", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-network-sockets", "v1".parse()?);
         // Existing servers accept this optional handshake header without
         // changing their bounded v1 hello capabilities list.
         request
@@ -455,6 +458,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let sampler = crate::processes::Sampler::new(
         cfg.execution_enabled && crate::processes::control::supported(),
     );
+    let generation = sampler.generation.clone();
+    let mut net_reads = tokio::task::JoinSet::<Result<Vec<String>>>::new();
+    let mut net_frames = std::collections::VecDeque::<String>::new();
     let mut process_control = crate::processes::control::Controller::new(&sampler);
     let processes = std::sync::Arc::new(std::sync::Mutex::new(sampler));
     let (services, _service_guard) = crate::services::Services::open(cfg.execution_enabled);
@@ -592,6 +598,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             }
             Some(reply)=service_reads.join_next(), if !service_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
+            }
+            Some(Ok(Ok(frames)))=net_reads.join_next(), if !net_reads.is_empty()=>{
+                net_frames.extend(frames);
+            }
+            _=tokio::task::yield_now(), if !net_frames.is_empty()=>{
+                if let Some(frame)=net_frames.pop_front(){socket.send(Message::Text(frame.into())).await?;}
             }
             Some(reply)=process_reads.join_next(), if !process_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
@@ -745,6 +757,13 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.processes.prepare"=>{
                                 let reply=process_control.prepare(envelope.body)?;
                                 socket.send(Message::Text(reply.into())).await?;
+                            }
+                            "agent.network.sockets.query"=>{
+                                let request=serde_json::from_value(envelope.body)?;
+                                if net_reads.is_empty() && net_frames.is_empty(){
+                                    let generation=generation.clone();
+                                    net_reads.spawn_blocking(move||crate::network_sockets::collect(request,generation));
+                                }
                             }
                             "agent.processes.query"=>{
                                 let query:crate::processes::Query=serde_json::from_value(envelope.body)?;

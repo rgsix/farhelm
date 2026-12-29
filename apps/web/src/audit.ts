@@ -15,6 +15,7 @@ export const auditActionLabels: Record<string, string> = {
   "device.disk_requested": "请求磁盘采集",
   "device.disk_collected": "磁盘采集完成",
   "device.disk_failed": "磁盘采集失败",
+  "device.network_requested": "查看网络快照",
   "device.processes_requested": "查看设备进程",
   "device.processes_collected": "SSH 进程采集完成",
   "device.processes_failed": "SSH 进程采集失败",

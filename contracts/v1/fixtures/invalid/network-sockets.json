@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "device_id": "a",
+  "source": "agent",
+  "snapshot": "12772345-7734-4b64-ac04-9932ccdae98a",
+  "checked_at": 1,
+  "elapsed_ms": 25,
+  "failed": [],
+  "truncated": false,
+  "observed": 0,
+  "owners_partial": false,
+  "tcp_listen": 0,
+  "udp_bound": 0,
+  "endpoints": 0,
+  "counts": {},
+  "total": 0,
+  "page": 1,
+  "limit": 20,
+  "items": [],
+  "ranked": [],
+  "extra": 1
+}

@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "type": "agent.network.sockets.result",
+  "body": {
+    "request_id": "12772345-7734-4b64-ac04-9932ccdae98a",
+    "seq": -1,
+    "kind": "sockets",
+    "rows": [
+      [
+        6,
+        "127.0.0.1",
+        8080,
+        10,
+        null,
+        0,
+        2,
+        32,
+        []
+      ]
+    ]
+  }
+}

@@ -58,6 +58,12 @@ import { WebListener, isWebRequest, type WebBinding } from "./web-listener.js";
 import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
 import { registerProcessControl, validateOutcome } from "./process-control.js";
+import {
+  SocketSession,
+  socketQuery,
+  socketViews,
+  projectSockets,
+} from "./network-sockets.js";
 import { NetworkDetails } from "./network-details.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { ServiceSession, serviceUnit } from "./service-session.js";
@@ -155,6 +161,7 @@ interface Connection {
   disk: boolean;
   files?: FileSession;
   services?: ServiceSession;
+  netSockets?: SocketSession;
   netDetails?: NetworkDetails;
   processes?: ProcessSession;
   metrics?: MetricsSession;
@@ -1912,6 +1919,26 @@ export async function buildServer(config: ServerConfig) {
     networkAccess(req);
     return { ...result, storage: metricHistory.state };
   });
+  for (const view of socketViews)
+    for (const suffix of view === "listeners" ? ["", "/:ref"] : [""]) {
+      app.get(networkPath + "/" + view + suffix, async (req, reply) => {
+        const { id, user, c, ssh } = networkAccess(req);
+        const q = socketQuery(user, view, req.query, (req.params as any).ref);
+        rate.check("network-sockets:" + user.id, 150);
+        reply.header("Cache-Control", "no-store");
+        if (ssh) fail(409, "NETWORK_COLLECT_REQUIRED");
+        if (!c) fail(409, "AGENT_OFFLINE");
+        if (!c.netSockets) fail(409, "NETWORK_AGENT_UPDATE_REQUIRED");
+        const peers = view === "connections/peers";
+        if (!q.snapshot)
+          store.audit("device.network_requested", user.id, id, null, { view });
+        const snapshot = await c.netSockets.read(peers, q.snapshot);
+        apiTokens.revalidate(req);
+        const after = networkAccess(req);
+        if (after.c !== c) fail(409, "DEVICE_CONNECTION_CHANGED");
+        return { device_id: id, ...projectSockets(snapshot, after.user, q) };
+      });
+    }
   const sshProcesses = new SshProcesses();
   function processAccess(req: FastifyRequest) {
     const user = permitted(req, "processes.read");
@@ -3167,6 +3194,12 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-service-verify"] === "v1",
               )
             : undefined,
+        netSockets:
+          req.headers["x-farhelm-network-sockets"] === "v1"
+            ? new SocketSession((body) =>
+                send(c, "agent.network.sockets.query", body),
+              )
+            : undefined,
         netDetails:
           req.headers["x-farhelm-network-details"] === "v1"
             ? new NetworkDetails()
@@ -3228,6 +3261,7 @@ export async function buildServer(config: ServerConfig) {
         if (old.services) serviceControl.close(old.services);
         old.files?.close();
         old.services?.close();
+        old.netSockets?.close();
         old.processes?.close();
       }
       connections.set(auth.id, c);
@@ -3238,6 +3272,7 @@ export async function buildServer(config: ServerConfig) {
         if (c.services) serviceControl.close(c.services);
         c.files?.close();
         c.services?.close();
+        c.netSockets?.close();
         c.processes?.close();
         if (connections.get(auth.id) === c) {
           terminals.disconnect(auth.id);
@@ -3260,12 +3295,18 @@ export async function buildServer(config: ServerConfig) {
           if (env.type !== "tcp.data" && env.type !== "tcp.ack") {
             const terminal = String(env.type).startsWith("terminal.");
             const tcp = String(env.type).startsWith("tcp.");
-            const bucket = tcp
-              ? "tcp-control:"
-              : terminal
-                ? "terminal-output:"
-                : "ws:";
-            rate.check(bucket + c.deviceId, terminal || tcp ? 12000 : 1200);
+            const bucket =
+              env.type === "agent.network.sockets.result"
+                ? "network-snapshot:"
+                : tcp
+                  ? "tcp-control:"
+                  : terminal
+                    ? "terminal-output:"
+                    : "ws:";
+            rate.check(
+              bucket + c.deviceId,
+              terminal || tcp || bucket === "network-snapshot:" ? 12000 : 1200,
+            );
           }
           if (env.type === "agent.hello" || env.type === "agent.heartbeat") {
             keys(b, [
@@ -3417,6 +3458,10 @@ export async function buildServer(config: ServerConfig) {
           ) {
             if (!c.ready || !c.processes) fail(400, "PROCESSES_NOT_NEGOTIATED");
             c.processes.receive(b);
+          } else if (env.type === "agent.network.sockets.result") {
+            if (!c.ready || !c.netSockets)
+              fail(400, "NETWORK_SOCKETS_NOT_NEGOTIATED");
+            c.netSockets.receive(b, Buffer.byteLength(data.toString()));
           } else if (env.type === "agent.network.details.sample") {
             if (!c.ready || !c.netDetails)
               fail(400, "NETWORK_DETAILS_NOT_NEGOTIATED");
@@ -3568,7 +3613,10 @@ export async function buildServer(config: ServerConfig) {
       processControl.tick(now);
       serviceControl.tick(now);
       fileControl.tick(now);
-      for (const c of connections.values()) c.services?.expire();
+      for (const c of connections.values()) {
+        c.services?.expire();
+        c.netSockets?.expire();
+      }
       for (const [id, result] of sshScriptResults)
         persistSshScriptResult(id, result);
       terminals.tick();

@@ -1,5 +1,25 @@
 [
   {
+    "schema": "network-sockets.schema.json",
+    "path": "invalid/network-sockets.json",
+    "valid": false
+  },
+  {
+    "schema": "network-sockets.schema.json",
+    "path": "valid/network-sockets.json",
+    "valid": true
+  },
+  {
+    "schema": "network-socket-envelope.schema.json",
+    "path": "invalid/network-socket-envelope.json",
+    "valid": false
+  },
+  {
+    "schema": "network-socket-envelope.schema.json",
+    "path": "valid/network-socket-envelope.json",
+    "valid": true
+  },
+  {
     "schema": "network-overview.schema.json",
     "path": "invalid/network-overview.json",
     "valid": false
