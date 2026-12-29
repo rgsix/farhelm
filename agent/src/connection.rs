@@ -221,6 +221,11 @@ async fn connect(
         .headers_mut()
         .insert("Authorization", format!("Bearer {}", access.token).parse()?);
     if path == "/agent/ws" {
+        if crate::files::supported() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-files", "v1".parse()?);
+        }
         // Existing servers accept this optional handshake header without
         // changing their bounded v1 hello capabilities list.
         request
@@ -445,6 +450,8 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let mut process_control = crate::processes::control::Controller::new(&sampler);
     let processes = std::sync::Arc::new(std::sync::Mutex::new(sampler));
     let (services, _service_guard) = crate::services::Services::open(cfg.execution_enabled);
+    let (files, _files_guard) = crate::files::Files::new(journal);
+    let mut file_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut process_gc = tokio::time::interval(Duration::from_secs(5));
     let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
@@ -558,7 +565,11 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             _=process_gc.tick()=>{
                 process_control.expire();
                 services.expire();
+                files.expire();
                 if let Ok(mut cache)=processes.try_lock(){cache.expire();}
+            }
+            Some(reply)=file_reads.join_next(), if !file_reads.is_empty()=>{
+                socket.send(Message::Text(reply??.into())).await?;
             }
             Some(reply)=service_reads.join_next(), if !service_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
@@ -688,6 +699,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.resources.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid resource negotiation");
                                 metrics.include_details=true;
+                            }
+                            "agent.files.query"=>{
+                                ensure!(file_reads.len()<8,"file query overflow");
+                                file_reads.spawn(files.clone().reply(envelope.body,cfg.clone(),access.clone(),http.clone()));
                             }
                             "agent.services.query"=>{
                                 ensure!(service_reads.len()<10,"service query overflow");

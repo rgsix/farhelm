@@ -5,6 +5,7 @@ pub mod connection;
 pub mod disk;
 pub mod easytier;
 pub mod executor;
+mod files;
 pub mod health;
 pub mod identity;
 pub mod journal;

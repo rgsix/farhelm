@@ -209,7 +209,7 @@ impl Journal {
         Ok(())
     }
     pub fn upgrade_idle(&self) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
+        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
     }
     // A signal is never picked up by the exec scheduler. The intent and both
     // receipts are durable before the only possible call to pidfd_send_signal.
@@ -229,7 +229,7 @@ impl Journal {
     ) -> Result<Option<i64>> {
         self.begin_online(id, digest, request, "SERVICE")
     }
-    fn begin_online(
+    pub(crate) fn begin_online(
         &self,
         id: &str,
         digest: &str,
@@ -261,6 +261,8 @@ impl Journal {
                 id,
                 if kind == "SIGNAL" {
                     "PROCESS_SIGNAL"
+                } else if kind == "FILE" {
+                    "FILE_UPLOAD"
                 } else {
                     "SERVICE_CONTROL"
                 },
@@ -276,7 +278,7 @@ impl Journal {
         let pending = {
             let c = self.0.lock().unwrap();
             let mut q = c.prepare(
-                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE')",
+                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE','FILE')",
             )?;
             let rows = q.query_map([], |r| {
                 Ok((
@@ -288,7 +290,9 @@ impl Journal {
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         for (id, start, kind) in pending {
-            let result = if kind == "SERVICE" {
+            let result = if kind == "FILE" {
+                crate::files::outcome(start, "UNKNOWN")
+            } else if kind == "SERVICE" {
                 crate::services::control::unknown(start)
             } else {
                 crate::processes::control::outcome("unknown", start)
@@ -396,7 +400,7 @@ impl Journal {
             ),
             "invalid terminal state"
         );
-        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
+        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
         append(&tx, id, "finished", payload)?;
         tx.commit()?;
         Ok(())
