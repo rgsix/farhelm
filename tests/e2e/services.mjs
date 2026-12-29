@@ -607,6 +607,43 @@ ExecReload=/usr/bin/echo reloaded-orders
   ))
     assertValid("audit", a);
   console.log("systemd lifecycle passed");
+  // Personal favorites above never opt a unit into shared monitoring.
+  const alerts = base + "/alerts?kind=service";
+  assert.equal((await call(alerts)).total, 0);
+  await call("/alert-rules", {
+    v: 1,
+    rule: {
+      revision: 0,
+      name: "Selected service",
+      kind: "service",
+      scope: "device",
+      target: device.id,
+      subject: failed,
+      priority: 0,
+      enabled: true,
+      warning: 1,
+      critical: null,
+      recover: 0.5,
+      trigger_for: 1,
+      recover_for: 1,
+      level: "critical",
+      notify_recovery: true,
+      repeat_minutes: 0,
+    },
+  });
+  const incident = await waitFor(async () => (await call(alerts)).items[0]);
+  assert.equal(incident.subject, failed);
+  assert.equal(incident.reason, "failed");
+  write(failed, "[Service]\nUser=nobody\nExecStart=/bin/sleep 120\n");
+  admin("systemctl daemon-reload;systemctl restart " + failed);
+  await waitFor(
+    async () =>
+      (await call(alerts + "&history=1")).items.some(
+        (a) => a.id === incident.id && a.status === "recovered",
+      ),
+    46000,
+  );
+  console.log("selected service watch failed → active passed");
 } catch (error) {
   if (browser?.isConnected())
     await browser
