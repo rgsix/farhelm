@@ -154,6 +154,14 @@ export class ApiClient {
       const retryAfterSeconds = Number(response.headers.get("retry-after"));
       const upgradeHints: Record<string, string> = {
         FILE_HTTPS_REQUIRED: "读取正文和传输文件需要通过 HTTPS 访问管理页面",
+        FILE_OWNER: "当前 Agent 账号无权修改此对象或所属组",
+        FILE_VAULT_MOUNT: "目标与备份区不在同一挂载点，请配置同盘私有存储",
+        FILE_VAULT_UNSAFE: "备份区必须由 Agent 账号独占，目录权限为 0700",
+        FILE_ATTRIBUTES: "无法无损保留权限、ACL 或扩展属性，已阻止修改",
+        FILE_QUOTA: "备份配额不足，请先清理过期内容",
+        FILE_CANCELLED: "已取消提交",
+        FILE_CONFIRM_NAME: "请输入目标名称确认操作",
+        FILE_LOCKED: "请先解除备份锁定",
         FILE_PROTECTED: "此路径受保护，不能访问",
         FILE_OVERLAP: "目录与已有授权范围重叠，或已达到目录上限",
         FILE_NOT_FOUND: "文件或目录不存在，请刷新",

@@ -3,6 +3,7 @@ import { digest, fail, integer, object, str } from "./util.js";
 import { writeBody } from "./service-policy.js";
 import { base, filePolicy, relative, type Options } from "./file-policy.js";
 import { block } from "./file-session.js";
+import { registerChanges } from "./file-changes.js";
 import { transfers } from "./file-transfers.js";
 
 const safe = Number.MAX_SAFE_INTEGER;
@@ -260,5 +261,16 @@ export function registerFiles(app: FastifyInstance, d: Options) {
         else active.delete(id);
       }
     });
-  return transfers(app, d, target);
+  const mutations = registerChanges(app, d, target),
+    streams = transfers(app, d, target);
+  return {
+    tick(now: number) {
+      streams.tick(now);
+      mutations.tick(now);
+    },
+    completed(id: string, status: string) {
+      streams.completed(id, status);
+      mutations.completed(id, status);
+    },
+  };
 }

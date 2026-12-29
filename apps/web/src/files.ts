@@ -85,3 +85,28 @@ export const post = <T>(device: string, verb: string, params: object) =>
   });
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : "文件请求失败";
+
+export const changeLabels = {
+  upload: "上传新文件",
+  create: "新建文件",
+  mkdir: "新建目录",
+  edit: "编辑文件",
+  replace: "上传替换",
+  rename: "重命名",
+  copy: "复制",
+  move: "移动",
+  chmod: "修改权限",
+  chgrp: "修改所属组",
+  backup: "创建备份",
+  restore: "恢复版本",
+  trash: "移至回收站",
+  untrash: "恢复文件",
+  purge: "彻底删除",
+  lock: "锁定版本",
+  unlock: "解除锁定",
+};
+export type ChangeVerb = Exclude<keyof typeof changeLabels, "upload">;
+export type FileTaskAction = `file.${keyof typeof changeLabels}`;
+export function fileTaskLabel(action: FileTaskAction) {
+  return changeLabels[action.slice(5) as keyof typeof changeLabels];
+}

@@ -259,7 +259,7 @@ export type Task = {
       result: TaskResult | null;
     }
   | {
-      action: "file.upload";
+      action: import("../files").FileTaskAction;
       target: string;
       size: number;
       sha256: string;

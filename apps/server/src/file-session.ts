@@ -7,6 +7,7 @@ type Wait = {
   output?: Buffer;
   max: number;
   used: boolean;
+  beforeRelease?: () => void;
   finish: (result?: unknown, error?: unknown) => void;
 };
 export class FileSession {
@@ -21,6 +22,8 @@ export class FileSession {
     authorize: () => void,
     input?: Buffer,
     max = 0,
+    beforeRelease?: () => void,
+    retryPending?: () => boolean,
   ): Promise<{ data: Record<string, any>; bytes?: Buffer }> {
     authorize();
     if (this.closed) fail(409, "AGENT_OFFLINE");
@@ -29,7 +32,13 @@ export class FileSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => wait.finish(undefined, new ApiError(504, "FILE_TIMEOUT")),
-        input || max ? 30000 : 10000,
+        message.kind === "apply"
+          ? 300000
+          : message.kind === "prepare"
+            ? 130000
+            : input || max
+              ? 30000
+              : 10000,
       );
       let retry: ReturnType<typeof setInterval> | undefined;
       const wait: Wait = {
@@ -37,6 +46,7 @@ export class FileSession {
         input,
         max,
         used: false,
+        beforeRelease,
         finish: (result, error) => {
           clearTimeout(timer);
           clearInterval(retry);
@@ -64,9 +74,10 @@ export class FileSession {
       };
       this.pending.set(request_id, wait);
       // The anonymous stage is session-local. Never retry commit, nor dispatch across a reconnect.
-      if (message.kind === "upload")
+      if (message.kind === "upload" || retryPending)
         retry = setInterval(() => {
           try {
+            if (retryPending && !retryPending()) return;
             authorize();
             if (!this.send({ ...message, request_id }))
               fail(409, "AGENT_OFFLINE");
@@ -91,6 +102,7 @@ export class FileSession {
         fail(400, "FILE_LIMIT");
       w.output = bytes;
     } else if (!w.input) fail(404, "FILE_EXPIRED");
+    w.beforeRelease?.();
     w.used = true;
     return w.input;
   }

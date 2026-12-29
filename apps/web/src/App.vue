@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fileTaskLabel } from "./files";
 import { resetFiles } from "./file-queue";
 import { actionLabels } from "./services";
 import {
@@ -1845,8 +1846,10 @@ onBeforeUnmount(() => {
                             @click="selectTask(task.task_id)"
                           >
                             <strong class="mono">{{
-                              task.action === "file.upload"
-                                ? "上传文件 · " + formatBytes(task.size)
+                              "sha256" in task
+                                ? fileTaskLabel(task.action) +
+                                  " · " +
+                                  formatBytes(task.size)
                                 : task.action === "service.control"
                                   ? actionLabels[task.operation] +
                                     " · " +

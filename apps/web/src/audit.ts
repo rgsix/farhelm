@@ -46,6 +46,7 @@ export const auditActionLabels: Record<string, string> = {
   "enrollment.created": "生成 Agent 安装凭据",
   "device.enrolled": "注册设备",
   "device.revoked": "撤销设备",
+  "file.change": "文件变更与历史",
   "file.configured": "配置文件访问",
   "file.denied": "文件访问被拒绝",
   "file.transfer": "文件传输",

@@ -2923,7 +2923,7 @@ export async function buildServer(config: ServerConfig) {
       let resultPayload = event.payload;
       const action = JSON.parse(row.task_json).action,
         isSignal = action === "process.signal",
-        isFile = action === "file.upload",
+        isFile = typeof action === "string" && action.startsWith("file."),
         isService = action === "service.control";
       if (
         event.kind === "finished" &&

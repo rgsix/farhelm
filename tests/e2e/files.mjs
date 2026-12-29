@@ -1,5 +1,6 @@
 // Isolated Linux container, temporary TLS/state, synthetic processes only.
 import assert from "node:assert/strict";
+import { verifyChanges } from "./file-changes.mjs";
 import { chromium, expect } from "@playwright/test";
 
 import { randomUUID, createHash } from "node:crypto";
@@ -154,7 +155,18 @@ try {
     .prepare("SELECT id FROM users WHERE username='admin'")
     .get().id;
   const put = (p, b, s = 200) => call(base + p, b, s, undefined, "PUT");
-  const actions = ["read", "preview", "download", "upload"];
+  const actions = [
+    "read",
+    "preview",
+    "download",
+    "upload",
+    "write",
+    "delete",
+    "backup",
+    "restore",
+    "purge",
+    "permissions",
+  ];
   const profile = {
     v: 1,
     name: "授权目录",
@@ -395,7 +407,23 @@ try {
     },
   );
   assert.equal(assertValid("file-preview", JSON.parse(stdout)).text, "hello\n");
+  await call(
+    base + "/operations/prepare",
+    { v: 1, root_id, revision: 3, plan: { op: "create", path: "denied" } },
+    403,
+  );
   auth = original;
+  await verifyChanges({
+    base,
+    call,
+    put,
+    root_id,
+    waitFor,
+    docker,
+    name,
+    db,
+    server,
+  });
   assertValid("file-transfer", up);
   assertValid("file-stat", stat);
   assertValid("tasks-response", await call("/tasks"));
