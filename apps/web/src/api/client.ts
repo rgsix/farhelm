@@ -194,6 +194,25 @@ export class ApiClient {
         EMPTY_TAG_SELECTION: "请选择设备和标签。",
         TASK_OWNER_REQUIRED:
           "只能取消本人创建的任务；管理员可取消其他人的任务。",
+        SERVICE_PERMISSION_DEPENDENCY:
+          "查看日志或操作服务需先授予查看服务权限。",
+        SERVICE_AGENT_UPDATE_REQUIRED:
+          "当前 Agent 暂不支持服务管理，请升级到 v0.3.3 或更高版本。",
+        SERVICE_SNAPSHOT_EXPIRED: "服务快照已过期，请刷新列表。",
+        SERVICE_BUSY: "服务正在处理其他请求，请稍后刷新。",
+        SERVICE_TIMEOUT: "读取服务超时，请稍后重试。",
+        SERVICE_READ_FAILED:
+          "无法读取服务，请检查 systemd、系统总线和运行账号权限。",
+        SYSTEMD_UNAVAILABLE: "此设备未运行受支持的 systemd 或缺少相关工具。",
+        SERVICE_NOT_FOUND: "服务不存在或已被移除。",
+        SERVICE_CHANGED: "服务、配置或授权已变化，请刷新后重新确认。",
+        SERVICE_PROTECTED: "该服务受保护或无法核实当前身份。",
+        SERVICE_LOG_DENIED: "没有读取此服务日志所需的授权或主机权限。",
+        SERVICE_LOG_UNAVAILABLE: "当前设备不支持服务日志。",
+        SERVICE_CURSOR_EXPIRED: "日志已轮转、实例变化或游标过期，请重新查询。",
+        SERVICE_OUTPUT_LIMIT: "服务数据超过单次读取上限。",
+        SERVICE_CONTROL_UNAVAILABLE: "当前连接不支持服务操作，或设备正在升级。",
+        SERVICE_CONFIRMATION_EXPIRED: "服务操作确认已过期，请重新核验。",
         PROCESS_PERMISSION_DEPENDENCY:
           "请按查看进程、请求结束、强制结束的顺序授予权限。",
         PROCESS_AGENT_UPDATE_REQUIRED:

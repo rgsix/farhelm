@@ -27,9 +27,10 @@ import {
 const props = defineProps<{
   device: Device;
   user: User;
+  initialService?: string;
   initialSort: "cpu" | "rss";
 }>();
-const emit = defineEmits<{ performance: [] }>();
+const emit = defineEmits<{ performance: []; service: [unit: string] }>();
 const ssh = computed(() => props.device.connection_kind === "ssh");
 const online = computed(() => ssh.value || props.device.control_online);
 const allowed = computed(
@@ -57,7 +58,7 @@ const filters = ref({
   q: "",
   user: "",
   state: "",
-  service: "",
+  service: props.initialService ?? "",
   operable: false,
 });
 const seconds = ref(5),
@@ -634,7 +635,18 @@ onBeforeUnmount(() => {
             ><small v-if="detail.more_children">仅显示前 64 个</small>
           </dd>
           <dt>关联服务</dt>
-          <dd>{{ current.service || "未识别" }}</dd>
+          <dd>
+            <button
+              v-if="
+                current.service &&
+                hasPermission(user, 'services.read', device.id)
+              "
+              class="text-button"
+              @click="emit('service', current.service)"
+            >
+              {{ current.service }} ↗</button
+            ><template v-else>{{ current.service || "未识别" }}</template>
+          </dd>
         </dl>
         <p v-if="current.state === 'D'" class="notice warning">
           不可中断等待中的进程可能延迟退出。

@@ -64,6 +64,33 @@ const canRead = computed(
     hasPermission(props.user, "devices.read", props.device.id) &&
     hasPermission(props.user, "metrics.read", props.device.id),
 );
+import { newServiceFilters } from "../services";
+const ServicePanel = defineAsyncComponent(() => import("./ServicePanel.vue"));
+const canServices = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "devices.read", props.device.id) &&
+    hasPermission(props.user, "services.read", props.device.id),
+);
+const serviceUnit = ref(""),
+  processService = ref(""),
+  serviceFilters = ref(newServiceFilters());
+watch(
+  () => props.device.id,
+  () => {
+    serviceUnit.value = "";
+    processService.value = "";
+    serviceFilters.value = newServiceFilters();
+  },
+);
+function fromProcess(unit: string) {
+  serviceUnit.value = unit;
+  emit("navigate", "services");
+}
+function fromService(unit: string) {
+  processService.value = unit;
+  emit("navigate", "processes");
+}
 const ProcessPanel = defineAsyncComponent(() => import("./ProcessPanel.vue"));
 const canInspect = computed(
   () =>
@@ -73,6 +100,7 @@ const canInspect = computed(
 );
 const initialSort = ref<"cpu" | "rss">("cpu");
 function inspect(sort: "cpu" | "rss") {
+  processService.value = "";
   initialSort.value = sort;
   emit("navigate", "processes");
 }
@@ -84,6 +112,7 @@ const pages = computed(
       { id: "disks", label: "磁盘", visible: true },
       { id: "interfaces", label: "网卡", visible: canRead.value },
       { id: "processes", label: "进程", visible: canInspect.value },
+      { id: "services", label: "服务", visible: canServices.value },
       {
         id: "workbench",
         label: "操作台",
@@ -303,12 +332,23 @@ onBeforeUnmount(() => {
     >
       历史存储受限，部分样本可能缺失。
     </p>
+    <ServicePanel
+      v-if="tab === 'services' && ready && canServices"
+      :key="device.id"
+      :device="device"
+      :user="user"
+      v-model:unit="serviceUnit"
+      v-model:filters="serviceFilters"
+      @processes="fromService"
+    />
     <ProcessPanel
       v-if="tab === 'processes' && ready && canInspect"
       :key="device.id"
       :device="device"
       :user="user"
       :initial-sort="initialSort"
+      :initial-service="processService"
+      @service="fromProcess"
       @performance="emit('navigate', 'performance')"
     />
     <template v-if="tab === 'performance' && ready && canRead">
