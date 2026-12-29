@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "device_id": "device",
+  "sources": [
+    "route"
+  ],
+  "items": [
+    {
+      "source": "route",
+      "at": 1,
+      "subject": "agent",
+      "state": "vpn/relay"
+    }
+  ],
+  "extra": 1
+}

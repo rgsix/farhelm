@@ -104,9 +104,9 @@ impl Check {
         Ok(())
     }
 }
-struct Outcome {
-    healthy: Option<bool>,
-    reason: &'static str,
+pub(crate) struct Outcome {
+    pub(crate) healthy: Option<bool>,
+    pub(crate) reason: &'static str,
 }
 impl Outcome {
     fn known(ok: bool, reason: &'static str) -> Self {
@@ -119,6 +119,38 @@ impl Outcome {
         Self {
             healthy: None,
             reason,
+        }
+    }
+}
+pub(crate) async fn http_result(
+    mut response: reqwest::Response,
+    expected_status: u16,
+    body_contains: &str,
+) -> Outcome {
+    if response.status().as_u16() != expected_status {
+        return Outcome::known(false, "HTTP_STATUS_MISMATCH");
+    }
+    if body_contains.is_empty() {
+        return Outcome::known(true, "OK");
+    }
+    let mut bytes = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let remaining = 65536 - bytes.len();
+                bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+                if bytes
+                    .windows(body_contains.len())
+                    .any(|part| part == body_contains.as_bytes())
+                {
+                    return Outcome::known(true, "OK");
+                }
+                if bytes.len() == 65536 {
+                    return Outcome::known(false, "HTTP_BODY_LIMIT");
+                }
+            }
+            Ok(None) => return Outcome::known(false, "HTTP_BODY_MISMATCH"),
+            Err(_) => return Outcome::known(false, "HTTP_BODY_FAILED"),
         }
     }
 }
@@ -135,35 +167,10 @@ async fn probe(check: &Check, http: &reqwest::Client) -> Outcome {
             expected_status,
             body_contains,
         } => {
-            let Ok(mut response) = http.get(url).send().await else {
+            let Ok(response) = http.get(url).send().await else {
                 return Outcome::known(false, "HTTP_REQUEST_FAILED");
             };
-            if response.status().as_u16() != *expected_status {
-                return Outcome::known(false, "HTTP_STATUS_MISMATCH");
-            }
-            if body_contains.is_empty() {
-                return Outcome::known(true, "OK");
-            }
-            let mut bytes = Vec::new();
-            loop {
-                match response.chunk().await {
-                    Ok(Some(chunk)) => {
-                        let remaining = 65536 - bytes.len();
-                        bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
-                        if bytes
-                            .windows(body_contains.len())
-                            .any(|part| part == body_contains.as_bytes())
-                        {
-                            return Outcome::known(true, "OK");
-                        }
-                        if bytes.len() == 65536 {
-                            return Outcome::known(false, "HTTP_BODY_LIMIT");
-                        }
-                    }
-                    Ok(None) => return Outcome::known(false, "HTTP_BODY_MISMATCH"),
-                    Err(_) => return Outcome::known(false, "HTTP_BODY_FAILED"),
-                }
-            }
+            http_result(response, *expected_status, body_contains).await
         }
         Probe::Systemd { unit } => {
             if !std::path::Path::new("/run/systemd/system").is_dir() {
@@ -237,6 +244,7 @@ impl Verifier {
     }
 }
 pub struct Checks {
+    active: Vec<Check>,
     verifier: Verifier,
     revision: u64,
     workers: JoinSet<()>,
@@ -248,6 +256,7 @@ pub struct Checks {
 impl Checks {
     pub fn new(output: mpsc::Sender<serde_json::Value>) -> Result<Self> {
         Ok(Self {
+            active: vec![],
             verifier: Verifier::default(),
             revision: 0,
             workers: JoinSet::new(),
@@ -260,6 +269,12 @@ impl Checks {
                 .build()?,
             permits: Arc::new(Semaphore::new(4)),
         })
+    }
+    pub(crate) fn diagnostic(&self, revision: u64, id: &str) -> Option<Check> {
+        self.active
+            .iter()
+            .find(|c| self.revision == revision && c.id == id && c.enabled)
+            .cloned()
     }
     pub(crate) fn verifier(&self) -> Verifier {
         self.verifier.clone()
@@ -278,6 +293,7 @@ impl Checks {
         if snapshot.revision <= self.revision {
             return Ok(());
         }
+        self.active = snapshot.checks.clone();
         self.workers.abort_all();
         while self.workers.try_join_next().is_some() {}
         self.revision = snapshot.revision;

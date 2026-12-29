@@ -1,3 +1,4 @@
+import { networkChange } from "./network-timeline.js";
 import { isIP } from "node:net";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Store } from "./store.js";
@@ -541,6 +542,7 @@ export function registerNetworkRoutes(
         endpoint,
         reason,
       });
+    networkChange(d.store, id, "route", "agent", channel + "/" + e.state);
     agentStates.set(id, {
       revision,
       connectionId: a!.connectionId,
@@ -675,8 +677,16 @@ export function registerNetworkRoutes(
       if (
         current(id).revision === revision &&
         sshStates.get(id) === observation
-      )
+      ) {
         observation.easytier = easytier;
+        networkChange(
+          d.store,
+          id,
+          "route",
+          "ssh",
+          channel + "/" + easytier.state,
+        );
+      }
     },
   };
 }

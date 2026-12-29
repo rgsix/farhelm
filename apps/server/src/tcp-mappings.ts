@@ -1,3 +1,4 @@
+import { networkChange } from "./network-timeline.js";
 import { randomUUID } from "node:crypto";
 import {
   createServer,
@@ -148,6 +149,14 @@ export class TcpMappings {
     for (const socket of runtime.sockets) socket.destroy();
   }
   private stop(runtime: Runtime) {
+    if (runtime.active && this.errors.has(runtime.mapping.id))
+      networkChange(
+        this.d.store,
+        runtime.mapping.device_id,
+        "mapping",
+        runtime.mapping.id,
+        "error",
+      );
     runtime.active = false;
     if (this.live.get(runtime.mapping.id) === runtime)
       this.live.delete(runtime.mapping.id);
@@ -322,6 +331,13 @@ export class TcpMappings {
     runtime.active = true;
     this.live.set(mapping.id, runtime);
     this.errors.delete(mapping.id);
+    networkChange(
+      this.d.store,
+      mapping.device_id,
+      "mapping",
+      mapping.id,
+      "listening",
+    );
   }
   start() {
     return this.exclusive(async () => {
@@ -342,6 +358,13 @@ export class TcpMappings {
           }
         } catch (error) {
           this.errors.set(mapping.id, code(error));
+          networkChange(
+            this.d.store,
+            mapping.device_id,
+            "mapping",
+            mapping.id,
+            "error",
+          );
         }
       }
     });
@@ -465,7 +488,10 @@ export class TcpMappings {
           else this.stop(previous);
         }
         if (next.enabled) this.activate(staged ?? previous!, next);
-        else this.errors.delete(id);
+        else {
+          this.errors.delete(id);
+          networkChange(this.d.store, deviceId, "mapping", id, "disabled");
+        }
         return { v: 1, mapping: this.view(next) };
       });
     app.post(path, (req) => save(req, false));
@@ -495,6 +521,7 @@ export class TcpMappings {
         if (runtime) this.stop(runtime);
         this.errors.delete(id);
         this.cache.delete(id);
+        networkChange(this.d.store, deviceId, "mapping", id, "deleted");
         return { v: 1, ok: true };
       }),
     );

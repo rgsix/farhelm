@@ -1,5 +1,45 @@
 [
   {
+    "schema": "network-timeline.schema.json",
+    "path": "invalid/network-timeline.json",
+    "valid": false
+  },
+  {
+    "schema": "network-timeline.schema.json",
+    "path": "valid/network-timeline.json",
+    "valid": true
+  },
+  {
+    "schema": "network-diagnostics.schema.json",
+    "path": "invalid/network-diagnostics.json",
+    "valid": false
+  },
+  {
+    "schema": "network-diagnostics.schema.json",
+    "path": "valid/network-diagnostics.json",
+    "valid": true
+  },
+  {
+    "schema": "network-diagnostic-request.schema.json",
+    "path": "invalid/network-diagnostic-request.json",
+    "valid": false
+  },
+  {
+    "schema": "network-diagnostic-request.schema.json",
+    "path": "valid/network-diagnostic-request.json",
+    "valid": true
+  },
+  {
+    "schema": "network-diagnostic-envelope.schema.json",
+    "path": "invalid/network-diagnostic-envelope.json",
+    "valid": false
+  },
+  {
+    "schema": "network-diagnostic-envelope.schema.json",
+    "path": "valid/network-diagnostic-envelope.json",
+    "valid": true
+  },
+  {
     "schema": "network-sockets.schema.json",
     "path": "invalid/network-sockets.json",
     "valid": false

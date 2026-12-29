@@ -237,6 +237,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-network-sockets", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-network-diagnostics", "v1".parse()?);
         // Existing servers accept this optional handshake header without
         // changing their bounded v1 hello capabilities list.
         request
@@ -530,6 +533,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
         ))
         .await?;
     let (health_output, mut health_events) = tokio::sync::mpsc::channel(32);
+    let mut diagnostics = tokio::task::JoinSet::<Result<String>>::new();
     let mut health = crate::health::Checks::new(health_output)?;
     let mut renewal = tokio::task::JoinSet::<Result<Access>>::new();
     // Refresh before expiration. Very short-lived test tokens renew at half-life.
@@ -671,6 +675,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 ensure!(kind != "terminal.transport_stalled", "terminal acknowledgement timeout; reconnecting control transport");
                 socket.send(Message::Text(envelope(&kind,body)?.into())).await?;
             }
+            Some(Ok(Ok(frame)))=diagnostics.join_next(), if !diagnostics.is_empty()=>{
+                socket.send(Message::Text(frame.into())).await?;
+            }
             Some(body)=health_events.recv()=>{socket.send(Message::Text(envelope("health.result",body)?.into())).await?;}
             _=heartbeat.tick()=>{socket.send(Message::Text(envelope("agent.heartbeat",json!({"agent_version":env!("CARGO_PKG_VERSION")}))?.into())).await?;}
             _=outbox.tick()=>{
@@ -757,6 +764,13 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.processes.prepare"=>{
                                 let reply=process_control.prepare(envelope.body)?;
                                 socket.send(Message::Text(reply.into())).await?;
+                            }
+                            "agent.network.diagnostics.query"=>{
+                                let request:crate::network_diagnostics::Query=serde_json::from_value(envelope.body)?;
+                                if diagnostics.is_empty(){
+                                    let target=request.resolve(probes,&health);
+                                    diagnostics.spawn(request.reply(target,cfg.ca_pem.clone()));
+                                }
                             }
                             "agent.network.sockets.query"=>{
                                 let request=serde_json::from_value(envelope.body)?;

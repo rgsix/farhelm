@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/network-timeline.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "device_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "agent",
+          "probe",
+          "health",
+          "route",
+          "mapping",
+          "service"
+        ]
+      },
+      "maxItems": 6
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "enum": [
+              "agent",
+              "probe",
+              "health",
+              "route",
+              "mapping",
+              "service"
+            ]
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "source",
+          "at",
+          "subject",
+          "state"
+        ]
+      },
+      "maxItems": 100
+    }
+  },
+  "required": [
+    "v",
+    "device_id",
+    "sources",
+    "items"
+  ]
+}

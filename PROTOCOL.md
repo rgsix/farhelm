@@ -192,3 +192,9 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 协商 `X-Farhelm-Network-Sockets: v1` 后，服务端可在当前会话发起 `agent.network.sockets.query`，包含 UUID request_id 和 peers。只有 Web 对端请求且通过授权才置 true。Agent 用 `agent.network.sockets.result` 从 seq 0 连续回复 owners、sockets、end。每帧含信封最多 65536 字节，最多 1024 行。进程引用与该连接的进程采集代次相同。套接字行依次为协议号、本地 IP、端口、内核状态、对端 IP、对端端口、当前与最大监听队列、所有者下标列表。peers 为 false 时对端 IP 为 null，端口位只传有无对端的 0 或 1。end 表明失败来源、归属权限、部分归属、截断和耗时。连接替换或超时丢弃未完成数据，不重放。详见 `network-socket-envelope`。
 
 `/devices/:id/network/listeners`、`/listeners/:ref`、`/connections/{summary,ports,processes,peers}` 返回 `network-sockets`。明细须指定 snapshot。列表可传 page、limit、protocol、port、scope、family、state、sort、desc。监听搜索 q 仅匹配可见字段。同端口汇总不能认定唯一监听进程。Agent 快照内存保留最多 60 秒、4 份、序列化总量 16 MiB。读取审计仅记录视图。
+
+### 即时诊断与时间线
+
+协商 `X-Farhelm-Network-Diagnostics: v1`。POST `/devices/:id/network/diagnostics` 接受 `network-diagnostic-request`。kind 为 probe 时 target 是已启用配置的十进制下标字符串 0–4，为 health 时是已启用 TCP 或 HTTP 检查 UUID。必须携带对应 revision。服务端和 Agent 分别从当前配置解析，不传递 URL、端口、正文或凭据。一次请求一个目标，每设备同时一项。`agent.network.diagnostics.query/result` 使用 `network-diagnostic-envelope`。普通 TLS 校验与 HTTP 请求分别建连，HTTP 耗时含新连接时间。IP 字面量跳过 DNS。HTTP 响应和业务预期分开判断。未测阶段没有数据。即时结果独立于周期健康阈值。
+
+15 秒无确认、中断或服务重启记 unknown，不重试。GET 同路径和 `/:run` 取最近 7 天脱敏结果，见 `network-diagnostics`。GET `/network/timeline` 可按 source 过滤，最多 100 条。已有探测、断线按原保留策略读取。新增业务状态、Agent 或 SSH 路径、管理员映射变化保留 30 天。服务请求按服务及审计可见范围裁剪。见 `network-timeline`。两者只开放 Web 会话。

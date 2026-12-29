@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "agent.network.diagnostics.query",
+  "body": {
+    "request_id": "12772345-7734-4b64-ac04-9932ccdae98a",
+    "kind": "probe",
+    "revision": 1,
+    "target": "0"
+  }
+}

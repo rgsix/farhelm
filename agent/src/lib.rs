@@ -15,6 +15,7 @@ pub mod metrics;
 mod netlink;
 pub mod network;
 mod network_details;
+mod network_diagnostics;
 pub mod network_probes;
 mod network_sockets;
 mod processes;

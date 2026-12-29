@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "supported": true,
+  "items": [
+    {
+      "id": "12772345-7734-4b64-ac04-9932ccdae98a",
+      "kind": "probe",
+      "revision": 1,
+      "target": "0",
+      "state": "unknown",
+      "started_at": 1,
+      "finished_at": 2,
+      "stages": []
+    }
+  ]
+}

@@ -64,6 +64,11 @@ import {
   socketViews,
   projectSockets,
 } from "./network-sockets.js";
+import {
+  registerDiagnostics,
+  DiagnosticSession,
+} from "./network-diagnostics.js";
+import { timeline, trimNetwork } from "./network-timeline.js";
 import { NetworkDetails } from "./network-details.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { ServiceSession, serviceUnit } from "./service-session.js";
@@ -161,6 +166,7 @@ interface Connection {
   disk: boolean;
   files?: FileSession;
   services?: ServiceSession;
+  diagnostics?: DiagnosticSession;
   netSockets?: SocketSession;
   netDetails?: NetworkDetails;
   processes?: ProcessSession;
@@ -1939,6 +1945,29 @@ export async function buildServer(config: ServerConfig) {
         return { device_id: id, ...projectSockets(snapshot, after.user, q) };
       });
     }
+  registerDiagnostics(app, {
+    store,
+    rate,
+    access(req) {
+      const { id, user, c, ssh } = networkAccess(req, "network.diagnose");
+      return {
+        id,
+        user,
+        session: ssh ? undefined : c?.diagnostics,
+        online: !!c,
+      };
+    },
+    probe: networkProbes.config,
+    health: health.snapshot,
+    storage: availableStorage,
+  });
+  app.get(networkPath + "/timeline", async (req, reply) => {
+    const { id, user } = networkAccess(req, "devices.read");
+    if (user.api_token_id) fail(403, "PERMISSION_DENIED");
+    rate.check("network-timeline:" + user.id, 60);
+    reply.header("Cache-Control", "no-store");
+    return timeline(store, user, id, req.query);
+  });
   const sshProcesses = new SshProcesses();
   function processAccess(req: FastifyRequest) {
     const user = permitted(req, "processes.read");
@@ -3194,6 +3223,12 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-service-verify"] === "v1",
               )
             : undefined,
+        diagnostics:
+          req.headers["x-farhelm-network-diagnostics"] === "v1"
+            ? new DiagnosticSession((body) =>
+                send(c, "agent.network.diagnostics.query", body),
+              )
+            : undefined,
         netSockets:
           req.headers["x-farhelm-network-sockets"] === "v1"
             ? new SocketSession((body) =>
@@ -3261,6 +3296,7 @@ export async function buildServer(config: ServerConfig) {
         if (old.services) serviceControl.close(old.services);
         old.files?.close();
         old.services?.close();
+        old.diagnostics?.close();
         old.netSockets?.close();
         old.processes?.close();
       }
@@ -3272,6 +3308,7 @@ export async function buildServer(config: ServerConfig) {
         if (c.services) serviceControl.close(c.services);
         c.files?.close();
         c.services?.close();
+        c.diagnostics?.close();
         c.netSockets?.close();
         c.processes?.close();
         if (connections.get(auth.id) === c) {
@@ -3458,6 +3495,10 @@ export async function buildServer(config: ServerConfig) {
           ) {
             if (!c.ready || !c.processes) fail(400, "PROCESSES_NOT_NEGOTIATED");
             c.processes.receive(b);
+          } else if (env.type === "agent.network.diagnostics.result") {
+            if (!c.ready || !c.diagnostics)
+              fail(400, "DIAGNOSTICS_NOT_NEGOTIATED");
+            c.diagnostics.receive(b);
           } else if (env.type === "agent.network.sockets.result") {
             if (!c.ready || !c.netSockets)
               fail(400, "NETWORK_SOCKETS_NOT_NEGOTIATED");
@@ -3610,6 +3651,7 @@ export async function buildServer(config: ServerConfig) {
     try {
       const now = Date.now();
       ++ticks;
+      if (ticks % 60 === 1) trimNetwork(store, now);
       processControl.tick(now);
       serviceControl.tick(now);
       fileControl.tick(now);

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/network-diagnostics.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "supported": {
+      "type": "boolean"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "probe",
+              "health"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^([0-4]|[a-f0-9-]{36})$"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "complete",
+              "unknown",
+              "timeout",
+              "unavailable",
+              "changed"
+            ]
+          },
+          "started_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "stage": {
+                  "enum": [
+                    "dns",
+                    "tcp",
+                    "tls",
+                    "http",
+                    "health"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "enum": [
+                    "OK",
+                    "DNS_FAILED",
+                    "CONNECT_FAILED",
+                    "TLS_FAILED",
+                    "HTTP_REQUEST_FAILED",
+                    "HTTP_RESPONSE",
+                    "HTTP_STATUS_MISMATCH",
+                    "HTTP_BODY_LIMIT",
+                    "HTTP_BODY_MISMATCH",
+                    "HTTP_BODY_FAILED"
+                  ]
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 15000
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 599
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "stage",
+                "ok",
+                "reason",
+                "duration_ms",
+                "status"
+              ]
+            },
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "revision",
+          "target",
+          "state",
+          "started_at",
+          "finished_at",
+          "stages"
+        ]
+      },
+      "maxItems": 30
+    }
+  },
+  "required": [
+    "v",
+    "supported",
+    "items"
+  ]
+}

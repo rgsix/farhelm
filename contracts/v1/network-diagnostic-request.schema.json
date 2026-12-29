@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/network-diagnostic-request.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "kind": {
+      "enum": [
+        "probe",
+        "health"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^([0-4]|[a-f0-9-]{36})$"
+    }
+  },
+  "required": [
+    "v",
+    "kind",
+    "revision",
+    "target"
+  ]
+}
