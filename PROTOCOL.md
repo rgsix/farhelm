@@ -198,3 +198,7 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 协商 `X-Farhelm-Network-Diagnostics: v1`。POST `/devices/:id/network/diagnostics` 接受 `network-diagnostic-request`。kind 为 probe 时 target 是已启用配置的十进制下标字符串 0–4，为 health 时是已启用 TCP 或 HTTP 检查 UUID。必须携带对应 revision。服务端和 Agent 分别从当前配置解析，不传递 URL、端口、正文或凭据。一次请求一个目标，每设备同时一项。`agent.network.diagnostics.query/result` 使用 `network-diagnostic-envelope`。普通 TLS 校验与 HTTP 请求分别建连，HTTP 耗时含新连接时间。IP 字面量跳过 DNS。HTTP 响应和业务预期分开判断。未测阶段没有数据。即时结果独立于周期健康阈值。
 
 15 秒无确认、中断或服务重启记 unknown，不重试。GET 同路径和 `/:run` 取最近 7 天脱敏结果，见 `network-diagnostics`。GET `/network/timeline` 可按 source 过滤，最多 100 条。已有探测、断线按原保留策略读取。新增业务状态、Agent 或 SSH 路径、管理员映射变化保留 30 天。服务请求按服务及审计可见范围裁剪。见 `network-timeline`。两者只开放 Web 会话。
+
+### SSH 网络采集
+
+纯 SSH 设备显式 POST `/devices/:id/network/collect`，请求体 `{"v":1}`，返回 `network-sockets` 统计。固定 Linux 命令仅传本地端点、状态、对端是否已设置和有限的可见 PID 关联。无对端详情、进程实例跳转或主动诊断。快照按连接配置与路由版本隔离，5 分钟过期。网卡仍走既有 SSH 资源快照。GET 不登录目标，Agent 不自动切换至 SSH。

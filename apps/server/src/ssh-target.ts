@@ -2,6 +2,7 @@ import { createHash, createPrivateKey } from "node:crypto";
 import type { SshScriptIo } from "./script-io.js";
 import { diskInventoryCommand } from "./mount-inventory.js";
 import { serviceCommand, type SshServiceRequest } from "./ssh-services.js";
+import { SSH_NETWORK_COMMAND } from "./ssh-network.js";
 import { SSH_PROCESSES_COMMAND } from "./ssh-processes.js";
 import { SSH_METRICS_COMMAND } from "./ssh-metrics.js";
 import { SCRIPT_OUTPUT_LIMIT } from "./device-scripts.js";
@@ -201,30 +202,36 @@ export class SshTargets {
   }
   readSnapshot(
     config: SshTargetConfig,
-    kind: "disk" | "metrics" | "processes" | SshServiceRequest,
+    kind: "disk" | "metrics" | "processes" | "network" | SshServiceRequest,
   ): Promise<string> {
     const command =
       typeof kind === "object"
         ? serviceCommand(kind)
         : kind === "disk"
           ? diskInventoryCommand
-          : kind === "processes"
-            ? SSH_PROCESSES_COMMAND
-            : SSH_METRICS_COMMAND;
+          : kind === "network"
+            ? SSH_NETWORK_COMMAND
+            : kind === "processes"
+              ? SSH_PROCESSES_COMMAND
+              : SSH_METRICS_COMMAND;
     const cap =
-      typeof kind === "object"
-        ? kind.kind === "inventory"
-          ? 4 * 1024 * 1024
-          : kind.kind === "logs"
-            ? 1024 * 1024
-            : 65536
-        : 65536;
+      kind === "network"
+        ? 2 * 1024 * 1024
+        : typeof kind === "object"
+          ? kind.kind === "inventory"
+            ? 4 * 1024 * 1024
+            : kind.kind === "logs"
+              ? 1024 * 1024
+              : 65536
+          : 65536;
     const prefix =
-      typeof kind === "object"
-        ? "SERVICE"
-        : kind === "disk"
-          ? "DISK"
-          : "METRICS";
+      kind === "network"
+        ? "NETWORK"
+        : typeof kind === "object"
+          ? "SERVICE"
+          : kind === "disk"
+            ? "DISK"
+            : "METRICS";
     return new Promise((resolve, reject) => {
       const client = this.client();
       let done = false,

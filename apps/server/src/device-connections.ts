@@ -597,6 +597,7 @@ export function registerDeviceConnections(
         | "disk"
         | "metrics"
         | "processes"
+        | "network"
         | import("./ssh-services.js").SshServiceRequest,
     ) {
       const selected = routeTargets(id),

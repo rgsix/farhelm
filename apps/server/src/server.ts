@@ -77,6 +77,7 @@ import { FileSession } from "./file-session.js";
 import { registerFiles } from "./files.js";
 import { validateFileOutcome } from "./file-transfers.js";
 import { registerServices } from "./services.js";
+import { SshNetwork } from "./ssh-network.js";
 import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
 import { ResourceSession } from "./resource-details.js";
@@ -1925,6 +1926,58 @@ export async function buildServer(config: ServerConfig) {
     networkAccess(req);
     return { ...result, storage: metricHistory.state };
   });
+  const sshNetwork = new SshNetwork();
+  function sshNetworkKey(id: string) {
+    const revision = db
+      .prepare("SELECT revision FROM device_connections WHERE device_id=?")
+      .get(id)?.revision;
+    if (revision == null) fail(409, "SSH_NOT_CONFIGURED");
+    return id + "/" + revision + "/" + networkRoutes.current(id).revision;
+  }
+  app.post(networkPath + "/collect", async (req, reply) => {
+    const { user, id, ssh } = networkAccess(req);
+    if (!ssh) fail(409, "SSH_ONLY");
+    const b = object(req.body);
+    version(b);
+    keys(b, ["v"]);
+    keys(object(req.query), []);
+    rate.check("network-collect:" + id, 12);
+    const key = sshNetworkKey(id);
+    store.audit("device.network_requested", user.id, id, null, {
+      view: "collect",
+    });
+    const snapshot = await sshNetwork
+      .collect(key, () => deviceConnections.readSnapshot(id, "network"))
+      .catch((e) => {
+        if (e instanceof ApiError) throw e;
+        const code = e instanceof Error ? e.message : "";
+        fail(
+          409,
+          [
+            "SSH_HOST_KEY_MISMATCH",
+            "SSH_AUTH_FAILED",
+            "SSH_CONNECT_FAILED",
+            "NETWORK_COLLECTION_TIMEOUT",
+            "NETWORK_OUTPUT_LIMIT",
+          ].includes(code)
+            ? code
+            : "NETWORK_READ_FAILED",
+        );
+      });
+    apiTokens.revalidate(req);
+    const after = networkAccess(req);
+    if (!after.ssh || key !== sshNetworkKey(id))
+      fail(409, "DEVICE_CONNECTION_CHANGED");
+    reply.header("Cache-Control", "no-store");
+    return {
+      device_id: id,
+      ...projectSockets(
+        snapshot,
+        after.user,
+        socketQuery(after.user, "connections/summary", {}),
+      ),
+    };
+  });
   for (const view of socketViews)
     for (const suffix of view === "listeners" ? ["", "/:ref"] : [""]) {
       app.get(networkPath + "/" + view + suffix, async (req, reply) => {
@@ -1932,7 +1985,18 @@ export async function buildServer(config: ServerConfig) {
         const q = socketQuery(user, view, req.query, (req.params as any).ref);
         rate.check("network-sockets:" + user.id, 150);
         reply.header("Cache-Control", "no-store");
-        if (ssh) fail(409, "NETWORK_COLLECT_REQUIRED");
+        if (ssh) {
+          if (view === "connections/peers")
+            fail(409, "NETWORK_PEERS_UNAVAILABLE");
+          return {
+            device_id: id,
+            ...projectSockets(
+              sshNetwork.read(sshNetworkKey(id), q.snapshot),
+              user,
+              q,
+            ),
+          };
+        }
         if (!c) fail(409, "AGENT_OFFLINE");
         if (!c.netSockets) fail(409, "NETWORK_AGENT_UPDATE_REQUIRED");
         const peers = view === "connections/peers";
@@ -3651,6 +3715,7 @@ export async function buildServer(config: ServerConfig) {
     try {
       const now = Date.now();
       ++ticks;
+      sshNetwork.expire();
       if (ticks % 60 === 1) trimNetwork(store, now);
       processControl.tick(now);
       serviceControl.tick(now);
