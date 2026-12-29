@@ -1,4 +1,5 @@
 import type { AuditEntry } from "./api/types";
+import { outcomeLabels, type ProcessOutcome } from "./processes";
 import { formatTime, statusLabels } from "./model";
 
 export const auditActionLabels: Record<string, string> = {
@@ -44,6 +45,8 @@ export const auditActionLabels: Record<string, string> = {
   "enrollment.created": "生成 Agent 安装凭据",
   "device.enrolled": "注册设备",
   "device.revoked": "撤销设备",
+  "process.signal_requested": "请求结束单个进程",
+  "process.unconfirmed": "进程结束结果未确认",
   "task.created": "创建命令任务",
   "task.cancel_requested": "请求取消任务",
   "output.viewed": "读取任务输出",
@@ -111,6 +114,11 @@ export const auditActionLabels: Record<string, string> = {
   "user.password_change_failed": "本人改密验证失败",
 };
 const labels: Record<string, string> = {
+  pid: "进程编号",
+  signal: "信号",
+  target: "进程实例",
+  uid: "运行用户 ID",
+  outcome: "核验结果",
   owner_username: "映射创建人账号",
   mapping_id: "映射 ID",
   source_address: "客户端来源 IP",
@@ -393,6 +401,21 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (entry.action === "process.signal_requested")
+    return (
+      (detail.signal === "Kill" ? "强制结束" : "请求结束") +
+      " " +
+      detail.name +
+      " · PID " +
+      detail.pid +
+      " · " +
+      detail.reason
+    );
+  if (
+    typeof payload.outcome === "string" &&
+    Object.hasOwn(outcomeLabels, payload.outcome)
+  )
+    return outcomeLabels[payload.outcome as ProcessOutcome];
   if (entry.action === "user.login_failed")
     return `尝试账号：${String(detail.username ?? "未记录")}（未认证）`;
   if (Array.isArray(detail.argv))

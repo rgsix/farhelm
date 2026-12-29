@@ -8,6 +8,8 @@ import {
   nextTick,
 } from "vue";
 import type { Device, User } from "../api/types";
+import ProcessActions from "./ProcessActions.vue";
+import type { ProcessOutcome } from "../processes";
 import { api, ApiError } from "../api/client";
 import { diskBytes, diskPercent } from "../disk";
 import { formatTime, hasPermission } from "../model";
@@ -93,6 +95,34 @@ const number = (value: number | null) =>
 const bytes = (n: number | null) => (n === null ? "—" : diskBytes(n));
 const percent = (n: number | null, total: number | null) =>
   n === null || !total ? "—" : diskPercent(n, total) + "%";
+const exited = ref<{
+  ref: string;
+  name: string;
+  pid: number;
+  task: string;
+  known: Set<string>;
+}>();
+function freeze(value: boolean) {
+  frozen.value = value;
+  if (value) stop();
+  else schedule();
+}
+function settled(outcome: ProcessOutcome, task: string) {
+  if (outcome === "exited" && current.value) {
+    const r = current.value;
+    exited.value = {
+      ref: r.ref,
+      pid: r.pid,
+      name: r.name,
+      task,
+      known: new Set(page.value?.items.map((item) => item.ref)),
+    };
+    clearDetail();
+    offset.value = 0;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => load(), 4200);
+  }
+}
 function clearDetail() {
   detail.value = undefined;
   selected.value = "";
@@ -273,6 +303,7 @@ watch(seconds, () => {
 watch([online, base, ssh, allowed], () => {
   stop();
   page.value = undefined;
+  exited.value = undefined;
   offset.value = 0;
   clearDetail();
   error.value = "";
@@ -367,6 +398,26 @@ onBeforeUnmount(() => {
         正在建立 CPU 采样基线，缺失值显示为 —
       </p>
     </div>
+    <div v-if="exited" class="notice neutral line split" role="status">
+      <span
+        >{{ exited.name }} · PID {{ exited.pid }} 已核验原进程退出。<span
+          v-if="
+            page?.items.some(
+              (r) => r.name === exited?.name && !exited?.known.has(r.ref),
+            )
+          "
+          >出现新的同名进程，可能被自动拉起。</span
+        ></span
+      >
+      <button
+        v-if="performance"
+        class="text-button"
+        @click="emit('performance')"
+      >
+        查看最新性能 ›
+      </button>
+      <button class="text-button" @click="exited = undefined">关闭</button>
+    </div>
     <div v-if="page" class="layout" :class="{ inspect: current }">
       <div class="panel inventory">
         <fieldset class="line filters" :disabled="frozen">
@@ -415,7 +466,7 @@ onBeforeUnmount(() => {
           v-for="r in page.items"
           :key="r.ref"
           :aria-pressed="selected === r.ref"
-          :disabled="frozen"
+          :disabled="frozen || r.ref === exited?.ref"
           @click="choose(r)"
         >
           <span class="name"
@@ -587,6 +638,19 @@ onBeforeUnmount(() => {
               : "当前账号仅可查看进程。"
           }}
         </p>
+        <ProcessActions
+          v-else
+          :key="current.ref"
+          :base="base"
+          :device-name="device.name"
+          :row="current"
+          :stale="stale || busy"
+          :can-force="
+            hasPermission(user, 'processes.force_terminate', device.id)
+          "
+          @freeze="freeze"
+          @settled="settled"
+        />
         <button
           v-if="performance"
           class="text-button"

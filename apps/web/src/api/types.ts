@@ -237,25 +237,40 @@ export interface TaskEvent {
   at: number;
   payload: unknown;
 }
-export interface Task {
+export type Task = {
   actor_username?: string | null;
   device_name?: string | null;
   task_id: string;
   device_id: string;
   actor_id: string;
-  action: "exec";
-  argv: string[];
-  cwd: string;
   created_at: number;
   expires_at: number;
-  timeout_ms: number;
-  max_output_bytes: number;
   payload_hash: string;
   status: TaskStatus;
-  result: TaskResult | null;
   events?: TaskEvent[];
   cancel_requested?: boolean | number;
-}
+} & (
+  | {
+      action: "exec";
+      argv: string[];
+      cwd: string;
+      timeout_ms: number;
+      max_output_bytes: number;
+      result: TaskResult | null;
+    }
+  | {
+      action: "process.signal";
+      target: string;
+      pid: number;
+      signal: "Term" | "Kill";
+      result:
+        | (Pick<
+            TaskResult,
+            "status" | "started_at" | "finished_at" | "audit_complete"
+          > & { outcome: import("../processes").ProcessOutcome })
+        | null;
+    }
+);
 export interface AuditEntry {
   actor_username?: string | null;
   device_name?: string | null;

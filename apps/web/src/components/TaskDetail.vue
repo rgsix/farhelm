@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { Task, User } from "../api/types";
 import ActorIdentity from "./ActorIdentity.vue";
+import { outcomeLabels } from "../processes";
 import { api } from "../api/client";
 import {
   canExecute,
@@ -38,6 +39,7 @@ watch(
 );
 const cancelAllowed = computed(
   () =>
+    props.task.action === "exec" &&
     canExecute(props.user, props.task.device_id) &&
     (props.user.role === "admin" || props.user.id === props.task.actor_id) &&
     !terminalStates.has(props.task.status),
@@ -66,6 +68,7 @@ async function cancel() {
   }
 }
 async function readOutput(stream: "stdout" | "stderr") {
+  if (props.task.action !== "exec") return;
   const artifact = props.task.result?.[stream];
   if (!artifact?.sha256 || loadingOutput.value) return;
   const generation = outputGeneration;
@@ -114,132 +117,166 @@ async function readOutput(stream: "stdout" | "stderr") {
         ×
       </button>
     </div>
-    <div v-if="task.status === 'UNKNOWN'" class="notice warning">
-      <strong>执行结果不确定</strong
-      ><br />原命令可能已生效，禁止盲目重跑。请核对设备与原始证据后再决定是否创建新任务
-    </div>
-    <div
-      v-if="
-        task.result?.cleanup === 'unconfirmed' &&
-        (!compact || task.status === 'UNKNOWN')
-      "
-      class="notice warning"
-    >
-      无法确认全部进程清理。即使控制连接恢复，也不能据此认为命令或后代进程已停止
-    </div>
-    <dl v-if="!compact" class="detail-grid">
-      <dt>任务 ID</dt>
-      <dd class="mono">{{ task.task_id }}</dd>
-      <dt>设备 ID</dt>
-      <dd class="mono">{{ task.device_id }}</dd>
-      <dt>平台操作人</dt>
-      <dd>
-        <ActorIdentity :id="task.actor_id" :username="task.actor_username" />
-      </dd>
-      <dt>程序与参数</dt>
-      <dd>
-        <pre class="inline-code">{{ JSON.stringify(task.argv, null, 2) }}</pre>
-      </dd>
-      <dt>工作目录</dt>
-      <dd class="mono">{{ task.cwd }}</dd>
-      <dt>创建时间</dt>
-      <dd>{{ formatTime(task.created_at) }}</dd>
-      <dt>排队截止</dt>
-      <dd>{{ formatTime(task.expires_at) }}</dd>
-      <dt>执行超时</dt>
-      <dd>{{ task.timeout_ms === 0 ? "不限时" : task.timeout_ms + " ms" }}</dd>
-      <dt>输出硬上限</dt>
-      <dd>{{ formatBytes(task.max_output_bytes) }}</dd>
-      <dt>不可变请求哈希</dt>
-      <dd class="mono hash">{{ task.payload_hash }}</dd>
-    </dl>
-    <div class="result-summary">
-      <div>
-        <span>退出码</span><strong>{{ task.result?.exit_code ?? "—" }}</strong>
-      </div>
-      <div>
-        <span>审计完整性</span
-        ><strong
-          :class="task.result?.audit_complete === false ? 'text-danger' : ''"
-          >{{
-            task.result == null
-              ? "待完成"
-              : task.result.audit_complete
-                ? "完整"
-                : "不完整"
-          }}</strong
-        >
-      </div>
-      <div>
-        <span>结束时间</span
-        ><strong class="small">{{
-          formatTime(task.result?.finished_at)
-        }}</strong>
-      </div>
-    </div>
-    <div v-if="task.result?.audit_complete === false" class="notice danger">
-      审计记录不完整。已捕获输出不代表全部输出，请核对以下原因与清理状态
-    </div>
-    <p v-if="compact && task.result?.reason" class="field-hint">
-      结束原因 · {{ task.result.reason }}
-    </p>
-    <dl v-if="task.result && !compact" class="detail-grid compact">
-      <dt>开始时间</dt>
-      <dd>{{ formatTime(task.result.started_at) }}</dd>
-      <dt>结束原因</dt>
-      <dd class="mono">{{ task.result.reason ?? "无" }}</dd>
-      <dt>清理证据</dt>
+    <dl v-if="task.action === 'process.signal'" class="detail-grid">
+      <dt>操作</dt>
       <dd>
         {{
-          task.result.cleanup === "process_group"
-            ? "进程组已处理（不保证逃逸后代）"
-            : task.result.cleanup === "not_started"
-              ? "尚未启动进程"
-              : "未确认"
+          task.signal === "Term" ? "请求结束 · SIGTERM" : "强制结束 · SIGKILL"
         }}
       </dd>
+      <dt>选中进程</dt>
+      <dd>PID {{ task.pid }} · {{ task.target }}</dd>
+      <dt>设备</dt>
+      <dd>{{ task.device_name || task.device_id }}</dd>
+      <dt>操作人</dt>
+      <dd>{{ task.actor_username || task.actor_id }}</dd>
+      <dt>任务 ID</dt>
+      <dd class="mono">{{ task.task_id }}</dd>
+      <dt>提交时间</dt>
+      <dd>{{ formatTime(task.created_at) }}</dd>
+      <dt>核验结果</dt>
+      <dd>
+        {{
+          task.result ? outcomeLabels[task.result.outcome] : "等待 Agent 回执"
+        }}
+      </dd>
+      <dt>结束时间</dt>
+      <dd>{{ formatTime(task.result?.finished_at) }}</dd>
     </dl>
-    <div v-if="error" class="notice danger" role="alert">{{ error }}</div>
-    <div
-      v-for="stream in ['stdout', 'stderr'] as const"
-      :key="stream"
-      class="output-section"
-    >
-      <div class="output-heading">
-        <h3>
-          {{
-            compact ? (stream === "stdout" ? "标准输出" : "错误输出") : stream
-          }}
-        </h3>
-        <span class="muted small">{{
-          task.result?.[stream]?.size != null
-            ? formatBytes(task.result[stream]!.size)
-            : "暂无输出对象"
-        }}</span
-        ><button
-          class="button small secondary"
-          :disabled="!task.result?.[stream]?.sha256 || !!loadingOutput"
-          @click="readOutput(stream)"
-        >
-          {{ loadingOutput === stream ? "读取中…" : "读取输出 · 留痕" }}
-        </button>
+    <template v-else>
+      <div v-if="task.status === 'UNKNOWN'" class="notice warning">
+        <strong>执行结果不确定</strong
+        ><br />原命令可能已生效，禁止盲目重跑。请核对设备与原始证据后再决定是否创建新任务
       </div>
-      <pre class="output-text" :data-stream="stream">{{
-        output[stream]?.text || (output[stream] ? "（空输出）" : "输出尚未读取")
-      }}</pre>
-      <p v-if="output[stream]" class="field-hint">
-        已核对对象大小与 SHA-256 · {{ task.result?.[stream]?.sha256 }}
+      <div
+        v-if="
+          task.result?.cleanup === 'unconfirmed' &&
+          (!compact || task.status === 'UNKNOWN')
+        "
+        class="notice warning"
+      >
+        无法确认全部进程清理。即使控制连接恢复，也不能据此认为命令或后代进程已停止
+      </div>
+      <dl v-if="!compact" class="detail-grid">
+        <dt>任务 ID</dt>
+        <dd class="mono">{{ task.task_id }}</dd>
+        <dt>设备 ID</dt>
+        <dd class="mono">{{ task.device_id }}</dd>
+        <dt>平台操作人</dt>
+        <dd>
+          <ActorIdentity :id="task.actor_id" :username="task.actor_username" />
+        </dd>
+        <dt>程序与参数</dt>
+        <dd>
+          <pre class="inline-code">{{
+            JSON.stringify(task.argv, null, 2)
+          }}</pre>
+        </dd>
+        <dt>工作目录</dt>
+        <dd class="mono">{{ task.cwd }}</dd>
+        <dt>创建时间</dt>
+        <dd>{{ formatTime(task.created_at) }}</dd>
+        <dt>排队截止</dt>
+        <dd>{{ formatTime(task.expires_at) }}</dd>
+        <dt>执行超时</dt>
+        <dd>
+          {{ task.timeout_ms === 0 ? "不限时" : task.timeout_ms + " ms" }}
+        </dd>
+        <dt>输出硬上限</dt>
+        <dd>{{ formatBytes(task.max_output_bytes) }}</dd>
+        <dt>不可变请求哈希</dt>
+        <dd class="mono hash">{{ task.payload_hash }}</dd>
+      </dl>
+      <div class="result-summary">
+        <div>
+          <span>退出码</span
+          ><strong>{{ task.result?.exit_code ?? "—" }}</strong>
+        </div>
+        <div>
+          <span>审计完整性</span
+          ><strong
+            :class="task.result?.audit_complete === false ? 'text-danger' : ''"
+            >{{
+              task.result == null
+                ? "待完成"
+                : task.result.audit_complete
+                  ? "完整"
+                  : "不完整"
+            }}</strong
+          >
+        </div>
+        <div>
+          <span>结束时间</span
+          ><strong class="small">{{
+            formatTime(task.result?.finished_at)
+          }}</strong>
+        </div>
+      </div>
+      <div v-if="task.result?.audit_complete === false" class="notice danger">
+        审计记录不完整。已捕获输出不代表全部输出，请核对以下原因与清理状态
+      </div>
+      <p v-if="compact && task.result?.reason" class="field-hint">
+        结束原因 · {{ task.result.reason }}
       </p>
-      <p v-if="output[stream]?.truncated" class="field-hint">
-        仅预览前 64 KiB；完整对象共
-        {{ formatBytes(output[stream]!.bytes) }}，已校验
-        SHA-256，预览截断不代表审计丢失
+      <dl v-if="task.result && !compact" class="detail-grid compact">
+        <dt>开始时间</dt>
+        <dd>{{ formatTime(task.result.started_at) }}</dd>
+        <dt>结束原因</dt>
+        <dd class="mono">{{ task.result.reason ?? "无" }}</dd>
+        <dt>清理证据</dt>
+        <dd>
+          {{
+            task.result.cleanup === "process_group"
+              ? "进程组已处理（不保证逃逸后代）"
+              : task.result.cleanup === "not_started"
+                ? "尚未启动进程"
+                : "未确认"
+          }}
+        </dd>
+      </dl>
+      <div v-if="error" class="notice danger" role="alert">{{ error }}</div>
+      <div
+        v-for="stream in ['stdout', 'stderr'] as const"
+        :key="stream"
+        class="output-section"
+      >
+        <div class="output-heading">
+          <h3>
+            {{
+              compact ? (stream === "stdout" ? "标准输出" : "错误输出") : stream
+            }}
+          </h3>
+          <span class="muted small">{{
+            task.result?.[stream]?.size != null
+              ? formatBytes(task.result[stream]!.size)
+              : "暂无输出对象"
+          }}</span
+          ><button
+            class="button small secondary"
+            :disabled="!task.result?.[stream]?.sha256 || !!loadingOutput"
+            @click="readOutput(stream)"
+          >
+            {{ loadingOutput === stream ? "读取中…" : "读取输出 · 留痕" }}
+          </button>
+        </div>
+        <pre class="output-text" :data-stream="stream">{{
+          output[stream]?.text ||
+          (output[stream] ? "（空输出）" : "输出尚未读取")
+        }}</pre>
+        <p v-if="output[stream]" class="field-hint">
+          已核对对象大小与 SHA-256 · {{ task.result?.[stream]?.sha256 }}
+        </p>
+        <p v-if="output[stream]?.truncated" class="field-hint">
+          仅预览前 64 KiB；完整对象共
+          {{ formatBytes(output[stream]!.bytes) }}，已校验
+          SHA-256，预览截断不代表审计丢失
+        </p>
+      </div>
+      <p class="field-hint">
+        输出按纯文本展示；控制字符转义，无效 UTF-8
+        使用替代字符。每次读取都会记录审计
       </p>
-    </div>
-    <p class="field-hint">
-      输出按纯文本展示；控制字符转义，无效 UTF-8
-      使用替代字符。每次读取都会记录审计
-    </p>
+    </template>
     <div v-if="!compact && task.events?.length" class="timeline">
       <h3>持久化事件</h3>
       <div v-for="event in task.events" :key="event.event_id">

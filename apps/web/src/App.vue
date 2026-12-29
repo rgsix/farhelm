@@ -1834,7 +1834,13 @@ onBeforeUnmount(() => {
                             @click="selectTask(task.task_id)"
                           >
                             <strong class="mono">{{
-                              task.argv.join(" ")
+                              task.action === "process.signal"
+                                ? (task.signal === "Term"
+                                    ? "请求结束"
+                                    : "强制结束") +
+                                  " · PID " +
+                                  task.pid
+                                : task.argv.join(" ")
                             }}</strong
                             ><small class="mono">{{ task.task_id }}</small>
                           </button>

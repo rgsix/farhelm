@@ -1,5 +1,7 @@
 // Isolated Linux container, temporary TLS/state, synthetic processes only.
 import assert from "node:assert/strict";
+import { chromium, expect } from "@playwright/test";
+import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -23,6 +25,7 @@ const docker = (...args) =>
   }).trim();
 let server,
   auth,
+  browser,
   started = false;
 const password = randomUUID();
 async function call(path, payload, status = 200, key) {
@@ -104,6 +107,7 @@ try {
  /bin/sleep 180 & echo $! >/tmp/normal
  (trap '' TERM; exec /bin/sleep 180) & echo $! >/tmp/stubborn
  /bin/sleep 180 & echo $! >/tmp/sibling
+ (trap '' TERM; exec /bin/sleep 180) & echo $! >/tmp/web
  /usr/local/bin/farhelm-agent &
  wait
  `,
@@ -197,6 +201,74 @@ try {
     { v: 1, signal: "Term" },
     409,
   );
+  const webRow = pick("web");
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.FLEET_CHROMIUM_BIN
+      ? { executablePath: process.env.FLEET_CHROMIUM_BIN }
+      : {}),
+  });
+  const ui = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1440, height: 980 },
+  });
+  ui.setDefaultTimeout(10000);
+  const problems = [];
+  ui.on("pageerror", (e) => problems.push(e.message));
+  await ui.goto(
+    "https://127.0.0.1:" + port + "/#/devices/" + device.id + "/performance",
+  );
+  await ui.getByLabel("账号", { exact: true }).fill("admin");
+  await ui.getByLabel("密码", { exact: true }).fill(password);
+  const button = (name) => ui.getByRole("button", { name, exact: true });
+  await button("登录 →").click();
+  await button("查看当前进程 · 按内存").click();
+  await expect(ui.locator(".head .rss")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await ui
+    .locator(".processes .record")
+    .filter({
+      has: ui.locator(".pid", { hasText: new RegExp("^" + webRow.pid + "$") }),
+    })
+    .click();
+  await expect(ui.locator(".inspector")).toContainText(
+    "复制 PID " + webRow.pid,
+  );
+  mkdirSync(".test-output", { recursive: true });
+  for (const width of [1440, 390]) {
+    await ui.setViewportSize({ width, height: 940 });
+    assert.ok(
+      await ui
+        .locator(".processes")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      "processes fit " + width,
+    );
+    await ui
+      .locator(".processes")
+      .screenshot({ path: ".test-output/processes-" + width + ".png" });
+  }
+  await button("请求结束").click();
+  await expect(button("确认发送")).toBeDisabled();
+  await ui
+    .getByLabel("操作原因", { exact: true })
+    .fill("isolated browser test");
+  await button("确认发送").click();
+  await expect(button("强制结束")).toBeVisible({ timeout: 14000 });
+  await button("强制结束").click();
+  await ui.getByLabel("操作原因", { exact: true }).fill("stubborn fixture");
+  const confirm = ui.getByLabel("输入 PID " + webRow.pid + " 确认");
+  await confirm.fill(String(webRow.pid + 1));
+  await expect(button("确认强制结束")).toBeDisabled();
+  await confirm.fill(String(webRow.pid));
+  await button("确认强制结束").click();
+  await expect(ui.locator(".processes")).toContainText("已核验原进程退出", {
+    timeout: 12000,
+  });
+  await button("查看最新性能 ›").click();
+  await expect(ui).toHaveURL(/performance$/);
+  assert.deepEqual(problems, []);
   const log = await call("/audit");
   for (const a of log.audit.filter(
     (a) => a.action.startsWith("process.") || a.action.startsWith("task."),
@@ -204,7 +276,7 @@ try {
     assertValid("audit", a);
   assert.equal(
     log.audit.filter((a) => a.action === "process.signal_requested").length,
-    3,
+    5,
   );
   assertValid("tasks-response", await call("/tasks"));
   console.log(
@@ -213,6 +285,7 @@ try {
     "bounded process inspection, single-target signals, retries and audit",
   );
 } finally {
+  await browser?.close();
   if (started) docker("rm", "-f", name);
   await server?.app.close();
   rmSync(root, { recursive: true, force: true });

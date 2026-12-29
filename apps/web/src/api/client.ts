@@ -199,6 +199,14 @@ export class ApiClient {
         PROCESS_AGENT_UPDATE_REQUIRED:
           "当前 Agent 不支持进程快照，请升级 Agent。",
         PROCESS_READ_FAILED: "读取失败，请检查 Linux /proc 的可见范围。",
+        AGENT_OFFLINE: "Agent 离线，无法读取当前进程或执行操作。",
+        PROCESS_CONTROL_UNAVAILABLE:
+          "当前 Agent 无法安全操作进程，可能正在升级或未启用执行。",
+        PROCESS_PROTECTED: "进程受保护或运行账号不匹配。",
+        PROCESS_TARGET_CHANGED: "进程身份已变化或安全核验未通过，未发送信号。",
+        PROCESS_CONFIRMATION_EXPIRED: "本次确认已失效，请重新核验。",
+        PROCESS_TERM_REQUIRED: "请先核实正常结束后的进程状态。",
+        PROCESS_PID_MISMATCH: "输入的 PID 与选中进程不一致。",
         PROCESS_BUSY: "进程采集繁忙，请稍后重试。",
         PROCESS_TIMEOUT: "进程采集超时，请重新刷新。",
         SNAPSHOT_EXPIRED: "进程快照已过期，请重新采集。",

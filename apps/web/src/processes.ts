@@ -94,3 +94,11 @@ export function historyPath(points: Point[], field: "cpu" | "rss") {
   }
   return path;
 }
+
+export const outcomeLabels = {
+  exited: "已核验原进程退出",
+  running: "信号已发送，5 秒后原进程仍在运行",
+  not_sent: "未发送信号，目标已变化、确认已过期或操作受限",
+  unknown: "结果不确定，请勿重复操作",
+};
+export type ProcessOutcome = keyof typeof outcomeLabels;
