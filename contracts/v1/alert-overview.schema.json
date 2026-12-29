@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/alert-overview.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "active": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "devices": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "critical": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unacknowledged": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "recovered": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "kinds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": ["kind", "n"]
+      }
+    },
+    "devicesList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": ["device_id", "name", "n"]
+      },
+      "maxItems": 8
+    },
+    "buckets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "opened": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recovered": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": ["at", "opened", "recovered"]
+      },
+      "maxItems": 30
+    },
+    "recent": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": ["warning", "critical"]
+          },
+          "alert_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "event",
+          "severity",
+          "alert_id",
+          "kind",
+          "label",
+          "device_name"
+        ]
+      },
+      "maxItems": 10
+    },
+    "degraded": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "active",
+    "devices",
+    "critical",
+    "unacknowledged",
+    "recovered",
+    "kinds",
+    "devicesList",
+    "buckets",
+    "recent",
+    "degraded"
+  ]
+}

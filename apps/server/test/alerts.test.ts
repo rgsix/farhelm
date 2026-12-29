@@ -247,7 +247,21 @@ function apiSetup(t: test.TestContext) {
       payload,
     });
     assert.equal(res.statusCode, status, path + " " + res.body.slice(0, 300));
-    return res.json();
+    const result = res.json();
+    if (status === 200 && !payload && !path.startsWith("/alert-")) {
+      const route = path.split("?")[0]!;
+      assertValid(
+        route.endsWith("/alerts")
+          ? "alerts"
+          : route === "/alerts/overview"
+            ? "alert-overview"
+            : route === "/notifications"
+              ? "alert-inbox"
+              : "alert-detail",
+        result,
+      );
+    }
+    return result;
   };
   const start = Date.now();
   const sample = (kind: string, subject: string, v: number) =>

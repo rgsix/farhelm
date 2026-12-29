@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/alert.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "device_id": {
+      "type": "string"
+    },
+    "device_name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "rule_id": {
+      "type": "string"
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": ["device", "group", "all"]
+        },
+        "target": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "warning": {
+          "type": "number"
+        },
+        "critical": {
+          "type": ["number", "null"]
+        },
+        "recover": {
+          "type": "number"
+        },
+        "trigger_for": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recover_for": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "level": {
+          "enum": ["warning", "critical"]
+        },
+        "notify_recovery": {
+          "type": "boolean"
+        },
+        "repeat_minutes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "name",
+        "kind",
+        "scope",
+        "target",
+        "subject",
+        "priority",
+        "enabled",
+        "warning",
+        "critical",
+        "recover",
+        "trigger_for",
+        "recover_for",
+        "level",
+        "notify_recovery",
+        "repeat_minutes"
+      ]
+    },
+    "severity": {
+      "enum": ["warning", "critical"]
+    },
+    "first_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "opened_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "last_bad_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "value": {
+      "type": "number"
+    },
+    "peak": {
+      "type": "number"
+    },
+    "samples": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reason": {
+      "type": "string"
+    },
+    "ack_at": {
+      "type": ["integer", "null"]
+    },
+    "ack_by": {
+      "type": ["string", "null"]
+    },
+    "closed_at": {
+      "type": ["integer", "null"]
+    },
+    "disposition": {
+      "enum": [null, "recovered", "rule_changed", "target_removed"]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "muted": {
+      "type": "boolean"
+    },
+    "status": {
+      "enum": [
+        "active",
+        "observing",
+        "recovered",
+        "target_removed",
+        "rule_changed"
+      ]
+    },
+    "fresh": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "device_id",
+    "device_name",
+    "kind",
+    "subject",
+    "label",
+    "rule_id",
+    "rule",
+    "severity",
+    "first_at",
+    "opened_at",
+    "last_at",
+    "last_bad_at",
+    "value",
+    "peak",
+    "samples",
+    "reason",
+    "ack_at",
+    "ack_by",
+    "closed_at",
+    "disposition",
+    "revision",
+    "muted",
+    "status",
+    "fresh"
+  ]
+}

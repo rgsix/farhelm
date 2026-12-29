@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/alert-detail.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "alert": {
+      "$ref": "alert.schema.json"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": ["warning", "critical"]
+          },
+          "actor": {
+            "type": ["string", "null"]
+          },
+          "note": {
+            "type": "string"
+          },
+          "value": {
+            "type": ["number", "null"]
+          }
+        },
+        "required": ["id", "at", "event", "severity", "actor", "note", "value"]
+      },
+      "maxItems": 100
+    }
+  },
+  "required": ["v", "alert", "events"]
+}

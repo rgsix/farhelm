@@ -19,6 +19,10 @@ description: 使用 Farhelm API Token 巡检服务器系统与资源、查询设
 python3 <技能目录>/scripts/farhelm.py devices
 python3 <技能目录>/scripts/farhelm.py system DEVICE_ID
 python3 <技能目录>/scripts/farhelm.py metrics DEVICE_ID
+python3 <技能目录>/scripts/farhelm.py alert-overview --range 7d
+python3 <技能目录>/scripts/farhelm.py alerts --device DEVICE_ID --severity critical
+python3 <技能目录>/scripts/farhelm.py alerts --history --range 24h
+python3 <技能目录>/scripts/farhelm.py alert ALERT_ID
 python3 <技能目录>/scripts/farhelm.py network DEVICE_ID
 python3 <技能目录>/scripts/farhelm.py listeners DEVICE_ID --port 8080
 python3 <技能目录>/scripts/farhelm.py connections DEVICE_ID --summary

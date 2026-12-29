@@ -1,5 +1,30 @@
 [
   {
+    "path": "valid/alert.json",
+    "schema": "alert.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/alerts.json",
+    "schema": "alerts.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/alert-detail.json",
+    "schema": "alert-detail.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/alert-inbox.json",
+    "schema": "alert-inbox.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/alert-overview.json",
+    "schema": "alert-overview.schema.json",
+    "valid": true
+  },
+  {
     "schema": "network-collect.schema.json",
     "path": "invalid/network-collect.json",
     "valid": false

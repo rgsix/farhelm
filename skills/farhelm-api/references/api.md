@@ -11,6 +11,8 @@
 | 挂载点、块设备与网卡 | `GET /devices/:id/disk/mounts`、`GET /devices/:id/metrics/disks`、`GET /devices/:id/metrics/interfaces` | 同上 |
 | 单对象曲线 | `GET /devices/:id/{disk/mounts,metrics/disks,metrics/interfaces}/history?id=RESOURCE_ID`，网卡另有 `/traffic` | 同上 |
 | 手动读取纯 SSH 快照 | `POST /devices/:id/metrics/collect`，请求体 `{"v":1}` | `devices.read` 和 `metrics.read` |
+| 告警列表、概览与设备告警 | `GET /alerts`、`/alerts/overview`、`/devices/:id/alerts` | `devices.read` 与 `alerts.read`，另校验每个来源的权限 |
+| 告警详情与事件 | `GET /alerts/:id`、`/alerts/:id/events?before=EVENT_ID` | 同上，仅查询。`fresh=false` 不能推断恢复，结束原因仅 `recovered` 为恢复 |
 | 健康检查 / 网络 / 通道 / 探测 | `GET /devices/:id/health-checks`、`/network`、`/network-route`、`/network-probes` | `devices.read`     |
 | 配置健康检查                  | `PUT /devices/:id/health-checks`                                                  | `health.manage`    |
 | 发起健康检查                  | `POST /devices/:id/health-checks/run`                                             | `health.manage`    |

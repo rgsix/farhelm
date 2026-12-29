@@ -109,6 +109,17 @@ def parser():
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("me")
     sub.add_parser("devices")
+    listing = sub.add_parser("alerts", help="查询获授权的当前告警或已结束记录")
+    for field in ("device", "group", "kind", "q"):
+        listing.add_argument("--" + field)
+    listing.add_argument("--history", action="store_true")
+    listing.add_argument("--severity", choices=("warning", "critical"))
+    listing.add_argument("--range", choices=("24h", "7d", "30d", "90d"))
+    listing.add_argument("--page", type=int)
+    listing.add_argument("--limit", type=int)
+    sub.add_parser("alert", help="查询告警详情和最近事件").add_argument("id")
+    overview = sub.add_parser("alert-overview", help="查看授权范围内的告警概览")
+    overview.add_argument("--range", choices=("24h", "7d", "30d"), default="24h")
     for kind in ("network", "listeners", "connections", "network-history"):
         net = sub.add_parser(kind, help="读取设备网络状态、监听、连接统计或历史")
         net.add_argument("device")
@@ -234,6 +245,15 @@ def main(argv=None):
         esc = lambda value: urllib.parse.quote(value, safe="")
         if args.command in {"me", "devices"}:
             result = client.request("GET", "/" + args.command)
+        elif args.command == "alerts":
+            fields = {k: getattr(args, k) for k in ("device", "group", "kind", "q", "severity", "range", "page", "limit") if getattr(args, k) is not None}
+            if args.history:
+                fields["history"] = 1
+            result = client.request("GET", "/alerts" + ("?" + urllib.parse.urlencode(fields) if fields else ""))
+        elif args.command == "alert":
+            result = client.request("GET", "/alerts/" + esc(args.id))
+        elif args.command == "alert-overview":
+            result = client.request("GET", "/alerts/overview?range=" + args.range)
         elif args.command in {"system", "metrics"}:
             path = "/devices/" + esc(args.device) + "/" + args.command
             if getattr(args, "collect_ssh", False):

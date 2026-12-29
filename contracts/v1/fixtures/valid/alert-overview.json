@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "active": 1,
+  "devices": 1,
+  "critical": 0,
+  "unacknowledged": 1,
+  "recovered": 0,
+  "kinds": [
+    {
+      "kind": "cpu",
+      "n": 1
+    }
+  ],
+  "devicesList": [
+    {
+      "device_id": "a",
+      "name": "db",
+      "n": 1
+    }
+  ],
+  "buckets": [
+    {
+      "at": 1732000000000,
+      "opened": 1,
+      "recovered": 0
+    }
+  ],
+  "recent": [
+    {
+      "id": 1,
+      "at": 1732000300000,
+      "event": "opened",
+      "severity": "warning",
+      "alert_id": "4de93404-69a5-483f-97c5-72c357599952",
+      "kind": "cpu",
+      "label": "CPU",
+      "device_name": "db"
+    }
+  ],
+  "degraded": false
+}

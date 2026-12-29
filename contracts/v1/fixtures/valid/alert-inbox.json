@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "unread": 1,
+  "cursor": 1,
+  "unacknowledged": 1,
+  "items": [
+    {
+      "id": 1,
+      "at": 1732000300000,
+      "event": "opened",
+      "severity": "warning",
+      "alert_id": "4de93404-69a5-483f-97c5-72c357599952",
+      "kind": "cpu",
+      "label": "CPU",
+      "device_name": "db",
+      "name": "CPU 使用率",
+      "seen": 0
+    }
+  ],
+  "degraded": false
+}
