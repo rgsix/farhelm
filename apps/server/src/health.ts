@@ -38,6 +38,7 @@ interface Agent {
   send(type: string, body: unknown): boolean;
 }
 interface Dependencies {
+  changed?: (device: string) => void;
   store: Store;
   userAuth(req: FastifyRequest): User;
   operator(req: FastifyRequest): User;
@@ -231,6 +232,7 @@ export function registerHealth(app: FastifyInstance, d: Dependencies) {
       });
     });
     const agent = d.agent(id);
+    d.changed?.(id);
     if (agent?.supported) agent.send("health.config", snapshot(id));
     return view(id);
   });
@@ -378,6 +380,13 @@ export function registerHealth(app: FastifyInstance, d: Dependencies) {
         reason,
         duration,
       );
+      return {
+        check,
+        healthy,
+        reason,
+        session: agent.connectionId,
+        at: Date.now(),
+      };
     },
   };
 }

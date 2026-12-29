@@ -48,6 +48,13 @@ export function registerDeviceDisks(
   d: {
     store: Store;
     history?: MetricHistory;
+    observed?: (
+      id: string,
+      at: number,
+      data: MountInventory | null,
+      period: number,
+      source: string,
+    ) => void;
     reader(req: FastifyRequest): User;
     admin(req: FastifyRequest): User;
     requireScope(user: User, id: string): void;
@@ -191,6 +198,13 @@ export function registerDeviceDisks(
               backend: agent ? "agent" : "ssh",
             });
           });
+          d.observed?.(
+            id,
+            checked,
+            mounts,
+            saved.interval_hours * HOUR,
+            agent ? "agent" : "ssh",
+          );
           if (mounts)
             d.history?.append(
               ...mounts.items.map((m) =>
@@ -221,6 +235,7 @@ export function registerDeviceDisks(
             ).run(now(), reason, id);
             d.store.audit("device.disk_failed", actor, id, null, { reason });
           });
+          d.observed?.(id, now(), null, 0, "");
         }
       })
       .finally(() => pending.delete(id));

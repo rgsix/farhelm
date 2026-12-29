@@ -68,6 +68,8 @@ import {
   registerDiagnostics,
   DiagnosticSession,
 } from "./network-diagnostics.js";
+import { AlertStore } from "./alert-store.js";
+import { AlertSources } from "./alert-sources.js";
 import { timeline, trimNetwork } from "./network-timeline.js";
 import { NetworkDetails } from "./network-details.js";
 import { ProcessSession, processQuery } from "./processes.js";
@@ -904,8 +906,42 @@ export async function buildServer(config: ServerConfig) {
   });
   const sshMetrics = new SshMetrics();
   const metricHistory = new MetricHistory(store.dataDir);
+  const alerts = new AlertStore(store);
+  const upgradeOrMove = (id: string) =>
+    !!upgrades.active(id) ||
+    !!db
+      .prepare(
+        "SELECT 1 FROM agent_address_sync WHERE device_id=? AND status IN ('checking','pending') AND updated_at>?",
+      )
+      .get(id, Date.now() - 120000);
+  const sources = new AlertSources(
+    alerts,
+    (id) => {
+      const c = connections.get(id);
+      if (
+        !c?.ready ||
+        c.socket.readyState !== WebSocket.OPEN ||
+        Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+        c.expiresAt <= Date.now()
+      )
+        return;
+      return {
+        session: c.healthSession,
+        metrics: !!c.metrics && networkRoutes.allowed(id),
+        at: c.metrics?.view(Date.now()).checked_at ?? undefined,
+        services: !!c.services,
+        mounts: !!c.mounts,
+        interfaces: !!c.resources,
+        health: c.health,
+        probes: c.networkProbes,
+        stats: !!c.netDetails,
+      };
+    },
+    upgradeOrMove,
+  );
   const disks = registerDeviceDisks(app, {
     store,
+    observed: (...args) => alerts.guard(() => sources.mounts(...args)),
     history: metricHistory,
     rate,
     reader: (req) => permitted(req, "devices.read"),
@@ -938,6 +974,7 @@ export async function buildServer(config: ServerConfig) {
   });
   const networkProbes = registerNetworkProbes(app, {
     store,
+    changed: (id) => sources.changed(id, ["probes", "partial"]),
     userAuth: (req) => permitted(req, "devices.read"),
     operator: (req) => permitted(req, "network.manage"),
     requireScope,
@@ -976,6 +1013,7 @@ export async function buildServer(config: ServerConfig) {
   });
   const health = registerHealth(app, {
     store,
+    changed: (id) => sources.changed(id, ["health"]),
     userAuth: (req) => permitted(req, "devices.read"),
     operator: (req) => permitted(req, "health.manage"),
     requireScope,
@@ -3379,6 +3417,9 @@ export async function buildServer(config: ServerConfig) {
           terminals.disconnect(auth.id);
           forwarding.disconnect(auth.id);
           disks.disconnect(auth.id, c.healthSession);
+          alerts.guard(() =>
+            sources.disconnected(auth.id, Date.now(), upgradeOrMove(auth.id)),
+          );
           connections.delete(auth.id);
         }
       });
@@ -3470,6 +3511,9 @@ export async function buildServer(config: ServerConfig) {
             });
             if (!c.ready) {
               c.ready = true;
+              alerts.guard(() =>
+                sources.connected(c.deviceId, Date.now(), c.healthSession),
+              );
               if (c.address) {
                 send(c, "agent.address.ready", {
                   server_instance: store.instance,
@@ -3508,9 +3552,19 @@ export async function buildServer(config: ServerConfig) {
               networkProbes.applied(c.deviceId, b);
             else if (env.type === "agent.network.probe.rejected")
               networkProbes.rejected(c.deviceId, b);
-            else if (env.type === "agent.network.probe.latest")
-              networkProbes.latest(c.deviceId, b);
-            else if (env.type === "agent.network.probe.event")
+            else if (env.type === "agent.network.probe.latest") {
+              const latest = networkProbes.latest(c.deviceId, b);
+              if (latest)
+                alerts.guard(() =>
+                  sources.probes(
+                    c.deviceId,
+                    c.healthSession,
+                    latest.status,
+                    latest.at,
+                    latest.expires,
+                  ),
+                );
+            } else if (env.type === "agent.network.probe.event")
               send(
                 c,
                 "agent.network.probe.ack",
@@ -3572,7 +3626,10 @@ export async function buildServer(config: ServerConfig) {
               fail(400, "NETWORK_DETAILS_NOT_NEGOTIATED");
             if (networkRoutes.allowed(c.deviceId)) {
               const record = c.netDetails.receive(c.deviceId, b);
-              if (record) metricHistory.append(record);
+              if (record) {
+                metricHistory.append(record);
+                alerts.guard(() => sources.network(record, c.healthSession));
+              }
             }
           } else if (env.type === "agent.metrics.sample") {
             if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
@@ -3581,6 +3638,14 @@ export async function buildServer(config: ServerConfig) {
             const sample = c.metrics.receive(b);
             if (sample && networkRoutes.allowed(c.deviceId)) {
               c.resources?.expect(sample.seq, sample.at);
+              alerts.guard(() =>
+                sources.host(
+                  c.deviceId,
+                  c.healthSession,
+                  sample.at,
+                  sample.reading,
+                ),
+              );
               metricHistory.append(
                 hostRecord(c.deviceId, sample.reading, sample.at, sample.ms),
               );
@@ -3589,14 +3654,21 @@ export async function buildServer(config: ServerConfig) {
             if (!c.ready || !c.resources) fail(400, "RESOURCES_NOT_NEGOTIATED");
             if (Buffer.byteLength(data.toString()) > 49152)
               fail(400, "RESOURCES_TOO_LARGE");
-            if (networkRoutes.allowed(c.deviceId))
-              metricHistory.append(...c.resources.receive(c.deviceId, b));
+            if (networkRoutes.allowed(c.deviceId)) {
+              const rows = c.resources.receive(c.deviceId, b);
+              metricHistory.append(...rows);
+              alerts.guard(() =>
+                rows.forEach((row) => sources.network(row, c.healthSession)),
+              );
+            }
           } else if (env.type === "agent.disk.result") {
             if (!c.ready || !c.disk) fail(400, "HELLO_REQUIRED");
             disks.receive(c.deviceId, c.healthSession, b);
           } else if (env.type === "health.result") {
             if (!c.ready || !c.health) fail(400, "HEALTH_HELLO_REQUIRED");
-            health.receive(c.deviceId, b);
+            const observation = health.receive(c.deviceId, b);
+            if (observation)
+              alerts.guard(() => sources.health(c.deviceId, observation));
           } else if (String(env.type).startsWith("tcp.")) {
             if (!c.ready || !c.tcpForward) fail(400, "FORWARD_HELLO_REQUIRED");
             // Known channels share the Agent pacer. Bound unsolicited traffic
@@ -3715,6 +3787,8 @@ export async function buildServer(config: ServerConfig) {
     try {
       const now = Date.now();
       ++ticks;
+      if (ticks % 5 === 1) alerts.guard(() => sources.tick(now));
+      if (ticks % 60 === 1) alerts.guard(() => alerts.trim(now));
       sshNetwork.expire();
       if (ticks % 60 === 1) trimNetwork(store, now);
       processControl.tick(now);

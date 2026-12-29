@@ -113,6 +113,7 @@ export function registerNetworkProbes(
   app: FastifyInstance,
   d: {
     store: Store;
+    changed?: (device: string) => void;
     userAuth(req: FastifyRequest): User;
     operator(req: FastifyRequest): User;
     requireScope(user: User, id: string): void;
@@ -257,6 +258,7 @@ export function registerNetworkProbes(
         interval_secs: proposed.interval_secs,
       });
     });
+    d.changed?.(id);
     rejections.delete(id);
     deliver(id);
     return view(id);
@@ -384,6 +386,17 @@ export function registerNetworkProbes(
         db.prepare(
           "INSERT INTO network_probe_latest(device_id,seq,report,received_at,age_ms,connection_id) VALUES(?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET seq=excluded.seq,report=excluded.report,received_at=excluded.received_at,age_ms=excluded.age_ms,connection_id=excluded.connection_id",
         ).run(id, r.seq, serialized, Date.now(), age, agent.connectionId);
+      if (previous && previous.seq >= r.seq) return;
+      const cfg = config(id),
+        at = Date.now(),
+        expires = at + cfg.interval_secs * 2000 + cfg.timeout_ms - age;
+      if (
+        cfg.enabled &&
+        r.revision === cfg.revision &&
+        r.platform_connected &&
+        expires > at
+      )
+        return { at, expires, status: String(r.status) };
     },
     event(id: string, value: unknown) {
       const r = validateReport(id, value),

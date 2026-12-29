@@ -131,3 +131,75 @@ test("a failed notification write rolls back event and incident, next sample can
   e.sample(s);
   assert.equal(e.active().length, 1);
 });
+
+import { AlertSources, type Link } from "../src/alert-sources.js";
+test("mounts respect distinct objects, shared capacity, missing inode, truncation and new samples", (t) => {
+  const engine = setup(t),
+    sources = new AlertSources(engine, () => undefined);
+  const mount = {
+    id: "a",
+    source: "s",
+    fs: "ext4",
+    name: "/data",
+    inode_percent: null,
+    shared: true,
+    used_percent: 96,
+    available_bytes: 1,
+  } as any;
+  const data = {
+    items: [mount, { ...mount, id: "b", name: "/data/backup" }],
+    truncated: false,
+  };
+  sources.mounts("one", 1, data, 86400000, "agent");
+  assert.deepEqual(
+    engine.active().map((a) => a.subject),
+    ["a"],
+  );
+  sources.mounts("one", 2, { items: [], truncated: true }, 86400000, "agent");
+  assert.equal(engine.project(engine.active()[0]!, 3).fresh, false);
+  sources.mounts(
+    "one",
+    5,
+    { items: [{ ...mount, used_percent: 84 }], truncated: false },
+    86400000,
+    "agent",
+  );
+  assert.equal(engine.active().length, 0);
+});
+test("only established Agents go offline, stale resources do not heal after disconnect", (t) => {
+  const engine = setup(t);
+  let link: Link | undefined = { session: "first", metrics: true } as Link;
+  const sources = new AlertSources(engine, () => link);
+  sources.tick(1000);
+  assert.equal(engine.active().length, 0);
+  engine.db.exec("UPDATE devices SET last_seen=2000");
+  for (let i = 2; i <= 187; i += 5) sources.tick(i * 1000);
+  assert.equal(engine.active()[0]?.kind, "gap");
+  link = undefined;
+  for (let i = 192; i <= 312; i += 5) sources.tick(i * 1000);
+  assert.equal(engine.active().length, 2);
+  link = { session: "other", metrics: true } as Link;
+  sources.tick(317000);
+  assert.equal(engine.active().length, 1);
+  assert.equal(engine.project(engine.active()[0]!, 317001).fresh, false);
+});
+test("state transitions use accepted check results, not network replay or unknowns", (t) => {
+  const e = setup(t),
+    inputs = new AlertSources(e, () => undefined);
+  inputs.probes("one", "s", "targets_unreachable", 1000, 3000);
+  inputs.probes("one", "s", "checking", 2000, 4000);
+  assert.equal(e.active().length, 1);
+  inputs.probes("one", "s", "healthy", 3000, 5000);
+  const report = {
+    at: 3500,
+    session: "s",
+    healthy: 0,
+    reason: "HTTP_STATUS_MISMATCH",
+    check: { id: "orders", name: "订单", interval_secs: 10, timeout_ms: 500 },
+  };
+  inputs.health("one", report);
+  inputs.health("one", { ...report, at: 3600, healthy: null });
+  assert.equal(e.active()[0]?.subject, "orders");
+  inputs.health("one", { ...report, healthy: 1, at: 4000, reason: "OK" });
+  assert.equal(e.active().length, 0);
+});
