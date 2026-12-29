@@ -1,5 +1,55 @@
 [
   {
+    "path": "invalid/process-signal-audit.json",
+    "schema": "process-signal-audit.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-signal-audit.json",
+    "schema": "process-signal-audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-outcome.json",
+    "schema": "process-outcome.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-outcome.json",
+    "schema": "process-outcome.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-signal.json",
+    "schema": "process-signal.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-signal.json",
+    "schema": "process-signal.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-prepared.json",
+    "schema": "process-prepared.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-prepared.json",
+    "schema": "process-prepared.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-prepare.json",
+    "schema": "process-prepare.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-prepare.json",
+    "schema": "process-prepare.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/process-row.json",
     "schema": "process-row.schema.json",
     "valid": false

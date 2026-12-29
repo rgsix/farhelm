@@ -1,0 +1,12 @@
+{
+  "task_id": "20000000-0000-4000-8000-000000000002",
+  "actor_id": "operator",
+  "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "signal": "Term",
+  "pid": 202,
+  "action": "process.signal",
+  "device_id": "one",
+  "created_at": 1711200000000,
+  "expires_at": 1711200010000,
+  "payload_hash": "14536f9f7500dfcbaf0f9791eca553d6ebc58554a9b599032e8adf545b551cf4"
+}

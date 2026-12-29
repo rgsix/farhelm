@@ -1,0 +1,10 @@
+{
+  "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "pid": 202,
+  "signal": "Term",
+  "reason": "worker hung",
+  "name": "worker",
+  "uid": 1001,
+  "started_at": 1711111111000,
+  "payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

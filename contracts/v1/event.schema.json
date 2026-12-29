@@ -31,6 +31,9 @@
         },
         {
           "$ref": "result.schema.json"
+        },
+        {
+          "$ref": "process-outcome.schema.json"
         }
       ]
     }
@@ -55,7 +58,14 @@
       "then": {
         "properties": {
           "payload": {
-            "$ref": "result.schema.json"
+            "oneOf": [
+              {
+                "$ref": "result.schema.json"
+              },
+              {
+                "$ref": "process-outcome.schema.json"
+              }
+            ]
           }
         }
       },

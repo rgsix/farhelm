@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "type": "agent.processes.prepare",
+  "body": {
+    "request_id": "10000000-0000-4000-8000-000000000001",
+    "task_id": "20000000-0000-4000-8000-000000000002",
+    "actor_id": "operator",
+    "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "signal": "Term",
+    "pid": 202
+  }
+}

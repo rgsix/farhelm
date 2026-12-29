@@ -241,6 +241,11 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-resource-details", "v1".parse()?);
+        if cfg.execution_enabled && crate::processes::control::supported() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-process-signal", "v1".parse()?);
+        }
         if let Some(id) = resume_id {
             request
                 .headers_mut()
@@ -418,8 +423,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     }
     let mut disk_samples = tokio::task::JoinSet::<serde_json::Value>::new();
     let mut metrics = crate::metrics::Sampler::default();
-    let processes =
-        std::sync::Arc::new(std::sync::Mutex::new(crate::processes::Sampler::new(false)));
+    let sampler = crate::processes::Sampler::new(
+        cfg.execution_enabled && crate::processes::control::supported(),
+    );
+    let mut process_control = crate::processes::control::Controller::new(&sampler);
+    let processes = std::sync::Arc::new(std::sync::Mutex::new(sampler));
+    let mut process_gc = tokio::time::interval(Duration::from_secs(5));
     let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut downloads = tokio::task::JoinSet::<(UpgradeSpec, Result<()>)>::new();
     let mut address = AddressState::load(cfg, journal)?;
@@ -527,6 +536,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 if let Some(event)=journal.network_first()? {
                     socket.send(Message::Text(envelope("agent.network.event",event)?.into())).await?;
                 }
+            }
+            _=process_gc.tick()=>{
+                process_control.expire();
+                if let Ok(mut cache)=processes.try_lock(){cache.expire();}
             }
             Some(reply)=process_reads.join_next(), if !process_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
@@ -654,6 +667,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 ensure!(envelope.body == json!({}), "invalid resource negotiation");
                                 metrics.include_details=true;
                             }
+                            "agent.processes.prepare"=>{
+                                let reply=process_control.prepare(envelope.body)?;
+                                socket.send(Message::Text(reply.into())).await?;
+                            }
                             "agent.processes.query"=>{
                                 let query:crate::processes::Query=serde_json::from_value(envelope.body)?;
                                 ensure!(process_reads.len()<8,"process query overflow");
@@ -760,6 +777,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 let reply = script_io.reply(req)?;
                                 let frame = crate::protocol::envelope("script.io.result", reply)?;
                                 socket.send(Message::Text(frame.into())).await?;
+                            }
+                            "task.assign" if envelope.body["action"]=="process.signal"=>{
+                                process_control.assign(envelope.body,&access.device_id,journal)?;
                             }
                             "task.assign"=>{let task:Task=serde_json::from_value(envelope.body)?;task.validate(&access.device_id)?;let fresh=journal.accept(&task)?;if fresh{cfg.fault("after_accept")?;}}
                             "task.cancel"=>{#[derive(Deserialize)]#[serde(deny_unknown_fields)]struct Cancel{task_id:String}let body:Cancel=serde_json::from_value(envelope.body)?;journal.cancel(&body.task_id)?;}

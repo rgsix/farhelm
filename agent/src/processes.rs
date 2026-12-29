@@ -13,6 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(crate) mod control;
 const LIMIT: usize = 8192;
 const TTL: Duration = Duration::from_secs(60);
 
@@ -65,9 +66,9 @@ struct Snapshot {
     baseline: bool,
 }
 pub struct Sampler {
-    generation: String,
+    pub(crate) generation: String,
     snapshots: VecDeque<Snapshot>,
-    enabled: bool,
+    pub(crate) enabled: bool,
 }
 fn bounded(path: &str, limit: u64) -> Option<String> {
     let mut s = Vec::new();
@@ -167,7 +168,9 @@ fn inspect(r: &mut Row, generation: &str, names: &HashMap<u32, String>, enabled:
 fn lineage(pid: u32, rows: &HashMap<u32, Row>) -> Option<&'static str> {
     let mut id = pid;
     for _ in 0..128 {
-        if id == std::process::id() {
+        if id == std::process::id()
+            || (id > 1 && crate::upgrade::supervised() && id == unsafe { libc::getppid() } as u32)
+        {
             return Some("agent");
         }
         if id == 1 {
@@ -272,6 +275,9 @@ impl Sampler {
             memory,
             baseline: previous.is_none(),
         })
+    }
+    pub fn expire(&mut self) {
+        self.snapshots.retain(|s| s.at.elapsed() < TTL);
     }
     fn query(&mut self, q: &Query) -> Result<Value> {
         ensure!(

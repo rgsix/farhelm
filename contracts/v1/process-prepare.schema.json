@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/process-prepare.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "type": {
+      "const": "agent.processes.prepare"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "actor_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "signal": {
+          "enum": [
+            "Term",
+            "Kill"
+          ]
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4194304
+        }
+      },
+      "required": [
+        "request_id",
+        "task_id",
+        "actor_id",
+        "target",
+        "signal",
+        "pid"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "body"
+  ],
+  "additionalProperties": false
+}

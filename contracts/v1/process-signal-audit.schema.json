@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/process-signal-audit.schema.json",
+  "type": "object",
+  "properties": {
+    "target": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 4194304
+    },
+    "signal": {
+      "enum": [
+        "Term",
+        "Kill"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "uid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "started_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "target",
+    "pid",
+    "signal",
+    "reason",
+    "name",
+    "uid",
+    "started_at",
+    "payload_hash"
+  ],
+  "additionalProperties": false
+}

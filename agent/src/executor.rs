@@ -51,6 +51,9 @@ enum CaptureFailure {
 pub trait ExecutionBackend: Send + Sync {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()>;
     fn name(&self) -> &'static str;
+    fn signal(&self, _target: std::os::fd::BorrowedFd<'_>, _force: bool) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
 }
 pub struct Disabled;
 #[derive(Default)]
@@ -71,6 +74,12 @@ impl ExecutionBackend for Disabled {
 impl ExecutionBackend for SameUid {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()> {
         run_same_uid(cfg, journal, task, &self.0).await
+    }
+    fn signal(&self, target: std::os::fd::BorrowedFd<'_>, force: bool) -> std::io::Result<()> {
+        crate::processes::control::send_signal(
+            target,
+            if force { libc::SIGKILL } else { libc::SIGTERM },
+        )
     }
     fn name(&self) -> &'static str {
         "same-uid"

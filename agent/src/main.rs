@@ -30,6 +30,7 @@ async fn run() -> Result<()> {
     let _instance_lock = cfg.prepare_state()?;
     let identity = Identity::load_or_create(&cfg.state)?;
     let journal = Journal::open(&cfg.state.join("journal.sqlite3"))?;
+    journal.recover_signals()?;
     farhelm_agent::config::sync_dir(&cfg.state)?;
     let script_io = farhelm_agent::script_io::ScriptIo::default();
     let execution = tokio::spawn(executor::scheduler(

@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/process-outcome.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "exited"
+        },
+        "status": {
+          "const": "SUCCEEDED"
+        },
+        "audit_complete": {
+          "const": true
+        },
+        "started_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "finished_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "outcome",
+        "status",
+        "audit_complete",
+        "started_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "running"
+        },
+        "status": {
+          "const": "FAILED"
+        },
+        "audit_complete": {
+          "const": true
+        },
+        "started_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "finished_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "outcome",
+        "status",
+        "audit_complete",
+        "started_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "not_sent"
+        },
+        "status": {
+          "const": "FAILED"
+        },
+        "audit_complete": {
+          "const": true
+        },
+        "started_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "finished_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "outcome",
+        "status",
+        "audit_complete",
+        "started_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "const": "unknown"
+        },
+        "status": {
+          "const": "UNKNOWN"
+        },
+        "audit_complete": {
+          "const": false
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "outcome",
+        "status",
+        "audit_complete",
+        "started_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
