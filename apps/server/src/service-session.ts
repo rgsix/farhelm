@@ -106,6 +106,7 @@ export class ServiceSession {
     readonly control = false,
     readonly logs = false,
     readonly verify = false,
+    readonly watch = false,
   ) {}
   audit(actor: string, write: () => void) {
     if ((this.audits.get(actor) ?? 0) > Date.now()) return;

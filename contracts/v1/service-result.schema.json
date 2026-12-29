@@ -628,6 +628,58 @@
                 "results"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "watch": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_:@.\\-]*\\.service$",
+                        "maxLength": 200
+                      },
+                      "state": {
+                        "enum": [
+                          "active",
+                          "inactive",
+                          "failed",
+                          "unknown",
+                          "changing"
+                        ]
+                      },
+                      "restarts": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "unit",
+                      "state",
+                      "restarts"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "watch"
+              ]
             }
           ]
         }

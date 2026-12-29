@@ -17,6 +17,7 @@ pub(crate) mod control;
 mod detail;
 mod inventory;
 mod logs;
+mod watch;
 
 pub fn supported() -> bool {
     Path::new("/run/systemd/system").is_dir()
@@ -120,6 +121,9 @@ enum Query {
         revision: u64,
         ids: Vec<String>,
     },
+    Watch {
+        units: Vec<String>,
+    },
     Inventory {
         snapshot: Option<String>,
         offset: usize,
@@ -164,6 +168,7 @@ impl Services {
                 self.prepare(task_id, actor_id, unit, operation, revision)
                     .await
             }
+            Query::Watch { units } => watch::read(units).await,
             Query::Inventory { snapshot, offset } => self.list(snapshot, offset).await,
             Query::Logs { params } => logs::read(params).await,
             Query::Detail { unit } => detail::inspect(&unit).await,

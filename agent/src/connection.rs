@@ -263,6 +263,11 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-services", "v1".parse()?);
+        if crate::services::supported() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-service-watch", "v1".parse()?);
+        }
         request
             .headers_mut()
             .insert("x-farhelm-service-verify", "v1".parse()?);

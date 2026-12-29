@@ -377,3 +377,64 @@ test("rule writes check revisions, scope, conflicts and device overrides", async
     403,
   );
 });
+
+import { ServiceMonitor, parseWatch } from "../src/service-monitor.js";
+import { ServiceSession } from "../src/service-session.js";
+import { assertValid } from "../../../tests/contracts/validate.mjs";
+test("service monitoring batches only explicit units, discards late replies and checks consecutive samples", async (t) => {
+  const engine = setup(t);
+  engine.rules.unshift({
+    ...defaultRule("service"),
+    id: "test",
+    target: "one",
+    scope: "device",
+    subject: "orders.service",
+    trigger_for: 2,
+  });
+  let req: any;
+  const service = new ServiceSession(
+    (type, body) => {
+      req = body;
+      assertValid("service-query", { v: 1, type, body });
+      return true;
+    },
+    false,
+    false,
+    false,
+    true,
+  );
+  let session: ServiceSession | undefined = service;
+  const monitor = new ServiceMonitor(
+    engine,
+    () => session,
+    () => new Map(),
+  );
+  async function answer(n: number, state: string, disconnect = false) {
+    monitor.tick(n * 31000);
+    assert.deepEqual(req.query, { kind: "watch", units: ["orders.service"] });
+    const b = {
+      request_id: req.request_id,
+      data: { watch: [{ unit: "orders.service", state, restarts: 0 }] },
+    };
+    assertValid("service-result", {
+      v: 1,
+      type: "agent.services.result",
+      body: b,
+    });
+    if (disconnect) session = undefined;
+    service.receive(b);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    session = service;
+  }
+  assert.throws(() => parseWatch({ watch: [] }, ["orders.service"]));
+  await answer(1, "failed", true);
+  await answer(2, "inactive");
+  assert.equal(engine.active().length, 0);
+  await answer(3, "failed");
+  assert.equal(engine.active()[0]!.kind, "service");
+  await answer(4, "changing");
+  await answer(5, "active");
+  assert.equal(engine.active().length, 1);
+  await answer(6, "active");
+  assert.equal(engine.active().length, 0);
+});

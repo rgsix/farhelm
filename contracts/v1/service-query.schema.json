@@ -230,6 +230,30 @@
                 "ids"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "const": "watch"
+                },
+                "units": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_:@.\\-]*\\.service$",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "units"
+              ]
             }
           ]
         }

@@ -69,6 +69,7 @@ import {
   DiagnosticSession,
 } from "./network-diagnostics.js";
 import { registerAlertApi } from "./alert-api.js";
+import { ServiceMonitor } from "./service-monitor.js";
 import { AlertStore } from "./alert-store.js";
 import { AlertSources } from "./alert-sources.js";
 import { timeline, trimNetwork } from "./network-timeline.js";
@@ -930,7 +931,7 @@ export async function buildServer(config: ServerConfig) {
         session: c.healthSession,
         metrics: !!c.metrics && networkRoutes.allowed(id),
         at: c.metrics?.view(Date.now()).checked_at ?? undefined,
-        services: !!c.services,
+        services: !!c.services?.watch,
         mounts: !!c.mounts,
         interfaces: !!c.resources,
         health: c.health,
@@ -1044,6 +1045,29 @@ export async function buildServer(config: ServerConfig) {
       };
     },
   });
+  const serviceMonitor = new ServiceMonitor(
+    alerts,
+    (id) => {
+      const c = connections.get(id);
+      return c?.ready &&
+        c.services?.watch &&
+        live(c) &&
+        networkRoutes.allowed(id) &&
+        Date.now() - c.lastHeartbeat <= heartbeatTimeout
+        ? c.services
+        : undefined;
+    },
+    (id) =>
+      new Map(
+        health
+          .snapshot(id)
+          .checks.flatMap((c) =>
+            c.enabled && c.probe.kind === "systemd"
+              ? [[c.probe.unit, c.id] as const]
+              : [],
+          ),
+      ),
+  );
   const connectionAuthorizations = registerConnectionAuthorizations(app, {
     store,
     admin,
@@ -3332,6 +3356,7 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-service-control"] === "v1",
                 req.headers["x-farhelm-service-logs"] === "v1",
                 req.headers["x-farhelm-service-verify"] === "v1",
+                req.headers["x-farhelm-service-watch"] === "v1",
               )
             : undefined,
         diagnostics:
@@ -3796,6 +3821,7 @@ export async function buildServer(config: ServerConfig) {
     try {
       const now = Date.now();
       ++ticks;
+      alerts.guard(() => serviceMonitor.tick(now));
       if (ticks % 5 === 1) alerts.guard(() => sources.tick(now));
       if (ticks % 60 === 1) alerts.guard(() => alerts.trim(now));
       sshNetwork.expire();
