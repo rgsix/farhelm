@@ -174,6 +174,13 @@ try {
   assert.equal(tail.text.length, 131072);
   await call(base + "/preview", { ...log, mode: "full" }, 409);
   const file = find("中文 配置.yaml");
+  const identity = docker("exec", name, "id");
+  assert.equal(file.uid, Number(docker("exec", name, "id", "-u")));
+  assert.equal(file.gid, Number(docker("exec", name, "id", "-g")));
+  const localUser = identity.match(/uid=\d+\(([^)]+)\)/)?.[1];
+  const localGroup = identity.match(/gid=\d+\(([^)]+)\)/)?.[1];
+  if (localUser) assert.equal(file.user_name, localUser);
+  if (localGroup) assert.equal(file.group_name, localGroup);
   const query = {
     ...obj,
     path: file.name,

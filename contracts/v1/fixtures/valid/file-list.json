@@ -9,7 +9,9 @@
       "gid": 501,
       "size": 6,
       "modified": 10,
-      "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "user_name": "app",
+      "group_name": "ops"
     }
   ],
   "total": 1,

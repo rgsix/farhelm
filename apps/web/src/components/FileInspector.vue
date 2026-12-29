@@ -209,7 +209,12 @@ onBeforeUnmount(() => {
         <dt>修改时间</dt>
         <dd>{{ formatTime(attrs.modified) }}</dd>
         <dt>所有者 / 组</dt>
-        <dd>UID {{ attrs.uid }} / GID {{ attrs.gid }}</dd>
+        <dd>
+          <bdi v-if="attrs.user_name">{{ attrs.user_name }}</bdi> UID
+          {{ attrs.uid }} /
+          <bdi v-if="attrs.group_name">{{ attrs.group_name }}</bdi> GID
+          {{ attrs.gid }}
+        </dd>
         <dt>权限</dt>
         <dd class="mono">{{ permission(attrs.mode) }}</dd>
         <dt>挂载点</dt>

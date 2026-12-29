@@ -216,6 +216,7 @@ impl Root {
         validate(path)?;
         let file = open(Some(&self.fd), path, O_PATH)?;
         let mut row = entry(path.rsplit('/').next().unwrap_or(""), &file.metadata()?);
+        Owners::local().annotate(&mut row);
         row["mount"] = json!(mount(&file));
         Ok(row)
     }
@@ -282,7 +283,9 @@ impl Root {
         let total = rows.len();
         let mut page = vec![];
         let mut bytes = 0;
-        for item in rows.into_iter().skip(offset).take(50) {
+        let owners = Owners::local();
+        for mut item in rows.into_iter().skip(offset).take(50) {
+            owners.annotate(&mut item);
             bytes += serde_json::to_vec(&item)?.len() + 1;
             if bytes > 55000 {
                 break;
@@ -308,6 +311,32 @@ impl Root {
             "FILE_PROTECTED"
         );
         Ok(f)
+    }
+}
+struct Owners {
+    users: std::collections::HashMap<u32, String>,
+    groups: std::collections::HashMap<u32, String>,
+}
+impl Owners {
+    fn local() -> Self {
+        Self {
+            users: crate::host_text::users(),
+            groups: crate::host_text::groups(),
+        }
+    }
+    fn annotate(&self, row: &mut Value) {
+        for (field, id, table) in [
+            ("user_name", "uid", &self.users),
+            ("group_name", "gid", &self.groups),
+        ] {
+            if let Some(name) = row[id]
+                .as_u64()
+                .and_then(|id| table.get(&(id as u32)))
+                .filter(|s| !s.is_empty())
+            {
+                row[field] = json!(name);
+            }
+        }
     }
 }
 fn entry(name: &str, m: &Metadata) -> Value {

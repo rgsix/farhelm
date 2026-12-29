@@ -6,6 +6,15 @@ import { block } from "./file-session.js";
 import { transfers } from "./file-transfers.js";
 
 const safe = Number.MAX_SAFE_INTEGER;
+function ownerName(value: unknown) {
+  const s = str(value, 1, 96);
+  if (
+    [...s].length > 48 ||
+    /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(s)
+  )
+    fail(409, "FILE_IO");
+  return s;
+}
 function entry(raw: unknown) {
   const r = object(raw);
   const name = relative(r.name);
@@ -19,6 +28,10 @@ function entry(raw: unknown) {
     kind: r.kind,
     size: integer(r.size, 0, safe),
     modified: integer(r.modified, -safe, safe),
+    ...(r.user_name !== undefined ? { user_name: ownerName(r.user_name) } : {}),
+    ...(r.group_name !== undefined
+      ? { group_name: ownerName(r.group_name) }
+      : {}),
     uid: integer(r.uid, 0, 4294967295),
     gid: integer(r.gid, 0, 4294967295),
     mode: integer(r.mode, 0, 4095),

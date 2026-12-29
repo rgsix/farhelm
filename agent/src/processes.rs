@@ -1,4 +1,5 @@
 //! On-demand, connection-local process inventory. No cmdline or environ reads.
+use crate::host_text::{bounded, clean, users};
 use crate::{now_ms, protocol::envelope};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,6 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
-    io::Read,
     os::unix::fs::MetadataExt,
     time::{Duration, Instant},
 };
@@ -69,32 +69,6 @@ pub struct Sampler {
     pub(crate) generation: String,
     snapshots: VecDeque<Snapshot>,
     pub(crate) enabled: bool,
-}
-fn bounded(path: &str, limit: u64) -> Option<String> {
-    let mut s = Vec::new();
-    fs::File::open(path)
-        .ok()?
-        .take(limit + 1)
-        .read_to_end(&mut s)
-        .ok()?;
-    (s.len() as u64 <= limit).then(|| String::from_utf8_lossy(&s).into_owned())
-}
-fn clean(s: &str, len: usize) -> String {
-    s.chars()
-        .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-        .take(len)
-        .collect()
-}
-fn users() -> HashMap<u32, String> {
-    bounded("/etc/passwd", 1024 * 1024)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split(':');
-            let name = clean(fields.next()?, 48);
-            Some((fields.nth(1)?.parse().ok()?, name))
-        })
-        .collect()
 }
 fn parse_stat(raw: &str, hz: u64, boot: i64, page: u64) -> Option<Row> {
     let (head, tail) = raw.rsplit_once(')')?;

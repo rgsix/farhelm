@@ -23,6 +23,8 @@ export type Entry = {
   size: number;
   modified: number;
   mode: number;
+  user_name?: string;
+  group_name?: string;
   uid: number;
   gid: number;
   version: string;

@@ -52,6 +52,16 @@
           "version": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "user_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
+          },
+          "group_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48
           }
         },
         "required": [

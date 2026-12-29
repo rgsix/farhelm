@@ -7,6 +7,7 @@ pub mod easytier;
 pub mod executor;
 mod files;
 pub mod health;
+mod host_text;
 pub mod identity;
 pub mod journal;
 pub mod metrics;

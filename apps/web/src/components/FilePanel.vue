@@ -816,7 +816,21 @@ function title(r: Entry) {
                     <td class="mode mono" :title="permission(r.mode)">
                       {{ permission(r.mode).slice(0, 4) }}
                     </td>
-                    <td class="owner">{{ r.uid }} / {{ r.gid }}</td>
+                    <td
+                      class="owner"
+                      :title="
+                        (r.user_name ?? r.uid) +
+                        ' / ' +
+                        (r.group_name ?? r.gid) +
+                        ' · UID ' +
+                        r.uid +
+                        ' / GID ' +
+                        r.gid
+                      "
+                    >
+                      <bdi>{{ r.user_name ?? r.uid }}</bdi> /
+                      <bdi>{{ r.group_name ?? r.gid }}</bdi>
+                    </td>
                     <td class="more">
                       <button
                         v-if="r.kind === 'file' && canDownload"
