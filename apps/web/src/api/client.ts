@@ -1,6 +1,10 @@
 export class ApiError extends Error {
   readonly status: number;
-  constructor(message: string, status = 0) {
+  constructor(
+    message: string,
+    status = 0,
+    readonly code?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -298,7 +302,7 @@ export class ApiClient {
         AGENT_DOWNGRADE_NOT_ALLOWED: "设备版本高于已发布版本，不能降级",
       };
       if (upgradeHints[reason])
-        throw new ApiError(upgradeHints[reason], response.status);
+        throw new ApiError(upgradeHints[reason], response.status, reason);
       const hints: Record<number, string> = {
         401: "登录已失效或凭据错误",
         403: "无权进行此操作",

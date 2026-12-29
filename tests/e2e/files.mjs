@@ -5,7 +5,7 @@ import { chromium, expect } from "@playwright/test";
 import { randomUUID, createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -106,7 +106,7 @@ try {
         "FLEET_ENROLLMENT_TOKEN",
         "--entrypoint",
         "/bin/sh",
-        "farhelm-agent-dev:local",
+        process.env.FLEET_FILE_TEST_IMAGE || "farhelm-agent-dev:local",
         "-c",
         `
  set -e
@@ -316,6 +316,7 @@ try {
   };
   try {
     await expect(panel.locator("tbody")).toContainText("中文 配置.yaml");
+    await expect(panel.locator('input[type="file"]')).toBeHidden();
     await shot("1440");
     await panel
       .locator("button.entry")
@@ -335,6 +336,7 @@ try {
     await panel.getByLabel("搜索当前目录").press("Enter");
     await expect(panel.locator("tbody")).toContainText("large.log");
     await ui.setViewportSize({ width: 390, height: 844 });
+    await expect(panel.getByLabel("排序依据")).toBeVisible();
     await shot("390");
     assert.equal(
       await ui.evaluate(
@@ -356,6 +358,41 @@ try {
     await expect(panel.locator("tbody")).toContainText("large.log");
     console.log(
       "desktop, mobile, editor preview, navigation and directory grants passed",
+    );
+    const picker = panel.locator('input[type="file"]');
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await picker.setInputFiles([
+      {
+        name: "check.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("new data"),
+      },
+      { name: "sample.png", mimeType: "image/png", buffer: pixel },
+    ]);
+    await button("自动改名").click();
+    await button("开始上传").click();
+    await expect(panel.locator("tbody")).toContainText("check (1).txt");
+    await expect(panel.locator("tbody")).toContainText("sample.png");
+    await panel
+      .locator("button.entry")
+      .filter({ hasText: "sample.png" })
+      .click();
+    await expect(ui.locator(".picture img")).toBeVisible();
+    await expect
+      .poll(() => ui.locator(".picture img").evaluate((e) => e.naturalWidth))
+      .toBe(1);
+    await button("关闭文件详情").click();
+    const saved = ui.waitForEvent("download");
+    await button("下载 check (1).txt").click();
+    const download = await saved;
+    assert.equal(readFileSync(await download.path(), "utf8"), "new data");
+    await expect(panel.locator(".queue")).toContainText("队列已结束");
+    await shot("queue");
+    console.log(
+      "browser multi-file upload, safe rename, image and verified download passed",
     );
     assert.deepEqual(errors, []);
   } catch (e) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resetFiles } from "./file-queue";
 import { actionLabels } from "./services";
 import {
   computed,
@@ -424,6 +425,7 @@ function clearSession(message = "", preserveSaved = false) {
   }
   sessionGeneration++;
   taskGeneration++;
+  resetFiles();
   api.setToken(null);
   user.value = null;
   passwordOpen.value = false;

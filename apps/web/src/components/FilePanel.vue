@@ -28,6 +28,15 @@ import {
   type Entry,
   type Listing,
 } from "../files";
+import {
+  jobs,
+  enqueue,
+  streamPicker,
+  memoryLimit,
+  maxFile,
+} from "../file-queue";
+import FileTransfers from "./FileTransfers.vue";
+const FileUpload = defineAsyncComponent(() => import("./FileUpload.vue"));
 import FileTree from "./FileTree.vue";
 const FileInspector = defineAsyncComponent(() => import("./FileInspector.vue"));
 const FileSettings = defineAsyncComponent(() => import("./FileSettings.vue"));
@@ -111,7 +120,102 @@ let alive = true,
   accessTimer: ReturnType<typeof setInterval>,
   press: ReturnType<typeof setTimeout>,
   held = false;
+const picked = ref<File[]>([]),
+  picker = ref<HTMLInputElement>(),
+  drag = ref(false);
+const canUpload = computed(
+  () =>
+    root.value?.actions.includes("upload") &&
+    !!listing.value &&
+    !settings.value,
+);
+const canDownload = computed(
+  () =>
+    root.value?.actions.includes("download") &&
+    !!listing.value &&
+    !settings.value,
+);
+function choose(list?: FileList | null) {
+  drag.value = false;
+  if (!list?.length) return;
+  if (!canUpload.value) {
+    error.value = "当前目录不允许上传";
+    return;
+  }
+  if (location.protocol !== "https:") {
+    error.value = "请通过 HTTPS 管理页面上传文件";
+    return;
+  }
+  if (list.length > 20) {
+    error.value = "一次最多选择 20 个文件";
+    return;
+  }
+  picked.value = Array.from(list);
+  if (picker.value) picker.value.value = "";
+}
+async function download(entries: Entry[]) {
+  if (!current.value || !root.value || !canDownload.value) return;
+  const n = seq;
+  error.value = "";
+  const loc = { ...current.value },
+    revision = root.value.revision;
+  try {
+    if (location.protocol !== "https:")
+      throw Error("请通过 HTTPS 管理页面下载文件");
+    if (entries.some((e) => e.size > maxFile))
+      throw Error("单文件下载上限为 512 MiB");
+    if (entries.length > 20) throw Error("每次最多下载 20 个文件");
+    let save: FileSystemFileHandle | undefined;
+    if (entries.some((e) => e.size > memoryLimit)) {
+      if (entries.length !== 1)
+        throw Error("超过 64 MiB 的文件需要单独选择本地保存位置");
+      const pick = streamPicker();
+      if (!pick)
+        throw Error(
+          "当前浏览器下载上限为 64 MiB，大文件需要支持流式保存的浏览器",
+        );
+      save = await pick.call(window, { suggestedName: entries[0].name });
+    }
+    if (seq !== n || !alive) return;
+    enqueue(
+      entries.map((e) => ({
+        device,
+        revision,
+        loc,
+        name: e.name,
+        size: e.size,
+        version: e.version,
+        save,
+      })),
+    );
+    inspector.value = undefined;
+    selected.value = [];
+  } catch (e) {
+    if (n === seq && !(e instanceof DOMException && e.name === "AbortError"))
+      error.value = message(e);
+  }
+}
+watch(
+  () =>
+    jobs.filter(
+      (j) =>
+        j.device === device && j.phase === "done" && j.direction === "upload",
+    ).length,
+  (n, old) => {
+    if (
+      n > old &&
+      !inspector.value &&
+      !picked.value.length &&
+      !settings.value &&
+      online.value &&
+      current.value
+    )
+      void refresh();
+  },
+);
 function clear() {
+  picked.value = [];
+  drag.value = false;
   seq++;
   inspector.value = undefined;
   listing.value = undefined;
@@ -363,7 +467,23 @@ function title(r: Entry) {
 }
 </script>
 <template>
-  <section class="panel explorer" aria-label="文件管理">
+  <section
+    class="panel explorer"
+    aria-label="文件管理"
+    :class="{ drag }"
+    @dragover.prevent="drag = !!canUpload"
+    @dragleave.self="drag = false"
+    @dragend="drag = false"
+    @drop.prevent="choose($event.dataTransfer?.files)"
+  >
+    <input
+      hidden
+      type="file"
+      multiple
+      ref="picker"
+      aria-label="选择上传文件"
+      @change="choose(picker?.files)"
+    />
     <div class="top">
       <div>
         <h3>文件管理</h3>
@@ -376,6 +496,22 @@ function title(r: Entry) {
       </div>
       <div class="tools">
         <button
+          v-if="canUpload"
+          class="button primary small"
+          title="也可以拖放文件到此处"
+          @click="picker?.click()"
+        >
+          ↑ 上传文件
+        </button>
+        <button
+          v-if="canDownload"
+          class="button secondary small"
+          :disabled="!selected.length"
+          @click="download(selected)"
+        >
+          下载所选{{ selected.length ? " (" + selected.length + ")" : "" }}
+        </button>
+        <button
           v-if="isAdmin && online"
           class="button secondary small"
           @click="configure"
@@ -383,7 +519,7 @@ function title(r: Entry) {
           {{ settings ? "返回文件" : "目录授权" }}
         </button>
         <button
-          v-if="online && !settings"
+          v-if="online && !settings && (!root || error)"
           class="button secondary small"
           @click="init"
         >
@@ -546,7 +682,7 @@ function title(r: Entry) {
                   placeholder="搜索当前目录"
                   aria-label="搜索当前目录"
                   maxlength="160"
-                  @search="refresh({ q: search })"
+                  @search="!search && refresh({ q: search })"
                 /><button>搜索</button>
               </form>
               <label
@@ -556,6 +692,25 @@ function title(r: Entry) {
                   @change="refresh({ hidden: !route!.hidden })"
                 />
                 隐藏文件</label
+              >
+              <label class="mobile sort-mobile"
+                >排序
+                <select
+                  aria-label="排序依据"
+                  :value="route.sort"
+                  @change="sort(($event.target as HTMLSelectElement).value)"
+                >
+                  <option
+                    v-for="[key, label] in columns"
+                    :key="key"
+                    :value="key"
+                  >
+                    {{ label }}
+                  </option>
+                </select>
+                <button aria-label="切换排序方向" @click="sort(route.sort)">
+                  {{ route.desc ? "降序 ↓" : "升序 ↑" }}
+                </button></label
               >
               <span v-if="selected.length">已选 {{ selected.length }} 项</span
               ><span role="status">{{ notice }}</span>
@@ -664,6 +819,20 @@ function title(r: Entry) {
                     <td class="owner">{{ r.uid }} / {{ r.gid }}</td>
                     <td class="more">
                       <button
+                        v-if="r.kind === 'file' && canDownload"
+                        class="text-action"
+                        :aria-label="'下载 ' + r.name"
+                        :disabled="r.size > maxFile"
+                        :title="
+                          r.size > maxFile
+                            ? '超过单文件 512 MiB 上限'
+                            : '下载文件'
+                        "
+                        @click="download([r])"
+                      >
+                        下载
+                      </button>
+                      <button
                         class="text-action"
                         :aria-label="'属性 ' + r.name"
                         @click="inspect(r)"
@@ -709,7 +878,19 @@ function title(r: Entry) {
           </template>
         </div>
       </div>
+      <FileTransfers :device="device" :roots="roots" />
+      <FileUpload
+        v-if="picked.length && root && current && listing"
+        :files="picked"
+        :device="device"
+        :device-name="props.device.name"
+        :root="root"
+        :loc="current"
+        :free="listing.free"
+        @close="picked = []"
+      />
       <FileInspector
+        @download="download([$event])"
         v-if="inspector && root"
         v-bind="inspector"
         :device="device"

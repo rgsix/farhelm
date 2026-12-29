@@ -183,6 +183,10 @@ onBeforeUnmount(() => {
         <button @click="copy">复制路径</button>
         <button
           v-if="entry.kind === 'file' && root.actions.includes('download')"
+          :disabled="attrs.size > 536870912"
+          :title="
+            attrs.size > 536870912 ? '超过单文件 512 MiB 上限' : '下载文件'
+          "
           @click="emit('download', attrs)"
         >
           下载
