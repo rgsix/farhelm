@@ -114,6 +114,26 @@ def parser():
         info.add_argument("device")
         if kind == "metrics":
             info.add_argument("--collect-ssh", action="store_true", help="在纯 SSH 设备上主动取样一次")
+    svc = sub.add_parser("services", help="查看系统服务、统计或详情")
+    svc.add_argument("device")
+    svc.add_argument("--collect-ssh", action="store_true", help="手动采集纯 SSH 服务列表")
+    modes = svc.add_mutually_exclusive_group()
+    modes.add_argument("--unit")
+    modes.add_argument("--summary", action="store_true")
+    for key in ("q", "state", "file", "snapshot"):
+        svc.add_argument("--" + key)
+    svc.add_argument("--favorite", action="store_true")
+    svc.add_argument("--sort", choices=["priority", "name", "memory", "restarts"])
+    svc.add_argument("--limit", type=int, choices=[20, 50, 100])
+    svc.add_argument("--offset", type=int)
+    logs = sub.add_parser("service-logs", help="查询一个已授权服务的近期日志")
+    logs.add_argument("device")
+    logs.add_argument("unit")
+    logs.add_argument("--range", choices=["5m", "15m", "1h", "6h", "24h", "boot", "instance", "custom"])
+    logs.add_argument("--from", type=int)
+    logs.add_argument("--to", type=int)
+    logs.add_argument("--priority", type=int, choices=range(8))
+    logs.add_argument("--cursor")
     proc = sub.add_parser("processes", help="查询当前进程或按实例查看父子关系")
     proc.add_argument("device")
     proc.add_argument("--collect-ssh", action="store_true", help="手动读取纯 SSH 快照")
@@ -189,6 +209,33 @@ def main(argv=None):
                 result = client.request("POST", path + "/collect", {"v": 1})
             else:
                 result = client.request("GET", path)
+        elif args.command in ("services", "service-logs"):
+            path = "/devices/" + esc(args.device) + "/services"
+            is_logs = args.command == "service-logs"
+            if (is_logs or args.unit is not None) and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_@.:-]{0,191}\.service", args.unit) or ".." in args.unit):
+                p.error("需要完整、精确的 .service 单元名")
+            keys = ("range", "from", "to", "priority", "cursor") if is_logs else ("q", "state", "file", "snapshot", "sort", "limit", "offset")
+            fields = {k: getattr(args, k) for k in keys if getattr(args, k) is not None}
+            if is_logs:
+                if "cursor" in fields and len(fields) != 1:
+                    p.error("游标已绑定原查询条件")
+                path += "/" + esc(args.unit) + "/logs"
+            else:
+                if args.favorite:
+                    fields["favorite"] = "true"
+                if args.unit and fields:
+                    p.error("--unit 不能配合列表筛选")
+                if args.collect_ssh:
+                    if args.snapshot:
+                        p.error("采集新快照时不能指定旧快照")
+                    collected = client.request("POST", path + "/collect", {"v": 1})
+                    if not args.unit:
+                        fields["snapshot"] = collected["snapshot"]
+                if args.unit:
+                    path += "/" + esc(args.unit)
+                elif args.summary:
+                    path += "/summary"
+            result = client.request("GET", path + (("?" + urllib.parse.urlencode(fields)) if fields else ""))
         elif args.command == "processes":
             path = "/devices/" + esc(args.device) + "/processes"
             fields = {k: getattr(args, k) for k in ("q", "user", "service", "state", "snapshot", "sort", "limit", "offset") if getattr(args, k) is not None}

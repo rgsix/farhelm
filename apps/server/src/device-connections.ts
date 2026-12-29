@@ -591,7 +591,14 @@ export function registerDeviceConnections(
       }
       return fail(409, "SSH_NOT_CONFIGURED");
     },
-    async readSnapshot(id: string, kind: "disk" | "metrics" | "processes") {
+    async readSnapshot(
+      id: string,
+      kind:
+        | "disk"
+        | "metrics"
+        | "processes"
+        | import("./ssh-services.js").SshServiceRequest,
+    ) {
       const selected = routeTargets(id),
         revision = saved(id)?.revision;
       for (let i = 0; i < selected.targets.length; i++) {

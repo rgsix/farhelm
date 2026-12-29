@@ -178,6 +178,8 @@ async function load(mode: "initial" | "older" | "follow" = "initial") {
     }
     if (mode !== "follow") previous.value = page.previous;
     if (mode !== "older") next.value = page.next;
+    if (props.ssh && page.more)
+      notice.value = "仅显示 SSH 采集的最近部分日志。";
     entries.value = list;
     selected.value = selected.value.filter((id) =>
       list.some((e) => e.id === id),

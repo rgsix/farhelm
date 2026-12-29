@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { sshServiceCache, SshServices } from "./ssh-services.js";
+import { writeBody } from "./service-policy.js";
 import { registerControl } from "./service-control.js";
 import { registerLogs } from "./service-logs.js";
 import { hasPermission } from "./permissions.js";
@@ -32,7 +34,26 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
   const { store } = d,
     { db } = store,
     p = servicePolicy(d);
-  registerLogs(app, d, p);
+  const ssh = sshServiceCache(d.sshRead);
+  registerLogs(app, d, p, ssh);
+  app.post(servicePath + "/collect", async (req, reply) => {
+    const { id, user, sshKey } = d.access(req);
+    if (!sshKey) fail(409, "SSH_NOT_CONFIGURED");
+    writeBody(req, []);
+    d.rate.check("service-ssh:" + user.id, 12);
+    const s = ssh(id, sshKey);
+    store.audit("service.read", user.id, id, null, { operation: "collect" });
+    const { snapshot } = await s.collect();
+    const after = d.access(req);
+    if (
+      after.user.id !== user.id ||
+      after.sshKey !== sshKey ||
+      s !== ssh(id, sshKey)
+    )
+      fail(409, "DEVICE_CONNECTION_CHANGED");
+    reply.header("cache-control", "no-store");
+    return { v: 1, snapshot };
+  });
   function favorites(id: string, actor: string) {
     return new Set(
       db
@@ -45,9 +66,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
   }
   function reader(req: FastifyRequest) {
     const ctx = d.access(req);
-    const session = ctx.sshKey
-      ? fail(409, "SSH_SNAPSHOT_REQUIRED")
-      : d.session(ctx.id);
+    const session = ctx.sshKey ? ssh(ctx.id, ctx.sshKey) : d.session(ctx.id);
     return { ...ctx, session };
   }
   function begin(req: FastifyRequest) {
@@ -162,7 +181,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       return {
         v: 1,
         device_id: id,
-        source: "agent",
+        source: session instanceof SshServices ? "ssh" : "agent",
         snapshot: list.snapshot,
         checked_at: list.checked_at,
         partial: list.partial,
@@ -184,7 +203,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
     return {
       v: 1,
       device_id: id,
-      source: "agent",
+      source: session instanceof SshServices ? "ssh" : "agent",
       ...detail,
       favorite: favorites(id, user.id).has(unit),
       can_logs: session.logs && actions.has("logs"),

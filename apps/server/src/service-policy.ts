@@ -31,6 +31,10 @@ export type ServiceOptions = {
     owner: string;
     sshKey?: string;
   };
+  sshRead(
+    id: string,
+    q: import("./ssh-services.js").SshServiceRequest,
+  ): Promise<string>;
   session(id: string): ServiceSession;
   upgrading(id: string): boolean;
   availableStorage(): void;

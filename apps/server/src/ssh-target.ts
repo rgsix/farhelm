@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey } from "node:crypto";
 import type { SshScriptIo } from "./script-io.js";
 import { diskInventoryCommand } from "./mount-inventory.js";
+import { serviceCommand, type SshServiceRequest } from "./ssh-services.js";
 import { SSH_PROCESSES_COMMAND } from "./ssh-processes.js";
 import { SSH_METRICS_COMMAND } from "./ssh-metrics.js";
 import { SCRIPT_OUTPUT_LIMIT } from "./device-scripts.js";
@@ -200,15 +201,30 @@ export class SshTargets {
   }
   readSnapshot(
     config: SshTargetConfig,
-    kind: "disk" | "metrics" | "processes",
+    kind: "disk" | "metrics" | "processes" | SshServiceRequest,
   ): Promise<string> {
     const command =
-      kind === "disk"
-        ? diskInventoryCommand
-        : kind === "processes"
-          ? SSH_PROCESSES_COMMAND
-          : SSH_METRICS_COMMAND;
-    const prefix = kind === "disk" ? "DISK" : "METRICS";
+      typeof kind === "object"
+        ? serviceCommand(kind)
+        : kind === "disk"
+          ? diskInventoryCommand
+          : kind === "processes"
+            ? SSH_PROCESSES_COMMAND
+            : SSH_METRICS_COMMAND;
+    const cap =
+      typeof kind === "object"
+        ? kind.kind === "inventory"
+          ? 4 * 1024 * 1024
+          : kind.kind === "logs"
+            ? 1024 * 1024
+            : 65536
+        : 65536;
+    const prefix =
+      typeof kind === "object"
+        ? "SERVICE"
+        : kind === "disk"
+          ? "DISK"
+          : "METRICS";
     return new Promise((resolve, reject) => {
       const client = this.client();
       let done = false,
@@ -251,7 +267,7 @@ export class SshTargets {
           stream.on("error", () => finish(prefix + "_COLLECTION_FAILED"));
           stream.on("data", (data: Buffer) => {
             length += data.length;
-            if (length > 65536) {
+            if (length > cap) {
               stream.destroy();
               finish(prefix + "_OUTPUT_LIMIT");
               return;
@@ -260,7 +276,7 @@ export class SshTargets {
           });
           stream.stderr.on("data", (data: Buffer) => {
             length += data.length;
-            if (length > 65536) {
+            if (length > cap) {
               stream.destroy();
               finish(prefix + "_OUTPUT_LIMIT");
             }

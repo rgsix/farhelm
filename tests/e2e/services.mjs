@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { spawn, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -289,6 +290,127 @@ ExecReload=/usr/bin/echo reloaded-orders
   console.log(
     "verified journal masking, follow cursor and fresh health checks",
   );
+  const identity = join(root, "client");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", identity]);
+  admin(
+    "umask 022;cat >/run/" + prefix + ".pub",
+    readFileSync(identity + ".pub"),
+  );
+  const host = vm("hostname -I").split(" ")[0],
+    sshPort = 38993;
+  admin(
+    "/usr/sbin/sshd -f /dev/null -p " +
+      sshPort +
+      " -o UsePAM=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o AllowUsers=fleet -o HostKey=/etc/ssh/ssh_host_ed25519_key -o PidFile=/run/" +
+      prefix +
+      ".pid -o AuthorizedKeysFile=/run/" +
+      prefix +
+      ".pub",
+  );
+  const { fingerprint } = await call("/ssh/host-key", {
+    v: 1,
+    host,
+    port: sshPort,
+  });
+  assert.equal(
+    fingerprint,
+    vm("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub").split(" ")[1],
+  );
+  const remote = await call("/ssh-devices", {
+    v: 1,
+    name: "SSH service test",
+    ssh: { host, port: sshPort, username: "fleet", fingerprint },
+    private_key: readFileSync(identity, "utf8"),
+  });
+  const remotePath = "/devices/" + remote.device_id + "/services",
+    remoteUrl = remotePath + "/" + unit;
+  await call(remotePath, undefined, 409);
+  const sample = assertValid(
+    "service-collected",
+    await call(remotePath + "/collect", { v: 1 }),
+  );
+  const sshList = assertValid(
+    "device-services",
+    await call(remotePath + "?snapshot=" + sample.snapshot + "&q=" + prefix),
+  );
+  assert.equal(sshList.source, "ssh");
+  assert.equal(sshList.total, 4);
+  await put(remoteUrl + "/authorizations", { revision: 0, grants });
+  const sshDetail = assertValid("service-detail", await call(remoteUrl));
+  assert.equal(sshDetail.blocked, "ssh");
+  assert.equal(sshDetail.active, "active");
+  assert.deepEqual(sshDetail.actions, []);
+  const sshPage = assertValid("service-logs", await call(remoteUrl + "/logs"));
+  assert.ok(sshPage.entries.some((r) => r.text === "orders-ready"));
+  assert.ok(!JSON.stringify(sshPage).includes("demo-value"));
+  assert.equal(sshPage.next, null);
+  await call(
+    remoteUrl + "/prepare",
+    { v: 1, operation: "restart", revision: "a".repeat(64) },
+    403,
+  );
+  console.log("pinned SSH snapshot, service and read-only journal passed");
+  const tokenConfig = {
+    v: 1,
+    name: "service-test",
+    device_scope: [device.id, remote.device_id],
+    expires_at: Date.now() + 3600000,
+  };
+  const viewer = await call("/api-tokens", {
+    ...tokenConfig,
+    permissions: ["devices.read", "services.read", "logs.read"],
+  });
+  await call(
+    "/api-tokens",
+    {
+      ...tokenConfig,
+      permissions: ["devices.read", "services.read", "services.restart"],
+    },
+    403,
+  );
+  async function inspect(schema, ...args) {
+    const { stdout } = await promisify(execFile)(
+      "python3",
+      ["skills/farhelm-api/scripts/farhelm.py", ...args],
+      {
+        timeout: 16000,
+        env: {
+          ...process.env,
+          FARHELM_URL: "https://127.0.0.1:" + port,
+          FARHELM_CA_FILE: join(tls, "ca.crt"),
+          FARHELM_API_TOKEN_FILE: "",
+          FARHELM_API_TOKEN: viewer.secret,
+        },
+      },
+    );
+    return assertValid(schema, JSON.parse(stdout));
+  }
+  assert.equal(
+    (await inspect("device-services", "services", device.id, "--q", prefix))
+      .total,
+    4,
+  );
+  assert.deepEqual(
+    (await inspect("service-detail", "services", device.id, "--unit", unit))
+      .actions,
+    [],
+  );
+  assert.equal(
+    (
+      await inspect(
+        "device-services",
+        "services",
+        remote.device_id,
+        "--collect-ssh",
+      )
+    ).source,
+    "ssh",
+  );
+  assert.ok(
+    (await inspect("service-logs", "service-logs", device.id, unit)).entries
+      .length,
+  );
+  console.log("read-only API token and Python inspection passed");
   browser = await chromium.launch({
     headless: true,
     ...(process.env.FLEET_CHROMIUM_BIN
@@ -409,7 +531,13 @@ ExecReload=/usr/bin/echo reloaded-orders
   }
   await server?.app.close();
   vm(
-    "systemctl stop " +
+    "rm -f /run/" +
+      prefix +
+      ".pub; if test -f /run/" +
+      prefix +
+      ".pid;then kill $(cat /run/" +
+      prefix +
+      ".pid) || true;fi;systemctl stop " +
       [unit, guarded, failed, once].join(" ") +
       " || true;systemctl reset-failed " +
       failed +

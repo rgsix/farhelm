@@ -1,5 +1,25 @@
 [
   {
+    "path": "invalid/service-collected.json",
+    "schema": "service-collected.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-collected.json",
+    "schema": "service-collected.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/service-collect.json",
+    "schema": "service-collect.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-collect.json",
+    "schema": "service-collect.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/service-outcome.json",
     "schema": "service-outcome.schema.json",
     "valid": false

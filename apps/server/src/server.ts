@@ -1762,6 +1762,7 @@ export async function buildServer(config: ServerConfig) {
     return device;
   });
   const serviceControl = registerServices(app, {
+    sshRead: (id, q) => deviceConnections.readSnapshot(id, q),
     upgrading: (id) => !!upgrades.active(id),
     store,
     health,

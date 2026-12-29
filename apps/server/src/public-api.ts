@@ -14,6 +14,14 @@ interface Operation {
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
   {
+    method: "POST",
+    path: "/devices/:id/services/collect",
+    summary: "手动采集 SSH 服务快照",
+    permission: "services.read",
+    request: "service-collect",
+    response: "service-collected",
+  },
+  {
     method: "GET",
     path: "/devices/:id/services/:unit/logs",
     summary: "读取已授权服务的 journal 日志",

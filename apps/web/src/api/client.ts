@@ -199,6 +199,7 @@ export class ApiClient {
         SERVICE_AGENT_UPDATE_REQUIRED:
           "当前 Agent 暂不支持服务管理，请升级到 v0.3.3 或更高版本。",
         SERVICE_SNAPSHOT_EXPIRED: "服务快照已过期，请刷新列表。",
+        SSH_SNAPSHOT_REQUIRED: "请先手动采集最新 SSH 快照。",
         SERVICE_BUSY: "服务正在处理其他请求，请稍后刷新。",
         SERVICE_TIMEOUT: "读取服务超时，请稍后重试。",
         SERVICE_READ_FAILED:

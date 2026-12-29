@@ -108,6 +108,7 @@ export function registerLogs(
   app: FastifyInstance,
   d: ServiceOptions,
   p: ServicePolicy,
+  ssh: (id: string, key: string) => import("./ssh-services.js").SshServices,
 ) {
   const bySession = new WeakMap<ServiceSession, Map<string, Cursor>>(),
     counts = new Map<string, number>();
@@ -116,15 +117,14 @@ export function registerLogs(
       policy = p.get(ctx.id, unit);
     if (!p.effective(ctx.user)(policy).has("logs"))
       fail(403, "SERVICE_LOG_DENIED");
-    const session = ctx.sshKey
-      ? fail(409, "SERVICE_LOG_UNAVAILABLE")
-      : d.session(ctx.id);
+    const remote = ctx.sshKey ? ssh(ctx.id, ctx.sshKey) : undefined,
+      session = remote ?? d.session(ctx.id);
     if (!session.logs) fail(409, "SERVICE_LOG_UNAVAILABLE");
-    return { ...ctx, revision: policy.revision, session };
+    return { ...ctx, revision: policy.revision, session, remote };
   }
   app.get(servicePath + "/:unit/logs", async (req, reply) => {
     const unit = target(req),
-      { id, user, owner, session, revision } = authorize(req, unit),
+      { id, user, owner, session, revision, remote } = authorize(req, unit),
       now = Date.now(),
       q = object(req.query);
     d.rate.check("service-logs:" + user.id, 90);
@@ -133,6 +133,8 @@ export function registerLogs(
       q,
       q.cursor === undefined ? ["range", "priority", "from", "to"] : ["cursor"],
     );
+    if (remote && (q.cursor !== undefined || (q.range ?? "15m") !== "15m"))
+      fail(400, "INVALID_LOG_RANGE");
     const cursors = bySession.get(session) ?? new Map<string, Cursor>();
     bySession.set(session, cursors);
     for (const [k, c] of cursors) if (c.expires <= now) cursors.delete(k);
@@ -179,13 +181,15 @@ export function registerLogs(
           fail(409, "SERVICE_CHANGED");
       };
       check();
-      const page = logPage(
-        await session.request({
-          kind: "logs",
-          params: { unit, ...range, cursor: cursor?.raw ?? null, forward },
-        }),
-        range,
-      );
+      const page = remote
+        ? await remote.recent(unit, range.priority, range.from, range.to)
+        : logPage(
+            await session.request({
+              kind: "logs",
+              params: { unit, ...range, cursor: cursor?.raw ?? null, forward },
+            }),
+            range,
+          );
       check();
       const pin = (raw: string | null, direction: boolean) => {
         if (cursors.size >= 2048) cursors.delete(cursors.keys().next().value!);
@@ -210,7 +214,7 @@ export function registerLogs(
         entries: page.entries,
         more: page.more,
         previous: !forward && page.more ? pin(page.first, false) : null,
-        next: pin(page.last ?? cursor?.raw ?? null, true),
+        next: remote ? null : pin(page.last ?? cursor?.raw ?? null, true),
       };
     } catch (e) {
       audit("failed", 0);

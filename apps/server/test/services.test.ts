@@ -199,3 +199,62 @@ test("fresh, ordered probe results must match task, run, configuration and selec
     "unhealthy",
   );
 });
+import {
+  serviceCommand,
+  parseServices,
+  sshDetail,
+  sshLogs,
+} from "../src/ssh-services.js";
+test("SSH collection uses exact literal names and fixed read-only operations", () => {
+  const unit = "orders.service";
+  for (const name of [
+    "--help.service",
+    "*.service",
+    "ok;id.service",
+    "foo.service\nbar.service",
+  ])
+    assert.throws(() => serviceCommand({ kind: "detail", unit: name }));
+  assert.throws(() => serviceCommand({ kind: "logs", unit, priority: 8 }));
+  assert.ok(!serviceCommand({ kind: "detail", unit }).includes("ExecStart"));
+  const sample = parseServices(
+    JSON.stringify([
+      { unit, active: "active", sub: "running", load: "loaded" },
+    ]) +
+      "\n" +
+      JSON.stringify([
+        { unit_file: unit, state: "enabled" },
+        { unit_file: "old.service", state: "disabled" },
+      ]),
+  );
+  assert.equal(sample.items.length, 2);
+  assert.equal(sample.items[1]?.load, "unloaded");
+  const detail = sshDetail(
+    unit,
+    "124.2 99.0\nId=orders.service\nMainPID=44\nActiveState=active\nEnvironment=secret",
+  );
+  assert.deepEqual(detail.actions, []);
+  assert.equal(detail.blocked, "ssh");
+  assert.ok(!JSON.stringify(detail).includes("secret"));
+  assert.throws(() =>
+    sshLogs(
+      unit,
+      JSON.stringify({ UNIT: unit, _PID: "99", MESSAGE: "other" }),
+      0,
+      200,
+    ),
+  );
+  assert.equal(
+    sshLogs(
+      unit,
+      JSON.stringify({
+        _SYSTEMD_UNIT: unit,
+        _PID: "99",
+        __REALTIME_TIMESTAMP: "1000",
+        MESSAGE: "password=demo",
+      }),
+      0,
+      200,
+    ).entries[0]?.text,
+    "[redacted]",
+  );
+});
