@@ -1,4 +1,5 @@
 import type { AuditEntry } from "./api/types";
+import { actionLabels, serviceResults, type Action } from "./services";
 import { outcomeLabels, type ProcessOutcome } from "./processes";
 import { formatTime, statusLabels } from "./model";
 
@@ -410,6 +411,40 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (entry.action === "service.requested")
+    return (
+      (actionLabels[detail.operation as Action] ?? "操作") +
+      " " +
+      detail.unit +
+      " · " +
+      detail.reason
+    );
+  if (entry.action === "service.logs")
+    return (
+      String(detail.unit) +
+      " · " +
+      (detail.operation === "denied"
+        ? "无权读取"
+        : detail.result === "ok"
+          ? "读取 " + detail.count + " 条"
+          : "读取失败")
+    );
+  if (entry.action === "service.configured")
+    return (
+      String(detail.unit) +
+      " · " +
+      (detail.operation === "bindings" ? "健康检查" : "访问授权") +
+      " " +
+      detail.count +
+      " 项"
+    );
+  if (
+    typeof payload.service_result === "string" &&
+    Object.hasOwn(serviceResults, payload.service_result)
+  )
+    return serviceResults[
+      payload.service_result as keyof typeof serviceResults
+    ];
   if (entry.action === "process.signal_requested")
     return (
       (detail.signal === "Kill" ? "强制结束" : "请求结束") +

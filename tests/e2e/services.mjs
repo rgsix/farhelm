@@ -81,6 +81,7 @@ Description=Orders test
 [Service]
 Type=simple
 User=nobody
+ExecStartPre=/usr/bin/seq 1 126
 ExecStartPre=/usr/bin/echo password=demo-value
 ExecStartPre=/usr/bin/echo orders-ready
 ExecStart=/usr/bin/python3 -m http.server 38991 --bind 127.0.0.1
@@ -265,6 +266,20 @@ ExecReload=/usr/bin/echo reloaded-orders
   assert.equal(start.result.service_result, "done");
   assert.equal(start.verification.status, "passed");
   const journal = assertValid("service-logs", await call(url + "/logs"));
+  assert.equal(journal.entries.length, 100);
+  assert.ok(journal.previous);
+  const older = assertValid(
+    "service-logs",
+    await call(url + "/logs?cursor=" + journal.previous),
+  );
+  assert.ok(older.entries.some((e) => e.text === "1"));
+  const all = [...older.entries, ...journal.entries];
+  assert.equal(new Set(all.map((e) => e.id)).size, all.length);
+  assertValid("service-logs", await call(url + "/logs?range=boot&priority=4"));
+  const instance = assertValid(
+    "service-logs",
+    await call(url + "/logs?range=instance"),
+  );
   assert.ok(journal.entries.some((e) => e.text === "orders-ready"));
   assert.ok(!JSON.stringify(journal).includes("demo-value"));
   assert.ok(journal.entries.some((e) => e.text === "[redacted]"));
@@ -283,6 +298,9 @@ ExecReload=/usr/bin/echo reloaded-orders
   assert.ok(newer.entries.some((e) => e.text === "reloaded-orders"));
   const restart = await control("restart");
   assert.equal(restart.result.verified, true);
+  await call(url + "/logs?cursor=" + instance.next, undefined, 409);
+  const opList = await call(path + "?operable=true");
+  assert.ok(opList.items.some((r) => r.unit === unit));
   assert.equal(restart.verification.status, "passed");
   assert.ok(
     (await call(url + "/processes")).items.every((p) => p.service === unit),
@@ -506,6 +524,11 @@ ExecReload=/usr/bin/echo reloaded-orders
       "orders-ready",
     ),
   );
+  const audit = await call("/audit?limit=100");
+  for (const a of audit.audit.filter(
+    (a) => a.action.startsWith("service.") || a.action.startsWith("task."),
+  ))
+    assertValid("audit", a);
   console.log("systemd lifecycle passed");
 } catch (error) {
   if (browser?.isConnected())

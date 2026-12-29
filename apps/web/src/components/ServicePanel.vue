@@ -289,10 +289,7 @@ onBeforeUnmount(() => {
           <label
             ><input type="checkbox" v-model="filters.favorite" />只看关注</label
           ><label v-if="!ssh"
-            ><input
-              type="checkbox"
-              v-model="filters.operable"
-            />仅已授权操作</label
+            ><input type="checkbox" v-model="filters.operable" />仅可操作</label
           >
         </div>
         <div class="grid head">
@@ -394,7 +391,7 @@ onBeforeUnmount(() => {
         <p class="muted">
           {{ detail.description }} · {{ formatTime(detail.checked_at) }}
         </p>
-        <div class="line status">
+        <div class="line service-status">
           <strong
             :class="{
               bad: detail.active === 'failed',
@@ -692,7 +689,7 @@ label input {
   max-height: calc(100vh - 24px);
   overflow: auto;
 }
-.status,
+.service-status,
 .tabs {
   border-bottom: 1px solid var(--border);
   padding-bottom: 12px;

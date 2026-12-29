@@ -97,6 +97,7 @@ export class ServiceSession {
     string,
     Promise<ReturnType<typeof serviceDetail>>
   >();
+  private generation = 0;
   private last = 0;
   private closed = false;
   private audits = new Map<string, number>();
@@ -173,6 +174,8 @@ export class ServiceSession {
     this.details.clear();
   }
   invalidate() {
+    this.generation++;
+    this.list = undefined;
     this.last = 0;
     this.snapshots.clear();
     this.details.clear();
@@ -184,9 +187,16 @@ export class ServiceSession {
   detail(unit: string) {
     const pending = this.details.get(unit);
     if (pending) return pending;
+    const generation = this.generation;
     const p = this.request({ kind: "detail", unit })
-      .then((data) => serviceDetail(data, unit))
-      .finally(() => this.details.delete(unit));
+      .then((data) => {
+        if (this.closed || generation !== this.generation)
+          fail(409, "SERVICE_CHANGED");
+        return serviceDetail(data, unit);
+      })
+      .finally(() => {
+        if (generation === this.generation) this.details.delete(unit);
+      });
     this.details.set(unit, p);
     return p;
   }
@@ -200,9 +210,13 @@ export class ServiceSession {
     const last = [...this.snapshots.values()].at(-1);
     if (last && Date.now() - this.last < 2000)
       return Promise.resolve(last.data);
-    return (this.list ??= this.load().finally(() => (this.list = undefined)));
+    const generation = this.generation;
+    return (this.list ??= this.load(generation).finally(() => {
+      if (generation === this.generation) this.list = undefined;
+    }));
   }
-  private async load(): Promise<Inventory> {
+  private async load(generation: number): Promise<Inventory> {
+    let checked: number | undefined, partial: boolean | undefined;
     let snapshot: string | null = null,
       total = -1;
     const rows = new Map<string, ServiceRow>(),
@@ -213,6 +227,7 @@ export class ServiceSession {
         offset: rows.size,
         snapshot,
       });
+      if (generation !== this.generation) fail(409, "SERVICE_SNAPSHOT_EXPIRED");
       keys(d, [
         "snapshot",
         "offset",
@@ -227,9 +242,15 @@ export class ServiceSession {
         d.items.length > 120 ||
         typeof d.partial !== "boolean" ||
         (snapshot !== null && (snapshot !== d.snapshot || total !== d.total)) ||
-        !/^[a-f0-9-]{36}$/.test(str(d.snapshot, 36, 36))
+        (checked !== undefined &&
+          (d.checked_at !== checked || d.partial !== partial)) ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+          str(d.snapshot, 36, 36),
+        )
       )
         fail(409, "INVALID_SERVICE_DATA");
+      checked = integer(d.checked_at, 0, Number.MAX_SAFE_INTEGER);
+      partial = d.partial;
       snapshot = String(d.snapshot);
       total = integer(d.total, 0, 4096);
       for (const raw of d.items) {

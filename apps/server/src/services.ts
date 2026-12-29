@@ -4,14 +4,19 @@ import { writeBody } from "./service-policy.js";
 import { registerControl } from "./service-control.js";
 import { registerLogs } from "./service-logs.js";
 import { hasPermission } from "./permissions.js";
-import { fail, keys, object, str } from "./util.js";
+import { ApiError, fail, keys, object, str } from "./util.js";
 import {
   servicePath,
   servicePolicy,
   target,
   type ServiceOptions,
 } from "./service-policy.js";
-import { type ServiceRow, verbs } from "./service-session.js";
+import {
+  type ServiceRow,
+  type Verb,
+  type Inventory,
+  verbs,
+} from "./service-session.js";
 export function serviceState(row: ServiceRow) {
   if (row.active === "failed") return "failed";
   if (row.file.startsWith("masked") || row.load === "masked") return "masked";
@@ -86,6 +91,9 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       },
     };
   }
+  // Check host eligibility only on demand and share it for the fixed inventory.
+  // Grants are never cached with host data.
+  const eligible = new WeakMap<Inventory, Map<string, Verb[]>>();
   for (const suffix of ["", "/summary"])
     app.get(servicePath + suffix, async (req, reply) => {
       const q = object(req.query);
@@ -123,6 +131,42 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       const list = await session.inventory(
         q.snapshot === undefined ? undefined : str(q.snapshot, 36, 36),
       );
+      let partial = list.partial;
+      const verified = eligible.get(list) ?? new Map<string, Verb[]>();
+      if (q.operable === "true" && session.control && !d.upgrading(id)) {
+        eligible.set(list, verified);
+        const access = p.effective(check()),
+          granted = p.all(id);
+        const candidates = list.items.filter((row) => {
+          const actions = access(granted.get(row.unit));
+          return (
+            verbs.some((a) => actions.has(a)) &&
+            (!file || row.file === file) &&
+            (!query ||
+              (row.unit + " " + row.description).toLowerCase().includes(query))
+          );
+        });
+        const start = Date.now();
+        for (let i = 0; i < candidates.length; i += 3) {
+          if (i >= 96 || Date.now() - start > 5000) {
+            partial = true;
+            break;
+          }
+          await Promise.all(
+            candidates.slice(i, i + 3).map(async ({ unit }) => {
+              if (verified.has(unit)) return;
+              try {
+                verified.set(unit, (await session.detail(unit)).actions);
+              } catch (e) {
+                if (e instanceof ApiError && e.code === "SERVICE_NOT_FOUND")
+                  verified.set(unit, []);
+                else throw e;
+              }
+            }),
+          );
+          check();
+        }
+      }
       const user = check(),
         fav = favorites(id, user.id),
         grants = p.all(id),
@@ -138,6 +182,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
         changing: 0,
         other: 0,
       };
+      const control = session.control && !d.upgrading(id);
       const items = list.items
         .map((r) => {
           const actions = allowed(grants.get(r.unit));
@@ -145,7 +190,11 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
             ...r,
             state: serviceState(r),
             favorite: fav.has(r.unit),
-            operable: session.control && verbs.some((a) => actions.has(a)),
+            operable:
+              control &&
+              (
+                verified.get(r.unit) ?? (q.operable === "true" ? [] : verbs)
+              ).some((a) => actions.has(a)),
             health: health.get(r.unit) ?? "none",
           };
         })
@@ -184,7 +233,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
         source: session instanceof SshServices ? "ssh" : "agent",
         snapshot: list.snapshot,
         checked_at: list.checked_at,
-        partial: list.partial,
+        partial,
         counts,
         files: [
           ...new Set(list.items.map((r) => r.file).filter(Boolean)),

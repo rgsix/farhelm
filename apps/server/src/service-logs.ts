@@ -115,19 +115,24 @@ export function registerLogs(
   function authorize(req: FastifyRequest, unit: string) {
     const ctx = d.access(req),
       policy = p.get(ctx.id, unit);
-    if (!p.effective(ctx.user)(policy).has("logs"))
+    if (!p.effective(ctx.user)(policy).has("logs")) {
+      d.store.audit("service.logs", ctx.user.id, ctx.id, null, {
+        operation: "denied",
+        unit,
+      });
       fail(403, "SERVICE_LOG_DENIED");
+    }
     const remote = ctx.sshKey ? ssh(ctx.id, ctx.sshKey) : undefined,
       session = remote ?? d.session(ctx.id);
     if (!session.logs) fail(409, "SERVICE_LOG_UNAVAILABLE");
     return { ...ctx, revision: policy.revision, session, remote };
   }
   app.get(servicePath + "/:unit/logs", async (req, reply) => {
-    const unit = target(req),
-      { id, user, owner, session, revision, remote } = authorize(req, unit),
+    const unit = target(req);
+    d.rate.check("service-logs:" + d.access(req).user.id, 90);
+    const { id, user, owner, session, revision, remote } = authorize(req, unit),
       now = Date.now(),
       q = object(req.query);
-    d.rate.check("service-logs:" + user.id, 90);
     if ((counts.get(id) ?? 0) >= 4) fail(429, "SERVICE_BUSY");
     keys(
       q,

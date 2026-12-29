@@ -33,7 +33,7 @@ export function serviceCommand(q: SshServiceRequest) {
     const unit = serviceUnit(q.unit),
       priority = integer(q.priority, 0, 7);
     cmd =
-      "journalctl --system --no-pager --output=json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,_PID,UNIT --since '15 minutes ago' -n 100 --priority=0.." +
+      "journalctl --system --no-pager --output=json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,_PID,UNIT --since '15 minutes ago' --reverse -n 100 --priority=0.." +
       priority +
       " " +
       quoteShellArgument("_SYSTEMD_UNIT=" + unit) +
@@ -150,16 +150,28 @@ export function sshDetail(unit: string, text: string) {
     unit,
   );
 }
-export function sshLogs(unit: string, text: string, from: number, to: number) {
+export function sshLogs(
+  unit: string,
+  text: string,
+  from: number,
+  to: number,
+  maxPriority = 7,
+) {
   const entries = [];
   let bytes = 0,
     more = false;
-  for (const line of text.trim().split(/\r?\n/).reverse()) {
+  // With --since and a line limit older systemd releases may return the
+  // earliest matching records. Request reverse order and prepend as we go.
+  for (const line of text.trim().split(/\r?\n/)) {
     if (!line) continue;
     const r = object(JSON.parse(line));
     if (r._SYSTEMD_UNIT !== unit && !(r._PID === "1" && r.UNIT === unit))
       fail(409, "INVALID_SERVICE_DATA");
-    const at = Math.floor(Number(r.__REALTIME_TIMESTAMP) / 1000);
+    const at = integer(
+      Math.floor(Number(r.__REALTIME_TIMESTAMP) / 1000),
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
     if (at < from || at > to) continue;
     let message =
       typeof r.MESSAGE === "string" ? r.MESSAGE : "[二进制或超长日志]";
@@ -169,8 +181,8 @@ export function sshLogs(unit: string, text: string, from: number, to: number) {
       at,
       text: logText(message),
       truncated: long || typeof r.MESSAGE !== "string",
-      pid: r._PID ? Number(r._PID) : null,
-      priority: Number(r.PRIORITY ?? 6),
+      pid: r._PID ? integer(Number(r._PID), 0, 4294967295) : null,
+      priority: integer(Number(r.PRIORITY ?? 6), 0, maxPriority),
       id: hash(String(r.__CURSOR ?? line)),
     };
     bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
@@ -254,24 +266,31 @@ export class SshServices extends ServiceSession {
     if (!page.items.some((r) => r.unit === unit))
       fail(409, "SERVICE_NOT_FOUND");
     const data = await this.capture({ kind: "logs", unit, priority }, (s) =>
-      sshLogs(unit, s, from, to),
+      sshLogs(unit, s, from, to, priority),
     );
     await this.inventory(page.snapshot);
     return data;
   }
 }
 export function sshServiceCache(read: Read) {
-  const sessions = new Map<string, SshServices>();
+  const sessions = new Map<
+    string,
+    { session: SshServices; timer: NodeJS.Timeout }
+  >();
   return (id: string, key: string) => {
-    let session = sessions.get(key);
-    if (!session) {
-      if (sessions.size >= 64) sessions.delete(sessions.keys().next().value!);
-      session = new SshServices(id, read);
-      sessions.set(key, session);
-      setTimeout(() => {
-        if (sessions.get(key) === session) sessions.delete(key);
-      }, 300000).unref();
+    const current = sessions.get(key);
+    if (current) {
+      current.timer.refresh();
+      return current.session;
     }
+    if (sessions.size >= 64) {
+      const first = sessions.keys().next().value!;
+      clearTimeout(sessions.get(first)!.timer);
+      sessions.delete(first);
+    }
+    const session = new SshServices(id, read);
+    const timer = setTimeout(() => sessions.delete(key), 300000).unref();
+    sessions.set(key, { session, timer });
     return session;
   };
 }

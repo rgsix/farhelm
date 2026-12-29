@@ -216,6 +216,23 @@ test("SSH collection uses exact literal names and fixed read-only operations", (
     assert.throws(() => serviceCommand({ kind: "detail", unit: name }));
   assert.throws(() => serviceCommand({ kind: "logs", unit, priority: 8 }));
   assert.ok(!serviceCommand({ kind: "detail", unit }).includes("ExecStart"));
+  assert.match(
+    serviceCommand({ kind: "logs", unit, priority: 7 }),
+    /--reverse -n 100/,
+  );
+  const stream = [3, 2, 1]
+    .map((n) =>
+      JSON.stringify({
+        _SYSTEMD_UNIT: unit,
+        __REALTIME_TIMESTAMP: String(n * 1000),
+        MESSAGE: "log " + n,
+      }),
+    )
+    .join("\n");
+  assert.deepEqual(
+    sshLogs(unit, stream, 0, 5).entries.map((r) => r.at),
+    [1, 2, 3],
+  );
   const sample = parseServices(
     JSON.stringify([
       { unit, active: "active", sub: "running", load: "loaded" },

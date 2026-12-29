@@ -274,13 +274,16 @@ export function registerControl(
       }),
     );
     reply.header("cache-control", "no-store");
-    const replay = db
-      .prepare("SELECT * FROM idempotency WHERE actor_id=? AND key=?")
-      .get(user.id, key);
-    if (replay) {
-      if (replay.request_hash !== digest) fail(409, "IDEMPOTENCY_CONFLICT");
-      return status(req, String(replay.task_id));
+    function replay() {
+      const row = db
+        .prepare("SELECT * FROM idempotency WHERE actor_id=? AND key=?")
+        .get(user.id, key);
+      if (!row) return;
+      if (row.request_hash !== digest) fail(409, "IDEMPOTENCY_CONFLICT");
+      return status(req, String(row.task_id));
     }
+    const existing = replay();
+    if (existing) return existing;
     const pin = pins.get(secret);
     if (
       !pin ||
@@ -295,9 +298,12 @@ export function registerControl(
       await session.request({ kind: "detail", unit }),
       unit,
     );
+    // Another identical submission may have committed while we awaited the host.
+    if (!valid(req, pin)) fail(409, "SERVICE_CHANGED");
+    const committed = replay();
+    if (committed) return committed;
     if (
       pins.get(secret) !== pin ||
-      !valid(req, pin) ||
       current.revision !== revision ||
       !current.actions.includes(operation) ||
       canonical(binding) !== canonical(p.binding(id, unit))

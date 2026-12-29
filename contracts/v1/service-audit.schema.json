@@ -138,6 +138,25 @@
         "payload_hash"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,191}\\.service$"
+        },
+        "operation": {
+          "enum": [
+            "denied"
+          ]
+        }
+      },
+      "required": [
+        "unit",
+        "operation"
+      ],
+      "additionalProperties": false
     }
   ]
 }
