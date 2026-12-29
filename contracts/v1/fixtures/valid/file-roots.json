@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "roots": [
+    {
+      "id": "9f79fc15-7253-44ad-9e98-7b748bf91cde",
+      "name": "日志",
+      "path": "/data/logs",
+      "mount": "/data",
+      "revision": 1,
+      "actions": [
+        "read"
+      ]
+    }
+  ]
+}

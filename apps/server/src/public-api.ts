@@ -14,6 +14,37 @@ interface Operation {
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
   {
+    method: "GET",
+    path: "/devices/:id/files/roots",
+    summary: "已授权的文件目录",
+    permission: "files.read",
+    response: "file-roots",
+  },
+  {
+    method: "POST",
+    path: "/devices/:id/files/list",
+    summary: "浏览当前目录",
+    permission: "files.read",
+    request: "file-list-request",
+    response: "file-list",
+  },
+  {
+    method: "POST",
+    path: "/devices/:id/files/stat",
+    summary: "查看文件属性",
+    permission: "files.read",
+    request: "file-stat-request",
+    response: "file-stat",
+  },
+  {
+    method: "POST",
+    path: "/devices/:id/files/preview",
+    summary: "预览限定范围的 UTF-8 文本",
+    permission: "files.preview",
+    request: "file-preview-request",
+    response: "file-preview",
+  },
+  {
     method: "POST",
     path: "/devices/:id/services/collect",
     summary: "手动采集 SSH 服务快照",

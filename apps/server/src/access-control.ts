@@ -33,6 +33,26 @@ export const permissionCatalog: {
     description: "查看硬件、系统与资源指标，按需采集纯 SSH 设备快照",
   },
   {
+    id: "files.read",
+    label: "浏览文件",
+    description: "列出已授权目录和文件属性",
+  },
+  {
+    id: "files.preview",
+    label: "预览文件",
+    description: "读取受限文本和图片，内容可能含机密",
+  },
+  {
+    id: "files.download",
+    label: "下载文件",
+    description: "下载目录授权范围内的普通文件",
+  },
+  {
+    id: "files.upload",
+    label: "上传文件",
+    description: "在授权目录添加新文件，禁止覆盖",
+  },
+  {
     id: "services.read",
     label: "查看服务",
     description: "查看系统服务列表、运行状态和服务详情",
@@ -381,6 +401,11 @@ export function registerAccessControl(
     const permissions = ids(b.permissions, PERMISSIONS.length) as Permission[];
     if (permissions.some((p) => !PERMISSIONS.includes(p)))
       fail(400, "INVALID_PERMISSION");
+    if (
+      permissions.some((p: string) => p.startsWith("files.")) &&
+      !permissions.includes("files.read")
+    )
+      fail(400, "FILE_PERMISSION_DEPENDENCY");
     if (permissions.length && !permissions.includes("devices.read"))
       fail(400, "DEVICE_READ_PERMISSION_REQUIRED");
     if (

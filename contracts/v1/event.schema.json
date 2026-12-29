@@ -37,6 +37,9 @@
         },
         {
           "$ref": "service-outcome.schema.json"
+        },
+        {
+          "$ref": "file-outcome.schema.json"
         }
       ]
     }
@@ -70,6 +73,9 @@
               },
               {
                 "$ref": "service-outcome.schema.json"
+              },
+              {
+                "$ref": "file-outcome.schema.json"
               }
             ]
           }

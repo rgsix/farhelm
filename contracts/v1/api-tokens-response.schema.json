@@ -35,6 +35,8 @@
               "network.manage",
               "metrics.read",
               "services.read",
+              "files.read",
+              "files.preview",
               "logs.read",
               "processes.read"
             ]
@@ -52,7 +54,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 16
+      "maxItems": 18
     }
   },
   "required": ["v", "tokens", "permissions"]

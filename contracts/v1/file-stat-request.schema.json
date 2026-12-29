@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-stat-request.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "root_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 2048
+    }
+  },
+  "required": [
+    "v",
+    "root_id",
+    "path"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,358 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { randomUUID } from "node:crypto";
+import type { User } from "./types.js";
+import type { Store } from "./store.js";
+import { hasPermission } from "./permissions.js";
+import {
+  canonical,
+  fail,
+  integer,
+  keys,
+  object,
+  str,
+  type RateLimiter,
+} from "./util.js";
+import { writeBody } from "./service-policy.js";
+import { FileSession } from "./file-session.js";
+export const base = "/api/v1/devices/:id/files";
+export type Options = {
+  store: Store;
+  rate: RateLimiter;
+  availableStorage: () => void;
+  access(req: FastifyRequest): {
+    id: string;
+    user: User;
+    owner: string;
+    session: FileSession;
+  };
+  session(id: string): FileSession;
+  device(req: FastifyRequest): string;
+  secure(req: FastifyRequest): boolean;
+  upgrading(id: string): boolean;
+};
+export type Action = "read" | "preview" | "download" | "upload";
+type Root = {
+  id: string;
+  name: string;
+  device_id: string;
+  path: string;
+  actions: string;
+  mount: string | null;
+  anchor: string;
+  revision: number;
+};
+type Grant = { id: string; kind: string; actions: Action[] };
+export function relative(raw: unknown, empty = true) {
+  const s = str(raw, empty ? 0 : 1, 2048);
+  if (!s && empty) return s;
+  if (
+    Buffer.byteLength(s) > 2048 ||
+    /[\\\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(s) ||
+    s
+      .split("/")
+      .some((n) => !n || n === "." || n === ".." || Buffer.byteLength(n) > 255)
+  )
+    fail(400, "FILE_PROTECTED");
+  return s;
+}
+function actions(
+  value: unknown,
+  allowed: Action[] = ["read", "preview", "download", "upload"],
+): Action[] {
+  if (
+    !Array.isArray(value) ||
+    !value.includes("read") ||
+    value.some((a) => !allowed.includes(a)) ||
+    new Set(value).size !== value.length
+  )
+    fail(400, "INVALID_FILE_GRANT");
+  return value;
+}
+export function filePolicy(app: FastifyInstance, d: Options) {
+  const {
+    store,
+    store: { db },
+  } = d;
+  function subjects() {
+    return [
+      ...db
+        .prepare(
+          "SELECT 'user' AS kind,id,username AS name FROM users WHERE enabled=1 ORDER BY username",
+        )
+        .all(),
+      ...db
+        .prepare(
+          "SELECT 'group' AS kind,id,name FROM access_groups ORDER BY name",
+        )
+        .all(),
+      ...db
+        .prepare(
+          "SELECT 'role' AS kind,id,name FROM access_roles ORDER BY name",
+        )
+        .all(),
+    ];
+  }
+  function grants(r: Root): Grant[] {
+    return db
+      .prepare(
+        "SELECT kind,subject,actions FROM file_authorizations WHERE root_id=?",
+      )
+      .all(r.id)
+      .map((a) => ({
+        id: String(a.subject),
+        kind: String(a.kind),
+        actions: JSON.parse(String(a.actions)),
+      }));
+  }
+  function roots(device: string) {
+    return db
+      .prepare("SELECT * FROM file_roots WHERE device_id=? ORDER BY name")
+      .all(device) as Root[];
+  }
+  function find(id: string, root: string) {
+    return db
+      .prepare("SELECT * FROM file_roots WHERE device_id=? AND id=?")
+      .get(id, root) as Root | undefined;
+  }
+  function allowed(r: Root, user: User) {
+    const who = user.api_token_id
+      ? store.user(db.prepare("SELECT * FROM users WHERE id=?").get(user.id))
+      : user;
+    const principals = new Set([
+      "user/" + who.id,
+      ...(who.role_ids ?? []).map((x) => "role/" + x),
+      ...(who.group_ids ?? []).map((x) => "group/" + x),
+    ]);
+    const grantsForUser = grants(r).filter((g) =>
+      principals.has(g.kind + "/" + g.id),
+    );
+    return actions(JSON.parse(r.actions)).filter(
+      (a) =>
+        hasPermission(user, `files.${a}`) &&
+        grantsForUser.some((g) => g.actions.includes(a)) &&
+        (!user.api_token_id || a === "read" || a === "preview"),
+    );
+  }
+  function admin(req: FastifyRequest) {
+    const c = d.access(req);
+    if (c.user.role !== "admin" || c.user.api_token_id)
+      fail(403, "PERMISSION_DENIED");
+    return c;
+  }
+  function check(req: FastifyRequest, root: string, action: Action) {
+    const c = d.access(req),
+      r = find(c.id, root);
+    if (!r || !allowed(r, c.user).includes(action)) {
+      store.audit("file.denied", c.user.id, c.id, null, { operation: action });
+      fail(403, "PERMISSION_DENIED");
+    }
+    if (action !== "read" && !d.secure(req)) fail(403, "FILE_HTTPS_REQUIRED");
+    if (action === "upload" && d.upgrading(c.id)) fail(409, "FILE_BUSY");
+    return { ...c, r };
+  }
+  function target(req: FastifyRequest, root: string, action: Action) {
+    const t = check(req, root, action);
+    const guard = () => {
+      const now = check(req, root, action);
+      if (
+        now.r.revision !== t.r.revision ||
+        now.owner !== t.owner ||
+        now.session !== t.session ||
+        now.user.id !== t.user.id
+      )
+        fail(409, "FILE_CHANGED");
+    };
+    return { ...t, guard, host: { root: t.r.path, anchor: t.r.anchor } };
+  }
+  app.get(base + "/roots", async (req) => {
+    const { id, user } = d.access(req);
+    const list = roots(id).flatMap((r) => {
+      const a = allowed(r, user);
+      return a.includes("read")
+        ? [
+            {
+              id: r.id,
+              name: r.name,
+              path: r.path,
+              actions: a,
+              mount: r.mount,
+              revision: r.revision,
+            },
+          ]
+        : [];
+    });
+    return { v: 1, roots: list };
+  });
+  app.get(base + "/settings", async (req) => {
+    const { id } = admin(req);
+    return {
+      v: 1,
+      subjects: subjects(),
+      roots: roots(id).map((r) => ({
+        id: r.id,
+        name: r.name,
+        path: r.path,
+        actions: JSON.parse(r.actions),
+        mount: r.mount,
+        revision: r.revision,
+        grants: grants(r),
+      })),
+    };
+  });
+  app.put(base + "/settings", async (req) => {
+    const c = admin(req),
+      { id, user, session } = c;
+    const b = writeBody(req, [
+      "id",
+      "name",
+      "path",
+      "actions",
+      "grants",
+      "revision",
+      "remove",
+    ]);
+    const rev = integer(b.revision, 0, Number.MAX_SAFE_INTEGER),
+      key = rev ? str(b.id, 36, 36) : randomUUID();
+    const current = () => {
+      const t = admin(req);
+      if (t.owner !== c.owner || t.session !== session || t.user.id !== user.id)
+        fail(409, "FILE_CHANGED");
+      const old = find(id, key);
+      if ((old?.revision ?? 0) !== rev) fail(409, "FILE_CHANGED");
+      return old;
+    };
+    const old = current();
+    if (b.remove === true && old)
+      return store.transaction(() => {
+        db.prepare("DELETE FROM file_roots WHERE id=?").run(key);
+        store.audit("file.configured", user.id, id, null, {
+          operation: "remove",
+          root_id: key,
+        });
+        return { v: 1 };
+      });
+    const name = str(b.name, 1, 80),
+      path = str(b.path, 2, 2048);
+    if (!path.startsWith("/") || (old && path !== old.path))
+      fail(400, "FILE_PROTECTED");
+    relative(path.slice(1), false);
+    const max = actions(b.actions);
+    if (!Array.isArray(b.grants) || b.grants.length > 64)
+      fail(400, "INVALID_FILE_GRANT");
+    const gs: Grant[] = b.grants.map((g: unknown) => {
+      const v = object(g);
+      keys(v, ["id", "kind", "actions"]);
+      return {
+        id: str(v.id, 1, 128),
+        kind: str(v.kind, 1, 5),
+        actions: actions(v.actions, max),
+      };
+    });
+    d.rate.check("file-probe:" + id, 60);
+    const { data } = await session.request(
+      { kind: "probe", root: path, path: "" },
+      current,
+    );
+    if (max.includes("upload") && data.writable !== true)
+      fail(409, "FILE_WRITE_UNAVAILABLE");
+    const anchor = str(data.anchor, 3, 80),
+      mount = data.mount === null ? null : str(data.mount, 1, 2048);
+    return store.transaction(() => {
+      const prev = current();
+      if (prev && prev.anchor !== anchor) fail(409, "FILE_CHANGED");
+      const existing = roots(id).filter((r) => r.id !== key);
+      if (
+        existing.length >= 64 ||
+        existing.some(
+          (r) =>
+            r.anchor === anchor ||
+            path === r.path ||
+            path.startsWith(r.path + "/") ||
+            r.path.startsWith(path + "/"),
+        )
+      )
+        fail(409, "FILE_OVERLAP");
+      const valid = new Set(subjects().map((s) => s.kind + "/" + s.id));
+      db.prepare(
+        "INSERT INTO file_roots VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,actions=excluded.actions,revision=excluded.revision,mount=excluded.mount",
+      ).run(key, id, name, path, anchor, mount, canonical(max), rev + 1);
+      db.prepare("DELETE FROM file_authorizations WHERE root_id=?").run(key);
+      for (const g of gs) {
+        if (!valid.delete(g.kind + "/" + g.id)) fail(400, "INVALID_FILE_GRANT");
+        db.prepare("INSERT INTO file_authorizations VALUES(?,?,?,?)").run(
+          key,
+          g.kind,
+          g.id,
+          canonical(g.actions),
+        );
+      }
+      store.audit("file.configured", user.id, id, null, {
+        operation: prev ? "update" : "add",
+        root_id: key,
+        path,
+        revision: rev + 1,
+        actions: max,
+        grants: gs,
+      });
+      return {
+        v: 1,
+        id: key,
+        revision: rev + 1,
+        free: data.free,
+        writable: data.writable,
+      };
+    });
+  });
+  app.get(base + "/favorites", async (req) => {
+    const { id, user } = d.access(req);
+    const visible = new Set(
+      roots(id)
+        .filter((r) => allowed(r, user).includes("read"))
+        .map((r) => r.id),
+    );
+    return {
+      v: 1,
+      favorites: db
+        .prepare(
+          "SELECT root_id,path FROM file_favorites WHERE user_id=? ORDER BY path LIMIT 4096",
+        )
+        .all(user.id)
+        .filter((r) => visible.has(String(r.root_id))),
+    };
+  });
+  app.put(base + "/favorites", async (req) => {
+    const b = writeBody(req, ["root_id", "path", "favorite"]),
+      path = relative(b.path);
+    const { r, user, session, host, guard } = target(
+      req,
+      str(b.root_id, 36, 36),
+      "read",
+    );
+    if (typeof b.favorite !== "boolean" || user.api_token_id)
+      fail(400, "INVALID_BODY");
+    if (b.favorite) {
+      const { data } = await session.request(
+        { ...host, path, kind: "stat" },
+        guard,
+      );
+      if (data.kind !== "dir") fail(409, "FILE_NOT_FOUND");
+      guard();
+      if (
+        Number(
+          db
+            .prepare("SELECT count(*) AS n FROM file_favorites WHERE user_id=?")
+            .get(user.id)?.n,
+        ) >= 256
+      )
+        fail(409, "FILE_LIMIT");
+    }
+    db.prepare(
+      b.favorite
+        ? "INSERT OR IGNORE INTO file_favorites VALUES(?,?,?)"
+        : "DELETE FROM file_favorites WHERE root_id=? AND user_id=? AND path=?",
+    ).run(r.id, user.id, path);
+    return { v: 1 };
+  });
+  return target;
+}
+export type Target = ReturnType<ReturnType<typeof filePolicy>>;

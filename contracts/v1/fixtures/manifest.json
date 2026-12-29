@@ -1,5 +1,135 @@
 [
   {
+    "schema": "file-transfer.schema.json",
+    "path": "invalid/file-transfer.json",
+    "valid": false
+  },
+  {
+    "schema": "file-transfer.schema.json",
+    "path": "valid/file-transfer.json",
+    "valid": true
+  },
+  {
+    "schema": "file-result.schema.json",
+    "path": "invalid/file-result.json",
+    "valid": false
+  },
+  {
+    "schema": "file-result.schema.json",
+    "path": "valid/file-result.json",
+    "valid": true
+  },
+  {
+    "schema": "file-query.schema.json",
+    "path": "invalid/file-query.json",
+    "valid": false
+  },
+  {
+    "schema": "file-query.schema.json",
+    "path": "valid/file-query.json",
+    "valid": true
+  },
+  {
+    "schema": "file-audit.schema.json",
+    "path": "invalid/file-audit.json",
+    "valid": false
+  },
+  {
+    "schema": "file-audit.schema.json",
+    "path": "valid/file-audit.json",
+    "valid": true
+  },
+  {
+    "schema": "file-outcome.schema.json",
+    "path": "invalid/file-outcome.json",
+    "valid": false
+  },
+  {
+    "schema": "file-outcome.schema.json",
+    "path": "valid/file-outcome.json",
+    "valid": true
+  },
+  {
+    "schema": "file-upload.schema.json",
+    "path": "invalid/file-upload.json",
+    "valid": false
+  },
+  {
+    "schema": "file-upload.schema.json",
+    "path": "valid/file-upload.json",
+    "valid": true
+  },
+  {
+    "schema": "file-preview.schema.json",
+    "path": "invalid/file-preview.json",
+    "valid": false
+  },
+  {
+    "schema": "file-preview.schema.json",
+    "path": "valid/file-preview.json",
+    "valid": true
+  },
+  {
+    "schema": "file-stat.schema.json",
+    "path": "invalid/file-stat.json",
+    "valid": false
+  },
+  {
+    "schema": "file-stat.schema.json",
+    "path": "valid/file-stat.json",
+    "valid": true
+  },
+  {
+    "schema": "file-list.schema.json",
+    "path": "invalid/file-list.json",
+    "valid": false
+  },
+  {
+    "schema": "file-list.schema.json",
+    "path": "valid/file-list.json",
+    "valid": true
+  },
+  {
+    "schema": "file-preview-request.schema.json",
+    "path": "invalid/file-preview-request.json",
+    "valid": false
+  },
+  {
+    "schema": "file-preview-request.schema.json",
+    "path": "valid/file-preview-request.json",
+    "valid": true
+  },
+  {
+    "schema": "file-stat-request.schema.json",
+    "path": "invalid/file-stat-request.json",
+    "valid": false
+  },
+  {
+    "schema": "file-stat-request.schema.json",
+    "path": "valid/file-stat-request.json",
+    "valid": true
+  },
+  {
+    "schema": "file-list-request.schema.json",
+    "path": "invalid/file-list-request.json",
+    "valid": false
+  },
+  {
+    "schema": "file-list-request.schema.json",
+    "path": "valid/file-list-request.json",
+    "valid": true
+  },
+  {
+    "schema": "file-roots.schema.json",
+    "path": "invalid/file-roots.json",
+    "valid": false
+  },
+  {
+    "schema": "file-roots.schema.json",
+    "path": "valid/file-roots.json",
+    "valid": true
+  },
+  {
     "path": "invalid/service-collected.json",
     "schema": "service-collected.schema.json",
     "valid": false

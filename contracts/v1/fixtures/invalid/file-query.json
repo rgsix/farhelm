@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "type": "agent.files.query",
+  "body": {
+    "request_id": "9f79fc15-7253-44ad-9e98-7b748bf91cde",
+    "kind": "stat",
+    "path": "",
+    "root": "/srv/logs",
+    "anchor": "1:2"
+  },
+  "extra": 1
+}

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-transfer.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "direction": {
+      "enum": [
+        "upload",
+        "download"
+      ]
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 536870912
+    },
+    "status": {
+      "enum": [
+        "preparing",
+        "active",
+        "committing",
+        "unknown",
+        "cancelled",
+        "failed",
+        "done"
+      ]
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 536870912
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "direction",
+    "size",
+    "status",
+    "offset",
+    "sha256"
+  ],
+  "additionalProperties": false
+}

@@ -114,6 +114,16 @@ def parser():
         info.add_argument("device")
         if kind == "metrics":
             info.add_argument("--collect-ssh", action="store_true", help="在纯 SSH 设备上主动取样一次")
+    files = sub.add_parser("files", help="查看获准目录、属性和只读文本")
+    files.add_argument("device")
+    files.add_argument("--root")
+    files.add_argument("--path", default="")
+    files.add_argument("--q", default="")
+    files.add_argument("--offset", type=int, default=0)
+    files.add_argument("--version")
+    file_mode = files.add_mutually_exclusive_group()
+    file_mode.add_argument("--stat", action="store_true")
+    file_mode.add_argument("--preview", choices=("head", "tail", "full"))
     svc = sub.add_parser("services", help="查看系统服务、统计或详情")
     svc.add_argument("device")
     svc.add_argument("--collect-ssh", action="store_true", help="手动采集纯 SSH 服务列表")
@@ -209,6 +219,26 @@ def main(argv=None):
                 result = client.request("POST", path + "/collect", {"v": 1})
             else:
                 result = client.request("GET", path)
+        elif args.command == "files":
+            base = "/devices/" + esc(args.device) + "/files"
+            if not args.root:
+                if args.path or args.stat or args.preview or args.q or args.offset:
+                    p.error("请先选择 --root")
+                result = client.request("GET", base + "/roots")
+            else:
+                body = {"v": 1, "root_id": args.root, "path": args.path}
+                if args.preview or args.stat:
+                    result = client.request("POST", base + "/stat", body)
+                    if args.preview:
+                        body.update(mode=args.preview, version=args.version or result["entry"]["version"])
+                        result = client.request("POST", base + "/preview", body)
+                else:
+                    if args.offset and not args.version:
+                        p.error("翻页需传入目录 --version")
+                    body.update(q=args.q, offset=args.offset)
+                    if args.version:
+                        body.update(version=args.version)
+                    result = client.request("POST", base + "/list", body)
         elif args.command in ("services", "service-logs"):
             path = "/devices/" + esc(args.device) + "/services"
             is_logs = args.command == "service-logs"

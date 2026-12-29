@@ -45,12 +45,14 @@
           "network.manage",
           "metrics.read",
           "services.read",
+          "files.read",
+          "files.preview",
           "logs.read",
           "processes.read"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 16,
+      "maxItems": 18,
       "minItems": 1
     },
     "device_scope": {

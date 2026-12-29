@@ -59,6 +59,8 @@ export class ApiTokens {
   }
   private ownerCan(user: User, permission: Permission) {
     if (
+      permission === "files.upload" ||
+      permission === "files.download" ||
       permission === "services.manage" ||
       permission === "services.restart" ||
       permission === "processes.terminate" ||
@@ -292,15 +294,18 @@ export class ApiTokens {
         fail(403, "TOKEN_PERMISSION_EXCEEDS_OWNER");
       const permissions = [...b.permissions].sort() as Permission[];
       if (
-        (permissions.includes("services.read") ||
+        (permissions.includes("files.read") ||
+          permissions.includes("services.read") ||
           permissions.includes("metrics.read") ||
           permissions.includes("processes.read")) &&
         !permissions.includes("devices.read")
       )
         fail(400, "TOKEN_PERMISSION_DEPENDENCY");
       if (
-        permissions.includes("logs.read") &&
-        !permissions.includes("services.read")
+        (permissions.includes("files.preview") &&
+          !permissions.includes("files.read")) ||
+        (permissions.includes("logs.read") &&
+          !permissions.includes("services.read"))
       )
         fail(400, "TOKEN_PERMISSION_DEPENDENCY");
       for (const p of ["tasks", "recordings", "audit"])

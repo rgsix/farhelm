@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-audit.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "const": "remove"
+        },
+        "root_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "operation",
+        "root_id"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "enum": [
+            "add",
+            "update"
+          ]
+        },
+        "root_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "read",
+              "preview",
+              "download",
+              "upload"
+            ]
+          },
+          "maxItems": 4
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "kind": {
+                "enum": [
+                  "user",
+                  "role",
+                  "group"
+                ]
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "read",
+                    "preview",
+                    "download",
+                    "upload"
+                  ]
+                },
+                "maxItems": 4
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "actions"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "operation",
+        "root_id",
+        "path",
+        "revision",
+        "actions",
+        "grants"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "enum": [
+            "read",
+            "preview",
+            "download",
+            "upload"
+          ]
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "enum": [
+            "list",
+            "stat",
+            "preview"
+          ]
+        },
+        "root_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "result": {
+          "enum": [
+            "requested",
+            "done",
+            "failed"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "operation",
+        "root_id",
+        "path",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "enum": [
+            "upload",
+            "download"
+          ]
+        },
+        "root_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "transfer": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "result": {
+          "enum": [
+            "preparing",
+            "committing",
+            "done",
+            "unknown",
+            "cancelled",
+            "failed"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 536870912
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "operation",
+        "transfer",
+        "result"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

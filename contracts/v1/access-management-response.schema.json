@@ -64,6 +64,10 @@
               "network.manage",
               "metrics.read",
               "services.read",
+              "files.read",
+              "files.preview",
+              "files.download",
+              "files.upload",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -85,7 +89,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 22
+      "maxItems": 26
     },
     "users": {
       "type": "array",
@@ -166,6 +170,10 @@
                 "network.manage",
                 "metrics.read",
                 "services.read",
+                "files.read",
+                "files.preview",
+                "files.download",
+                "files.upload",
                 "logs.read",
                 "processes.read",
                 "processes.terminate",
@@ -175,7 +183,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 22
+            "maxItems": 26
           },
           "effective_device_scope": {
             "anyOf": [
@@ -262,6 +270,10 @@
                 "network.manage",
                 "metrics.read",
                 "services.read",
+                "files.read",
+                "files.preview",
+                "files.download",
+                "files.upload",
                 "logs.read",
                 "processes.read",
                 "processes.terminate",
@@ -271,7 +283,7 @@
               ]
             },
             "uniqueItems": true,
-            "maxItems": 22
+            "maxItems": 26
           },
           "builtin": {
             "type": "boolean"
@@ -489,6 +501,10 @@
               "network.manage",
               "metrics.read",
               "services.read",
+              "files.read",
+              "files.preview",
+              "files.download",
+              "files.upload",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -498,7 +514,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 22
+          "maxItems": 26
         },
         "effective_device_scope": {
           "anyOf": [
@@ -581,6 +597,10 @@
               "network.manage",
               "metrics.read",
               "services.read",
+              "files.read",
+              "files.preview",
+              "files.download",
+              "files.upload",
               "logs.read",
               "processes.read",
               "processes.terminate",
@@ -590,7 +610,7 @@
             ]
           },
           "uniqueItems": true,
-          "maxItems": 22
+          "maxItems": 26
         },
         "builtin": {
           "type": "boolean"

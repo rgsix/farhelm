@@ -64,6 +64,9 @@
     },
     {
       "$ref": "service-control.schema.json"
+    },
+    {
+      "$ref": "file-upload.schema.json"
     }
   ]
 }

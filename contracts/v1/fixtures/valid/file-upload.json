@@ -1,0 +1,12 @@
+{
+  "task_id": "9f79fc15-7253-44ad-9e98-7b748bf91cde",
+  "device_id": "d",
+  "actor_id": "u",
+  "action": "file.upload",
+  "created_at": 10,
+  "expires_at": 1000,
+  "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "size": 50,
+  "payload_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

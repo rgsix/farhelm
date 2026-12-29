@@ -19,6 +19,9 @@ description: 使用 Farhelm API Token 巡检服务器系统与资源、查询设
 python3 <技能目录>/scripts/farhelm.py devices
 python3 <技能目录>/scripts/farhelm.py system DEVICE_ID
 python3 <技能目录>/scripts/farhelm.py metrics DEVICE_ID
+python3 <技能目录>/scripts/farhelm.py files DEVICE_ID
+python3 <技能目录>/scripts/farhelm.py files DEVICE_ID --root ROOT_ID --path logs
+python3 <技能目录>/scripts/farhelm.py files DEVICE_ID --root ROOT_ID --path logs/app.log --preview tail
 python3 <技能目录>/scripts/farhelm.py services DEVICE_ID --state failed
 python3 <技能目录>/scripts/farhelm.py services DEVICE_ID --unit orders.service
 python3 <技能目录>/scripts/farhelm.py service-logs DEVICE_ID orders.service --range 15m --priority 4

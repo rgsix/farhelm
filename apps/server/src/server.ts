@@ -61,6 +61,9 @@ import { registerProcessControl, validateOutcome } from "./process-control.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { ServiceSession, serviceUnit } from "./service-session.js";
 import { validateServiceOutcome } from "./service-control.js";
+import { FileSession } from "./file-session.js";
+import { registerFiles } from "./files.js";
+import { validateFileOutcome } from "./file-transfers.js";
 import { registerServices } from "./services.js";
 import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
@@ -149,6 +152,7 @@ interface Connection {
   terminalConfigReported: boolean;
   health: boolean;
   disk: boolean;
+  files?: FileSession;
   services?: ServiceSession;
   processes?: ProcessSession;
   metrics?: MetricsSession;
@@ -496,7 +500,12 @@ export async function buildServer(config: ServerConfig) {
     return payload;
   });
   app.addHook("onRequest", async (req) => {
-    rate.check("http:" + req.ip, 1000);
+    const fileData =
+      /^\/api\/(?:agent\/files\/|v1\/devices\/[^/]+\/files\/transfers\/[^/]+\/chunks\/)/.test(
+        req.url,
+      );
+    if (fileData) rate.check("file-data:" + req.ip, 4096);
+    else rate.check("http:" + req.ip, 1000);
     rate.check("global", 10000);
     if (req.url.length > 4096) fail(414, "URL_TOO_LONG");
   });
@@ -1761,6 +1770,43 @@ export async function buildServer(config: ServerConfig) {
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     return device;
   });
+  function fileSession(id: string) {
+    const c = connections.get(id);
+    if (
+      !c?.ready ||
+      !live(c) ||
+      Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+      !networkRoutes.allowed(id)
+    )
+      fail(409, "AGENT_OFFLINE");
+    if (!c.files) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    return c.files;
+  }
+  const fileControl = registerFiles(app, {
+    store,
+    rate,
+    availableStorage,
+    secure: (req) => req.protocol === "https" || Boolean(!web && tls),
+    device: (req) => deviceAuth(req).id,
+    session: fileSession,
+    upgrading: (id) => !!upgrades.active(id),
+    access(req) {
+      apiTokens.revalidate(req);
+      const user = permitted(req, "files.read");
+      if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+      const id = str((req.params as any).id, 1, 128);
+      requireScope(user, id);
+      const device = requireDevice(id);
+      if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+      if (device.connection_kind === "ssh") fail(409, "FILE_AGENT_REQUIRED");
+      return {
+        id,
+        user,
+        owner: user.api_token_id ?? bearer(req),
+        session: fileSession(id),
+      };
+    },
+  });
   const serviceControl = registerServices(app, {
     sshRead: (id, q) => deviceConnections.readSnapshot(id, q),
     upgrading: (id) => !!upgrades.active(id),
@@ -2777,6 +2823,7 @@ export async function buildServer(config: ServerConfig) {
       fail(400, "INVALID_EVENT_KIND");
     const payload = object(b.payload);
     if (b.kind !== "finished") keys(payload, []);
+    else if ("file_result" in payload) validateFileOutcome(payload);
     else if ("service_result" in payload) validateServiceOutcome(payload);
     else if ("outcome" in payload) validateOutcome(payload);
     else {
@@ -2876,14 +2923,19 @@ export async function buildServer(config: ServerConfig) {
       let resultPayload = event.payload;
       const action = JSON.parse(row.task_json).action,
         isSignal = action === "process.signal",
+        isFile = action === "file.upload",
         isService = action === "service.control";
       if (
         event.kind === "finished" &&
-        (isSignal !== "outcome" in event.payload ||
+        (isFile !== "file_result" in event.payload ||
+          isSignal !== "outcome" in event.payload ||
           isService !== "service_result" in event.payload)
       )
         fail(409, "TASK_RESULT_MISMATCH");
-      if (event.kind === "finished" && isService) {
+      if (event.kind === "finished" && isFile) {
+        if (previousStatus !== "RUNNING") fail(409, "FILE_WITHOUT_START");
+        fileControl.completed(row.id, String(event.payload.status));
+      } else if (event.kind === "finished" && isService) {
         if (previousStatus !== "RUNNING") fail(409, "SERVICE_WITHOUT_START");
         serviceControl.completed(row.id, String(event.payload.service_result));
       } else if (event.kind === "finished" && isSignal) {
@@ -3032,6 +3084,10 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-script-timeout"] === "extended-v1",
         configurableTerminalDuration:
           req.headers["x-farhelm-terminal-duration"] === "configurable-v1",
+        files:
+          req.headers["x-farhelm-files"] === "v1"
+            ? new FileSession((body) => send(c, "agent.files.query", body))
+            : undefined,
         services:
           req.headers["x-farhelm-services"] === "v1"
             ? new ServiceSession(
@@ -3096,6 +3152,7 @@ export async function buildServer(config: ServerConfig) {
         disks.disconnect(auth.id, old.healthSession);
         if (old.processes) processControl.close(old.processes);
         if (old.services) serviceControl.close(old.services);
+        old.files?.close();
         old.services?.close();
         old.processes?.close();
       }
@@ -3105,6 +3162,7 @@ export async function buildServer(config: ServerConfig) {
       socket.on("close", () => {
         if (c.processes) processControl.close(c.processes);
         if (c.services) serviceControl.close(c.services);
+        c.files?.close();
         c.services?.close();
         c.processes?.close();
         if (connections.get(auth.id) === c) {
@@ -3272,6 +3330,9 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "script.io.result") {
             if (!c.ready || !c.scriptLines) fail(400, "HELLO_REQUIRED");
             agentScriptIo.receive(c.deviceId, b);
+          } else if (env.type === "agent.files.result") {
+            if (!c.ready || !c.files) fail(400, "FILES_NOT_NEGOTIATED");
+            c.files.receive(b);
           } else if (env.type === "agent.services.result") {
             if (!c.ready || !c.services) fail(400, "SERVICES_NOT_NEGOTIATED");
             c.services.receive(b);
@@ -3424,6 +3485,7 @@ export async function buildServer(config: ServerConfig) {
       ++ticks;
       processControl.tick(now);
       serviceControl.tick(now);
+      fileControl.tick(now);
       for (const c of connections.values()) c.services?.expire();
       for (const [id, result] of sshScriptResults)
         persistSshScriptResult(id, result);

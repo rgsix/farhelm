@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-query.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "type": {
+      "const": "agent.files.query"
+    },
+    "body": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "probe"
+            },
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "path": {
+              "const": ""
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "root",
+            "path",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "kind": {
+              "const": "list"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000
+            },
+            "sort": {
+              "enum": [
+                "name",
+                "size",
+                "modified",
+                "kind"
+              ]
+            },
+            "desc": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "q": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 160
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "path",
+            "kind",
+            "offset",
+            "sort",
+            "desc",
+            "hidden",
+            "q",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "kind": {
+              "const": "stat"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "path",
+            "kind",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "kind": {
+              "const": "preview"
+            },
+            "mode": {
+              "enum": [
+                "full",
+                "head",
+                "tail",
+                "image"
+              ]
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "path",
+            "kind",
+            "mode",
+            "index",
+            "version",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "kind": {
+              "const": "upload"
+            },
+            "task": {
+              "$ref": "file-upload.schema.json"
+            },
+            "transfer": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 536870912
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "path",
+            "kind",
+            "task",
+            "transfer",
+            "size",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "anchor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "path": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "kind": {
+              "const": "download"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "transfer": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 536870912
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "root",
+            "anchor",
+            "path",
+            "kind",
+            "version",
+            "transfer",
+            "size",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "block"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 511
+            },
+            "transfer": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "index",
+            "transfer",
+            "request_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "cancel",
+                "commit"
+              ]
+            },
+            "transfer": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "transfer",
+            "request_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "body"
+  ],
+  "additionalProperties": false
+}

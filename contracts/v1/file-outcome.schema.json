@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/file-outcome.schema.json",
+  "type": "object",
+  "properties": {
+    "file_result": {
+      "enum": [
+        "SUCCEEDED",
+        "FAILED",
+        "UNKNOWN",
+        "CANCELLED"
+      ]
+    },
+    "status": {
+      "enum": [
+        "SUCCEEDED",
+        "FAILED",
+        "UNKNOWN",
+        "CANCELLED"
+      ]
+    },
+    "started_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "finished_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "audit_complete": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "file_result",
+    "status",
+    "started_at",
+    "finished_at",
+    "audit_complete"
+  ],
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "SUCCEEDED"
+        },
+        "file_result": {
+          "const": "SUCCEEDED"
+        },
+        "audit_complete": {
+          "const": true
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "FAILED"
+        },
+        "file_result": {
+          "const": "FAILED"
+        },
+        "audit_complete": {
+          "const": true
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "UNKNOWN"
+        },
+        "file_result": {
+          "const": "UNKNOWN"
+        },
+        "audit_complete": {
+          "const": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "CANCELLED"
+        },
+        "file_result": {
+          "const": "CANCELLED"
+        },
+        "audit_complete": {
+          "const": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "entry": {
+    "name": "hello.txt",
+    "kind": "file",
+    "mode": 420,
+    "uid": 501,
+    "gid": 501,
+    "size": 6,
+    "modified": 10,
+    "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "mount": null,
+  "extra": 1
+}
