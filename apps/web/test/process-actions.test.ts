@@ -18,6 +18,7 @@ const row = {
   threads: 4,
   started_at: Date.now() - 45000,
   blocked: null,
+  service: null,
 };
 const props = {
   base: "/devices/one/processes",
