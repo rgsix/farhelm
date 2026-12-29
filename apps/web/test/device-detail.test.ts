@@ -225,3 +225,32 @@ it("hides host observations when access or a successful refresh is missing", asy
   expect(shown()).toBe(false);
   wrapper.unmount();
 });
+it("does not collect on an offline Agent without a fallback and retries when connected", async () => {
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValue({ ...data, cache_until: null, usage: null });
+  const wrapper = mount(DeviceDetail, {
+    props: { device: { ...device, control_online: false }, user },
+  });
+  await flushPromises();
+  expect(request).toHaveBeenCalledTimes(1);
+  await wrapper.setProps({ device });
+  await flushPromises();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls.at(-1)![0]).toBe("/devices/device/disk/collect");
+  wrapper.unmount();
+});
+it("still collects over backup SSH with no Agent", async () => {
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValue({ ...data, cache_until: null });
+  const wrapper = mount(DeviceDetail, {
+    props: {
+      device: { ...device, control_online: false, ssh_configured: true },
+      user,
+    },
+  });
+  await flushPromises();
+  expect(request.mock.calls.at(-1)![0]).toBe("/devices/device/disk/collect");
+  wrapper.unmount();
+});

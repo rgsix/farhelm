@@ -274,6 +274,12 @@ async function collect(force = false) {
     if (!disposed) busy.value = false;
   }
 }
+const canCollect = computed(
+  () =>
+    props.device.control_online ||
+    props.device.connection_kind === "ssh" ||
+    props.device.ssh_configured === true,
+);
 async function load() {
   busy.value = true;
   try {
@@ -284,8 +290,8 @@ async function load() {
     if (
       !props.device.revoked_at &&
       (value.collecting ||
-        !value.cache_until ||
-        value.cache_until <= Date.now())
+        (canCollect.value &&
+          (!value.cache_until || value.cache_until <= Date.now())))
     )
       await collect();
   } catch (e) {
@@ -327,8 +333,8 @@ async function saveSchedule() {
   }
 }
 watch(
-  () => props.tab,
-  (tab) => {
+  [() => props.tab, canCollect],
+  ([tab]) => {
     if ((!tab || tab === "disks") && !busy.value) void load();
   },
   { immediate: true },
