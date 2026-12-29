@@ -279,6 +279,7 @@ export function registerTerminals(app: FastifyInstance, d: Dependencies) {
       });
       persisted = true;
     } finally {
+      if (!persisted || !complete) store.activity.terminal_incomplete++;
       sendClient(s, "terminal.closed", {
         reason: persisted ? reason : "AUDIT_STORAGE_FAILURE",
         audit_complete: persisted && complete,

@@ -32,7 +32,8 @@ const groups = computed(() => {
 });
 let disposed = false;
 let seq = 0,
-  timer = 0;
+  timer = 0,
+  failures = 0;
 async function update(full = false) {
   clearTimeout(timer);
   const id = ++seq;
@@ -50,16 +51,22 @@ async function update(full = false) {
       return;
     }
     box.value = data;
+    failures = 0;
     failed.value = false;
     emit("count", data.unacknowledged);
   } catch {
     if (id === seq) {
       box.value = undefined;
+      failures++;
       failed.value = true;
       emit("count", 0);
     }
   } finally {
-    if (id === seq) timer = window.setTimeout(() => update(), 15000);
+    if (id === seq)
+      timer = window.setTimeout(
+        () => update(),
+        15000 * 2 ** Math.min(failures, 3),
+      );
   }
 }
 async function read(item?: Notice) {

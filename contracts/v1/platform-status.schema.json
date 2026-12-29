@@ -124,6 +124,7 @@
           "type": "integer",
           "minimum": 0
         },
+        "terminal_incomplete": { "type": "integer", "minimum": 0 },
         "terminal_ms": {
           "type": "number",
           "minimum": 0
@@ -188,6 +189,7 @@
         "event_ms",
         "event_replays",
         "terminal_records",
+        "terminal_incomplete",
         "terminal_ms",
         "file_requests",
         "file_bytes_in",

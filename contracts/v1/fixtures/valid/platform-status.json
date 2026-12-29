@@ -37,6 +37,7 @@
     "event_ms": 0,
     "event_replays": 0,
     "terminal_records": 0,
+    "terminal_incomplete": 0,
     "terminal_ms": 0,
     "file_requests": 0,
     "file_bytes_in": 0,

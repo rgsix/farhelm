@@ -28,6 +28,7 @@ export class Activity {
   event_replays = 0;
   terminal_records = 0;
   terminal_ms = 0;
+  terminal_incomplete = 0;
   file_requests = 0;
   file_bytes_in = 0;
   file_bytes_out = 0;

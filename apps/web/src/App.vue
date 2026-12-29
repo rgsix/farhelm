@@ -54,6 +54,9 @@ import {
 } from "./model";
 import AlertBell from "./components/AlertBell.vue";
 import { alertView } from "./alerts";
+const PlatformStatusPanel = defineAsyncComponent(
+  () => import("./components/PlatformStatusPanel.vue"),
+);
 const AlertCenter = defineAsyncComponent(
   () => import("./components/AlertCenter.vue"),
 );
@@ -596,7 +599,7 @@ async function establishSession(
     navigationReady = true;
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
-      if (!document.hidden && user.value) void refresh();
+      if (!document.hidden && user.value && !refreshing.value) void refresh();
     }, 10_000);
   }
 }
@@ -635,6 +638,7 @@ watch([view, detailDeviceId], ([page]) => {
 onMounted(() => {
   window.addEventListener("popstate", restoreRoute);
   window.addEventListener("hashchange", restoreRoute);
+  document.addEventListener("visibilitychange", refreshVisible);
   if (restorePending.value) void restoreLogin();
 });
 async function login() {
@@ -769,6 +773,10 @@ function refreshUser() {
     }
   })();
   return userRefresh;
+}
+function refreshVisible() {
+  if (!document.hidden && user.value && navigationReady && !refreshing.value)
+    void refresh();
 }
 async function refresh() {
   if (!user.value || user.value.must_change_password) return;
@@ -951,6 +959,7 @@ onBeforeUnmount(() => {
   clearTimeout(deviceSearchTimer);
   window.removeEventListener("popstate", restoreRoute);
   window.removeEventListener("hashchange", restoreRoute);
+  document.removeEventListener("visibilitychange", refreshVisible);
   clearSession("", true);
   api.onUnauthorized = undefined;
 });
@@ -1320,6 +1329,10 @@ onBeforeUnmount(() => {
           :devices="devices"
           :device-id="authorizationDevice"
           @clear-device="authorizationDevice = undefined"
+        />
+        <PlatformStatusPanel
+          v-if="view === 'settings' && user.role === 'admin'"
+          :key="user.id"
         />
         <DeploymentPanel
           v-if="view === 'settings' && user.role === 'admin' && user.runtime"

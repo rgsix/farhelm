@@ -18,6 +18,7 @@ type RequestOptions = {
   binary?: Blob;
   manifest?: unknown;
   timeoutMs?: number;
+  signal?: AbortSignal;
 };
 
 /** No localStorage, cookies, URL tokens, or automatic mutation retries. */
@@ -92,6 +93,9 @@ export class ApiClient {
     const headers = new Headers({
       Accept: "application/json, application/octet-stream",
     });
+    const timeout = AbortSignal.timeout(
+      options.timeoutMs ?? (options.binary ? 120000 : 15000),
+    );
     const requestToken = this.token;
     if (requestToken) headers.set("Authorization", `Bearer ${requestToken}`);
     if (options.body !== undefined)
@@ -116,9 +120,9 @@ export class ApiClient {
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(
-          options.timeoutMs ?? (options.binary ? 120_000 : 15_000),
-        ),
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeout])
+          : timeout,
       });
     } catch {
       throw new ApiError(
