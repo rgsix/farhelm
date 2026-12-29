@@ -326,6 +326,40 @@ try {
   assert.equal(device.ssh_configured, true);
   assert.equal(device.terminal_backend, "ssh");
   if (!backupMode) {
+    const network = "/devices/" + device.id + "/network";
+    const request = { headers: { authorization: "Bearer " + token } };
+    assert.equal(
+      (
+        await page.request.get(
+          origin + "/api/v1" + network + "/listeners",
+          request,
+        )
+      ).status(),
+      409,
+    );
+    const collected = await page.request.post(
+      origin + "/api/v1" + network + "/collect",
+      { ...request, data: { v: 1 } },
+    );
+    assert.equal(collected.status(), 200);
+    const sample = assertValid("network-sockets", await collected.json());
+    assert.equal(sample.source, "ssh");
+    const listeners = assertValid(
+      "network-sockets",
+      await api(network + "/listeners?snapshot=" + sample.snapshot),
+    );
+    assert.ok(
+      listeners.items.some((r) => r.protocol === "tcp" && r.port === 22),
+    );
+    assert.equal(
+      (
+        await page.request.get(
+          origin + "/api/v1" + network + "/connections/peers",
+          request,
+        )
+      ).status(),
+      409,
+    );
     const path = "/devices/" + device.id + "/processes";
     const response = await page.request.post(
       origin + "/api/v1" + path + "/collect",
