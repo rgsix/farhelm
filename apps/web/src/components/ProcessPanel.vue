@@ -100,7 +100,7 @@ const exited = ref<{
   name: string;
   pid: number;
   task: string;
-  known: Set<string>;
+  sampledAt: number;
 }>();
 function freeze(value: boolean) {
   frozen.value = value;
@@ -115,12 +115,13 @@ function settled(outcome: ProcessOutcome, task: string) {
       pid: r.pid,
       name: r.name,
       task,
-      known: new Set(page.value?.items.map((item) => item.ref)),
+      sampledAt: detail.value!.checked_at,
     };
     clearDetail();
     offset.value = 0;
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => load(), 4200);
+    if (seconds.value && !document.hidden)
+      timer = window.setTimeout(() => load(), 4200);
   }
 }
 function clearDetail() {
@@ -403,7 +404,11 @@ onBeforeUnmount(() => {
         >{{ exited.name }} · PID {{ exited.pid }} 已核验原进程退出。<span
           v-if="
             page?.items.some(
-              (r) => r.name === exited?.name && !exited?.known.has(r.ref),
+              (r) =>
+                exited &&
+                r.name === exited.name &&
+                r.ref !== exited.ref &&
+                r.started_at >= exited.sampledAt,
             )
           "
           >出现新的同名进程，可能被自动拉起。</span
@@ -459,7 +464,8 @@ onBeforeUnmount(() => {
           >
             {{ title }} {{ sort === key ? (desc ? "↓" : "↑") : "↕" }}
           </button>
-          <span class="status">状态</span><span class="service">关联服务</span>
+          <span class="process-state">状态</span
+          ><span class="service">关联服务</span>
         </div>
         <button
           class="grid record"
@@ -493,9 +499,11 @@ onBeforeUnmount(() => {
           <span class="uptime">{{
             elapsed(r.started_at, page.checked_at)
           }}</span>
-          <span class="status" :class="{ hot: ['D', 'Z'].includes(r.state) }">{{
-            stateName(r.state)
-          }}</span>
+          <span
+            class="process-state"
+            :class="{ hot: ['D', 'Z'].includes(r.state) }"
+            >{{ stateName(r.state) }}</span
+          >
           <span class="service">{{ r.service || "未识别" }}</span>
         </button>
         <p v-if="!page.items.length" class="empty">当前条件下没有可见进程</p>
@@ -743,6 +751,7 @@ onBeforeUnmount(() => {
 }
 .filters label {
   display: flex;
+  margin: 0;
   align-items: center;
   gap: 5px;
 }
@@ -914,7 +923,7 @@ dd {
     padding: 11px 10px;
   }
   .pid,
-  .status,
+  .process-state,
   .uptime {
     display: none;
   }

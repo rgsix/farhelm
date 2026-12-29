@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { api } from "../src/api/client";
+import ProcessActions from "../src/components/ProcessActions.vue";
 import ProcessPanel from "../src/components/ProcessPanel.vue";
 import { historyPath } from "../src/processes";
 import { readAppRoute, routeHash } from "../src/navigation";
@@ -37,6 +38,7 @@ const row = {
   threads: 4,
   started_at: Date.now() - 45000,
   blocked: "service",
+  service: "example.service",
 };
 const page = {
   device_id: "one",
@@ -133,4 +135,32 @@ it("does not join gaps or turn unknown CPU into zero", () => {
   );
   expect(d).not.toContain("L");
   expect(d.match(/M/g)).toHaveLength(3);
+});
+
+it("respects pause after exit and only suggests restarts for newer instances", async () => {
+  vi.useFakeTimers();
+  const available = { ...row, service: null, blocked: null };
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValue({ ...page, items: [available] });
+  const w = mount(ProcessPanel, { props });
+  await flushPromises();
+  await w.get("select").setValue("0");
+  await w.get("button.record").trigger("click");
+  await flushPromises();
+  w.getComponent(ProcessActions).vm.$emit("settled", "exited", "task");
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(w.text()).toContain("已核验原进程退出");
+  const other = { ...available, ref: "c".repeat(32), pid: 44 };
+  for (const age of [-500, 500]) {
+    request.mockResolvedValueOnce({
+      ...page,
+      items: [{ ...other, started_at: page.checked_at + age }],
+    });
+    await w.get(".overview button").trigger("click");
+    await flushPromises();
+    expect(w.text().includes("可能被自动拉起")).toBe(age > 0);
+  }
+  w.unmount();
 });
