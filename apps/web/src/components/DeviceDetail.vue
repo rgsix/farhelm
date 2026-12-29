@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import DeviceWorkbench from "./DeviceWorkbench.vue";
+import HostResources from "./HostResources.vue";
 import { api } from "../api/client";
 import type { Device, DeviceDisk, User } from "../api/types";
 import { formatTime, hasPermission } from "../model";
 import { diskBytes, diskPercent } from "../disk";
 import { copyText } from "../clipboard";
 import { routeHash } from "../navigation";
-const props = defineProps<{ device: Device; user: User }>();
+const props = withDefaults(
+  defineProps<{ device: Device; user: User; ready?: boolean }>(),
+  { ready: true },
+);
 const addressPreviewLimit = 3;
 const addresses = computed(() => props.device.ip_addresses ?? []);
 const addressesExpanded = ref(false);
@@ -147,6 +151,7 @@ onBeforeUnmount(() => {
         ← 返回设备列表
       </button>
       <button class="button secondary" @click="copyLink">复制设备链接</button>
+      <slot name="switcher" />
     </div>
     <p v-if="linkNotice" class="notice neutral" role="status">
       {{ linkNotice }}
@@ -170,6 +175,19 @@ onBeforeUnmount(() => {
     <div v-if="$slots.actions" class="detail-actions" aria-label="设备快捷操作">
       <slot name="actions" />
     </div>
+    <HostResources
+      v-if="
+        ready &&
+        device.host &&
+        !device.revoked_at &&
+        hasPermission(user, 'devices.read', device.id) &&
+        hasPermission(user, 'metrics.read', device.id)
+      "
+      :key="device.id + device.host.source"
+      :device-id="device.id"
+      :host="device.host"
+      @changed="emit('changed')"
+    />
     <DeviceWorkbench
       v-if="
         !device.revoked_at &&
@@ -344,6 +362,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .device-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 .device-detail > button {
@@ -361,6 +380,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
 }
 .detail-heading h2 {
   font-size: 28px;

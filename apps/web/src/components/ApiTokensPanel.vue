@@ -150,6 +150,13 @@ async function save() {
     formError.value = "至少选择一项权限";
     return;
   }
+  if (
+    draft.value.permissions.includes("metrics.read") &&
+    !draft.value.permissions.includes("devices.read")
+  ) {
+    formError.value = "查看服务器资源需同时勾选查看设备";
+    return;
+  }
   for (const p of ["tasks", "recordings", "audit"])
     if (
       draft.value.permissions.includes((p + ".read_all") as Permission) &&

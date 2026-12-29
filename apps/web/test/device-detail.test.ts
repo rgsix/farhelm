@@ -197,3 +197,31 @@ it("shows stale values and the failure reason without giving read-only users sch
   expect(wrapper.find("select").exists()).toBe(false);
   wrapper.unmount();
 });
+
+it("hides host observations when access or a successful refresh is missing", async () => {
+  vi.spyOn(api, "request").mockResolvedValue(data);
+  const observed: Device = {
+    ...device,
+    host: {
+      source: "agent",
+      status: "waiting",
+      checked_at: null,
+      system: null,
+      metrics: null,
+    },
+  };
+  const wrapper = mount(DeviceDetail, { props: { device: observed, user } });
+  await flushPromises();
+  const shown = () => wrapper.find('[aria-label="服务器资源"]').exists();
+  expect(shown()).toBe(true);
+  await wrapper.setProps({ ready: false });
+  expect(shown()).toBe(false);
+  await wrapper.setProps({
+    ready: true,
+    user: { ...user, permissions: ["devices.read"] },
+  });
+  expect(shown()).toBe(false);
+  await wrapper.setProps({ user, device: { ...observed, revoked_at: 1 } });
+  expect(shown()).toBe(false);
+  wrapper.unmount();
+});

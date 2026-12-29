@@ -48,6 +48,8 @@ import {
   terminalStates,
 } from "./model";
 import HealthBadge from "./components/HealthBadge.vue";
+import HostResources from "./components/HostResources.vue";
+import DevicePicker from "./components/DevicePicker.vue";
 import StatusBadge from "./components/StatusBadge.vue";
 import ExecForm from "./components/ExecForm.vue";
 import TaskDetail from "./components/TaskDetail.vue";
@@ -1231,9 +1233,20 @@ onBeforeUnmount(() => {
           :key="detailDevice.id"
           :device="detailDevice"
           :user="user"
+          :ready="currentReady"
           @close="switchView('devices')"
           @changed="refresh"
         >
+          <template #switcher>
+            <DevicePicker
+              class="device-switcher"
+              label="其他设备"
+              :model-value="[]"
+              :multiple="false"
+              :show-selection-summary="false"
+              @update:model-value="(ids) => ids[0] && openDevice(ids[0])"
+            />
+          </template>
           <template #actions>
             <DeviceActions
               :device="detailDevice"
@@ -1477,6 +1490,9 @@ onBeforeUnmount(() => {
                         </th>
                         <th>设备</th>
                         <th>连接状态</th>
+                        <th v-if="hasPermission(user, 'metrics.read')">
+                          服务器资源
+                        </th>
                         <th>网络通道</th>
                         <th>业务健康</th>
                         <th>磁盘占用</th>
@@ -1590,7 +1606,25 @@ onBeforeUnmount(() => {
                             }}
                           </small>
                         </td>
-                        <td data-label="网络通道" class="small">
+                        <td
+                          v-if="hasPermission(user, 'metrics.read')"
+                          class="device-resources"
+                          data-label="服务器资源"
+                        >
+                          <HostResources
+                            v-if="
+                              apiReady &&
+                              device.host &&
+                              !device.revoked_at &&
+                              hasPermission(user, 'metrics.read', device.id)
+                            "
+                            :device-id="device.id"
+                            :host="device.host"
+                            compact
+                          />
+                          <span v-else class="muted">—</span>
+                        </td>
+                        <td data-label="网络通道" class="small device-route">
                           <template v-if="device.network_route">
                             <span v-if="device.connection_kind !== 'ssh'"
                               >Agent
@@ -2206,7 +2240,32 @@ onBeforeUnmount(() => {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
+.device-switcher.device-picker {
+  width: auto;
+  max-width: 100%;
+  margin-left: auto;
+}
 @media (min-width: 801px) {
+  .device-table th,
+  .device-table td {
+    padding-inline: 12px;
+  }
+  .device-table .device-route {
+    white-space: normal;
+    min-width: 140px;
+    max-width: 180px;
+    overflow-wrap: anywhere;
+  }
+  .device-table .device-heartbeat {
+    white-space: normal;
+    min-width: 78px;
+  }
+  .device-table .device-primary {
+    white-space: normal;
+    min-width: 190px;
+    max-width: 245px;
+    overflow-wrap: anywhere;
+  }
   .device-table .device-actions-cell,
   .device-table th:last-child {
     position: sticky;
@@ -2356,6 +2415,7 @@ onBeforeUnmount(() => {
     margin-bottom: 4px;
   }
   .device-table .device-primary,
+  .device-table .device-resources,
   .device-table .device-heartbeat,
   .device-table .device-actions-cell {
     grid-column: 1 / -1;

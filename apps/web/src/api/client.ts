@@ -211,6 +211,17 @@ export class ApiClient {
         INVALID_USERNAME:
           "账号只能包含字母、数字、点、下划线、@ 和短横线，并以字母或数字开头",
         DEVICE_READ_PERMISSION_REQUIRED: "请同时选择查看设备权限",
+        METRICS_BUSY: "同时采集的设备已达上限，请稍后再试。",
+        METRICS_COLLECTION_TIMEOUT: "资源采集超时，请检查 SSH 连接。",
+        METRICS_OUTPUT_LIMIT: "采集结果超过资源快照大小限制。",
+        METRICS_COLLECTION_FAILED:
+          "资源采集失败，请检查设备的 Linux 系统信息和读取权限。",
+        SSH_HOST_KEY_MISMATCH: "SSH 主机指纹不匹配，请核对接入配置。",
+        SSH_AUTH_FAILED: "SSH 认证失败，请检查接入凭据。",
+        SSH_CONNECT_FAILED: "无法连接设备 SSH。",
+        SSH_NETWORK_ENDPOINT_REQUIRED: "缺少当前网络策略需要的 SSH 地址。",
+        SSH_NOT_CONFIGURED: "设备尚未配置 SSH 接入。",
+        DEVICE_CONNECTION_CHANGED: "接入配置已变化，请刷新后重试。",
         ACCESS_ENTRY_LIMIT: "已达到用户、角色或用户组数量上限",
 
         AGENT_RELEASE_CONFLICT:

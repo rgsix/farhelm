@@ -34,7 +34,9 @@ export function hasPermission(
   if (!user) return false;
   const allowed = user.permissions
     ? user.permissions.includes(permission)
-    : permission === "terminal.sudo" || permission === "scripts.manage"
+    : permission === "terminal.sudo" ||
+        permission === "scripts.manage" ||
+        permission === "metrics.read"
       ? user.role === "admin"
       : permission.endsWith(".read_all")
         ? ["admin", "auditor"].includes(user.role)

@@ -107,6 +107,22 @@ try {
     )?.id;
     return !!agentId;
   }, "real Agent connects");
+  await until(async () => {
+    const sample = await api("GET", `/devices/${agentId}/metrics`);
+    assertValid("device-metrics-response", sample);
+    return (
+      sample.status === "current" &&
+      sample.metrics?.cpu_percent != null &&
+      sample.metrics.rx_bytes_per_sec != null
+    );
+  }, "real Agent sends a second Linux host sample");
+  const system = await api("GET", `/devices/${agentId}/system`);
+  assertValid("device-system-response", system);
+  assert.equal(
+    system.system.hostname,
+    docker(["exec", agentName, "uname", "-n"]),
+  );
+  assert.equal(system.system.arch, docker(["exec", agentName, "uname", "-m"]));
   assert.notEqual(
     docker(["exec", agentName, "id", "-u"]),
     "0",
@@ -224,6 +240,14 @@ try {
   assert.equal(sshSample.usage.total_bytes, sshActual.total_bytes);
   const list = await api("GET", "/devices");
   assertValid("devices-response", list);
+  assert.equal(
+    list.devices.find((d) => d.id === sshId).host.status,
+    "on_demand",
+  );
+  assert.equal(
+    list.devices.find((d) => d.id === agentId).host.status,
+    "current",
+  );
   assert.ok(list.devices.every((d) => d.disk_usage?.total_bytes > 0));
   const audit = await api("GET", "/audit");
   for (const event of audit.audit) assertValid("audit", event);
@@ -261,10 +285,21 @@ try {
   await page.getByLabel("账号", { exact: true }).fill("admin");
   await page.getByLabel("密码", { exact: true }).fill(password);
   await page.getByRole("button", { name: "登录 →", exact: true }).click();
+  await page.getByText("SSH 按需采集", { exact: true }).waitFor();
+  await page
+    .locator(".device-resources")
+    .getByText("CPU", { exact: true })
+    .waitFor();
+  await page.screenshot({
+    path: join(out, "device-resources-list.png"),
+    fullPage: true,
+  });
   await page
     .getByRole("button", { name: "查看设备详情：磁盘验证 Agent", exact: true })
     .click();
   await page.getByRole("meter", { name: "磁盘已用比例" }).waitFor();
+  const resources = page.getByRole("region", { name: "服务器资源" });
+  await resources.getByText(system.system.hostname, { exact: true }).waitFor();
   await page.screenshot({
     path: join(out, "device-disks-desktop.png"),
     fullPage: true,
@@ -293,6 +328,55 @@ try {
     .getByRole("button", { name: "查看设备详情：磁盘验证 SSH", exact: true })
     .click();
   await page.getByRole("meter", { name: "磁盘已用比例" }).waitFor();
+  await resources.getByText("SSH 按需采集", { exact: true }).waitFor();
+  assert.equal(
+    (await api("GET", `/devices/${sshId}/metrics`)).status,
+    "on_demand",
+  );
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/metrics/collect"),
+  );
+  await resources
+    .getByRole("button", { name: "采集快照", exact: true })
+    .click();
+  const collected = await (await response).json();
+  assertValid("device-metrics-collect-response", collected);
+  assert.equal(collected.host.source, "ssh");
+  assert.equal(collected.host.status, "snapshot");
+  assert.notEqual(collected.host.metrics.cpu_percent, null);
+  const sshHostname = docker(["exec", sshName, "uname", "-n"]);
+  await resources.getByText(sshHostname, { exact: true }).waitFor();
+  assert.equal(
+    (await api("GET", `/devices/${sshId}/system`)).system.hostname,
+    sshHostname,
+  );
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.screenshot({
+    path: join(out, "device-resources-ssh.png"),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "选择其他设备" }).click();
+  // Selecting the radio immediately unmounts it and navigates to the new device.
+  await page.getByRole("radio", { name: "其他设备 磁盘验证 Agent" }).click();
+  await page.waitForURL("**/#/devices/" + agentId);
+  await resources.getByText(system.system.hostname, { exact: true }).waitFor();
+  assert.equal(
+    await resources.getByText(sshHostname, { exact: true }).count(),
+    0,
+  );
+  const events = (await api("GET", "/audit")).audit;
+  for (const action of [
+    "device.metrics_requested",
+    "device.metrics_collected",
+  ]) {
+    const found = events.filter((e) => e.action === action);
+    assert.equal(found.length, 1);
+    assertValid("audit", found[0]);
+  }
   assert.deepEqual(errors, []);
   writeFileSync(
     join(out, "device-disks-e2e.json"),
@@ -306,6 +390,7 @@ try {
           "eight viewers share one collection",
           "passive cache and default 24h schedule",
           "real pinned SSH read-only collection",
+          "Agent metrics, explicit SSH snapshot and switching devices",
           "API and audit contracts",
           "desktop/mobile details and 8h schedule edit",
           "no browser errors or mobile overflow",
@@ -316,7 +401,7 @@ try {
     ),
   );
   console.log(
-    "PASS: real Agent + SSH disk collection, shared cache, API contracts, desktop/mobile details and schedule editing",
+    "PASS: real Agent + SSH host and disk collection, shared cache, API contracts, desktop/mobile details, device switching and schedule editing",
   );
 } finally {
   await browser?.close();

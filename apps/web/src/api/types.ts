@@ -94,7 +94,39 @@ export interface DeviceDisk {
   collecting: boolean;
   stale: boolean;
 }
+export interface DeviceHost {
+  source: "agent" | "ssh";
+  status:
+    | "current"
+    | "snapshot"
+    | "offline"
+    | "unsupported"
+    | "waiting"
+    | "on_demand"
+    | "stale";
+  checked_at: number | null;
+  system: {
+    hostname: string | null;
+    os: string | null;
+    kernel: string | null;
+    arch: string;
+    cpu_model: string | null;
+    cpu_count: number;
+  } | null;
+  metrics: {
+    uptime_seconds: number;
+    load: [number, number, number];
+    memory_total_bytes: number;
+    memory_available_bytes: number | null;
+    swap_total_bytes: number;
+    swap_free_bytes: number;
+    cpu_percent: number | null;
+    rx_bytes_per_sec: number | null;
+    tx_bytes_per_sec: number | null;
+  } | null;
+}
 export interface Device {
+  host?: DeviceHost;
   disk_usage?: (DiskUsage & { checked_at: number; stale: boolean }) | null;
   network_route?: DeviceNetworkRoute;
   ip_addresses?: string[];
@@ -344,6 +376,7 @@ export interface NetworkProbeResponse {
 
 export type Permission =
   | "devices.read"
+  | "metrics.read"
   | "terminal.connect"
   | "terminal.sudo"
   | "tasks.read"
