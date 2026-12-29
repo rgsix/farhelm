@@ -47,8 +47,12 @@ test("diagnostics do not replay ambiguous requests or accept arbitrary report te
     sent++;
     return true;
   });
-  const p = s.run("a", request);
-  assert.throws(() => s.run("b", request));
+  const plan = diagnosticTarget(request, admin, settings, {
+    revision: 2,
+    checks: [],
+  });
+  const p = s.run("a", plan);
+  assert.throws(() => s.run("b", plan));
   s.receive({ request_id: "b", state: "changed", stages: [] });
   s.close();
   assert.equal((await p).state, "unknown");
@@ -63,4 +67,57 @@ test("diagnostics do not replay ambiguous requests or accept arbitrary report te
   assert.throws(() => parseStages([stage, stage]));
   assert.throws(() => parseStages([{ ...stage, body: "secret" }]));
   assert.throws(() => parseStages([{ ...stage, reason: "secret" }]));
+});
+test("only matching stages can finish a configured HTTP check", async () => {
+  const plan = diagnosticTarget({ ...request, target: "1" }, admin, settings, {
+    revision: 2,
+    checks: [],
+  });
+  let id = "run";
+  const s = new DiagnosticSession((data) => {
+    assert.deepEqual(data, {
+      request_id: id,
+      kind: id === "run" ? "probe" : "health",
+      target: "1",
+      revision: 2,
+    });
+    return true;
+  });
+  const pending = s.run("run", plan);
+  const submit = (stages: unknown[]) =>
+    s.receive({ request_id: id, state: "complete", stages });
+  const dns = {
+    stage: "dns",
+    ok: true,
+    reason: "OK",
+    duration_ms: 1,
+    status: null,
+  };
+  const tcp = { ...dns, stage: "tcp" },
+    http = { ...dns, stage: "http", status: 500, reason: "HTTP_RESPONSE" };
+  assert.throws(() => submit([dns]));
+  assert.throws(() => submit([dns, tcp]));
+  assert.throws(() => submit([dns, http]));
+  assert.throws(() =>
+    submit([dns, { ...tcp, ok: false, reason: "TLS_FAILED" }]),
+  );
+  assert.throws(() => submit([dns, tcp, { ...http, reason: "OK" }]));
+  assert.throws(() => submit([dns, tcp, http, { ...dns, stage: "health" }]));
+  submit([dns, tcp, http]);
+  assert.equal((await pending).stages[2]!.status, 500);
+  id = "business";
+  const check = s.run(id, {
+    ...plan,
+    kind: "health",
+    phases: [...plan.phases, "health"],
+    expected: 200,
+  });
+  assert.throws(() => submit([dns, tcp, http, { ...dns, stage: "health" }]));
+  submit([
+    dns,
+    tcp,
+    http,
+    { ...dns, stage: "health", ok: false, reason: "HTTP_STATUS_MISMATCH" },
+  ]);
+  assert.equal((await check).stages.at(-1)!.ok, false);
 });

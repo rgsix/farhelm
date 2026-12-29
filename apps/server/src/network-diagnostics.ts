@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { invalidNetwork, networkList } from "./network-details.js";
@@ -16,18 +17,19 @@ import {
   type RateLimiter,
 } from "./util.js";
 const phases = ["dns", "tcp", "tls", "http", "health"];
-const reasons = [
-  "OK",
-  "DNS_FAILED",
-  "CONNECT_FAILED",
-  "TLS_FAILED",
-  "HTTP_REQUEST_FAILED",
-  "HTTP_RESPONSE",
-  "HTTP_STATUS_MISMATCH",
-  "HTTP_BODY_LIMIT",
-  "HTTP_BODY_MISMATCH",
-  "HTTP_BODY_FAILED",
-];
+const reasons: Record<string, string[]> = {
+  dns: ["OK", "DNS_FAILED"],
+  tcp: ["OK", "CONNECT_FAILED"],
+  tls: ["OK", "TLS_FAILED"],
+  http: ["HTTP_RESPONSE", "HTTP_REQUEST_FAILED"],
+  health: [
+    "OK",
+    "HTTP_STATUS_MISMATCH",
+    "HTTP_BODY_LIMIT",
+    "HTTP_BODY_MISMATCH",
+    "HTTP_BODY_FAILED",
+  ],
+};
 export function parseStages(data: unknown) {
   let last = -1,
     failed = false;
@@ -41,7 +43,7 @@ export function parseStages(data: unknown) {
       (s.expires_at !== undefined && (stage !== "tls" || !s.ok)) ||
       failed ||
       index <= last ||
-      !reasons.includes(reason) ||
+      !reasons[stage]?.includes(reason) ||
       typeof s.ok !== "boolean" ||
       s.ok !== ["OK", "HTTP_RESPONSE"].includes(reason) ||
       (stage === "http" && s.ok) !== (s.status !== null)
@@ -63,12 +65,16 @@ export function parseStages(data: unknown) {
 }
 type Result = { state: string; stages: ReturnType<typeof parseStages> };
 export class DiagnosticSession {
-  private active?: { id: string; done: (r: Result) => void };
+  private active?: {
+    id: string;
+    plan: ReturnType<typeof diagnosticTarget>;
+    done: (r: Result) => void;
+  };
   constructor(private send: (body: unknown) => boolean) {}
   get busy() {
     return !!this.active;
   }
-  run(id: string, params: { kind: string; target: string; revision: number }) {
+  run(id: string, plan: ReturnType<typeof diagnosticTarget>) {
     if (this.active) fail(429, "NETWORK_BUSY");
     return new Promise<Result>((resolve) => {
       const done = (r: Result) => {
@@ -80,8 +86,9 @@ export class DiagnosticSession {
         () => done({ state: "unknown", stages: [] }),
         15000,
       );
-      this.active = { id, done };
-      if (!this.send({ request_id: id, ...params }))
+      this.active = { id, plan, done };
+      const { kind, target, revision } = plan;
+      if (!this.send({ request_id: id, kind, target, revision }))
         done({ state: "unknown", stages: [] });
     });
   }
@@ -90,9 +97,19 @@ export class DiagnosticSession {
     keys(b, ["request_id", "state", "stages"]);
     const state = str(b.state, 1, 20),
       stages = parseStages(b.stages);
+    const { phases, expected } = this.active.plan;
+    const last = stages.at(-1);
+    const http = stages.find((s) => s.stage === "http");
     if (
       !["complete", "timeout", "unavailable", "changed"].includes(state) ||
-      (state === "complete" && !stages.length) ||
+      stages.some((s, i) => s.stage !== phases[i]) ||
+      (last?.stage === "health" &&
+        (http
+          ? (http.status !== expected) !==
+            (last.reason === "HTTP_STATUS_MISMATCH")
+          : !last.ok)) ||
+      (state === "complete" &&
+        (!last || (last.ok && stages.length !== phases.length))) ||
       (state === "changed" && stages.length)
     )
       invalidNetwork();
@@ -116,15 +133,23 @@ export function diagnosticTarget(
   const kind = str(b.kind, 1, 6),
     target = str(b.target, 1, 36),
     revision = integer(b.revision, 1, Number.MAX_SAFE_INTEGER);
+  let address: string, protocol: string, expected: number | undefined;
   if (kind === "health") {
     if (!hasPermission(user, "health.manage")) fail(403, "PERMISSION_DENIED");
-    if (
-      revision !== health.revision ||
-      !health.checks.some(
-        (c) => c.enabled && c.id === target && c.probe.kind !== "systemd",
-      )
-    )
+    const check = health.checks.find(
+      (c) => c.enabled && c.id === target,
+    )?.probe;
+    if (revision !== health.revision || !check || check.kind === "systemd")
       fail(409, "NETWORK_CONFIG_CHANGED");
+    if (check.kind === "http") {
+      const url = new URL(check.url);
+      address = url.hostname;
+      protocol = url.protocol;
+      expected = check.expected_status;
+    } else {
+      address = check.host;
+      protocol = "tcp:";
+    }
   } else if (kind === "probe") {
     if (
       !probe.enabled ||
@@ -132,8 +157,17 @@ export function diagnosticTarget(
       !(/^[0-4]$/.test(target) && probe.targets[Number(target)])
     )
       fail(409, "NETWORK_CONFIG_CHANGED");
+    const url = new URL(probe.targets[Number(target)]!);
+    address = url.hostname;
+    protocol = url.protocol;
   } else fail(400, "INVALID_NETWORK_TARGET");
-  return { kind, target, revision };
+  const phases = isIP(address.replace(/^\[|\]$/g, ""))
+    ? ["tcp"]
+    : ["dns", "tcp"];
+  if (protocol === "https:") phases.push("tls");
+  if (protocol !== "tcp:") phases.push("http");
+  if (kind === "health") phases.push("health");
+  return { kind, target, revision, phases, expected };
 }
 const path = "/api/v1/devices/:id/network/diagnostics";
 export const day = 86400000;

@@ -105,3 +105,33 @@ test("only current ordered responses complete a coalesced read and disconnect ex
   d.close();
   await assert.rejects(b, /AGENT_OFFLINE/);
 });
+test("rejects reordered and oversized frames and prevents unprivileged peer data in a snapshot", async () => {
+  for (const [seq, size] of [
+    [1, 150],
+    [0, 16 * 1024 * 1024 + 1],
+  ]) {
+    let request_id = "";
+    const session = new SocketSession((b: any) => {
+      request_id = b.request_id;
+      return true;
+    });
+    const pending = session.read(false);
+    assert.throws(() => session.read(true), /NETWORK_BUSY/);
+    assert.throws(() =>
+      session.receive({ request_id, seq, kind: "sockets", rows: [] }, size!),
+    );
+    session.close();
+    await assert.rejects(pending, /AGENT_OFFLINE/);
+    assert.throws(
+      () => session.read(false, request_id),
+      /NETWORK_SNAPSHOT_EXPIRED/,
+    );
+  }
+  assert.throws(() =>
+    new Snapshot(false).add("sockets", [
+      [6, "::1", 80, 1, "::2", 1, null, null, []],
+    ]),
+  );
+  assert.throws(() => socketQuery(admin, "listeners", { limit: "25" }));
+  assert.throws(() => socketQuery(admin, "listeners", {}, "s1"));
+});
