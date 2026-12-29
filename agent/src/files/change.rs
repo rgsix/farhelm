@@ -400,10 +400,17 @@ impl Files {
         let rec = &f["record"];
         let metadata =
             matches!(op, "chmod" | "chgrp") || rec["metadata"] == true && op == "restore";
+        // Resolve an untracked destination only once. Its first snapshot and
+        // the published inode must be part of the same version history.
+        let target_series = if old.is_object() {
+            Some(store.series(to, param(old, "id")?)?)
+        } else {
+            None
+        };
         let series = if src.is_object() {
             store.series(path, param(src, "id")?)?
-        } else if old.is_object() {
-            store.series(to, param(old, "id")?)?
+        } else if let Some(s) = &target_series {
+            s.clone()
         } else if rec.is_object() && rec["path"] == path {
             param(rec, "series")?.to_owned()
         } else {
@@ -473,10 +480,9 @@ impl Files {
                 ensure!(sha == result.sha, "FILE_INTEGRITY");
             }
         }
-        if old.is_object() {
-            let s = store.series(to, param(old, "id")?)?;
-            store.track(to, param(old, "id")?, &s)?;
-            store.snapshot(root, to, &meta(p, old, &s, t, false), policy)?;
+        if let Some(s) = &target_series {
+            store.track(to, param(old, "id")?, s)?;
+            store.snapshot(root, to, &meta(p, old, s, t, false), policy)?;
         }
         if src.is_object() {
             store.track(path, param(src, "id")?, &series)?;
@@ -593,7 +599,7 @@ impl Files {
                     store.moved(path, to)?;
                 }
                 let next = if op == "copy" {
-                    Uuid::new_v4().to_string()
+                    target_series.unwrap_or_else(|| Uuid::new_v4().to_string())
                 } else {
                     series
                 };
@@ -716,6 +722,11 @@ mod tests {
         let edit = msg(&root, &vault, p)?;
         files.mutate(&root, &vault, &edit, "test", || Ok(()))?;
         assert_eq!(fs::read(&file)?, b"new");
+        let record = vault.record(param(&edit["task"], "task_id")?)?;
+        assert_eq!(
+            record["series"],
+            vault.series("config", &identity(&file.metadata()?))?
+        );
         assert!(files
             .mutate(&root, &vault, &edit, "test", || Ok(()))
             .is_err());
