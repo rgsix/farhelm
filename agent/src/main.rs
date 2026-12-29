@@ -31,6 +31,12 @@ async fn run() -> Result<()> {
     let identity = Identity::load_or_create(&cfg.state)?;
     let journal = Journal::open(&cfg.state.join("journal.sqlite3"))?;
     journal.recover_signals()?;
+    // Vault recovery never runs a pending command or prevents ordinary task receipts.
+    match farhelm_agent::reconcile_vault(&cfg.state) {
+        Ok(0) => (),
+        Ok(n) => eprintln!("file vault requires review: {n} catalog discrepancies"),
+        Err(_) => eprintln!("file vault reconciliation unavailable"),
+    }
     farhelm_agent::config::sync_dir(&cfg.state)?;
     let script_io = farhelm_agent::script_io::ScriptIo::default();
     let execution = tokio::spawn(executor::scheduler(

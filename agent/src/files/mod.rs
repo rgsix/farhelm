@@ -392,6 +392,7 @@ use std::sync::{
     Arc, Mutex,
 };
 pub(crate) use transfer::outcome;
+pub use vault::reconcile_vault;
 #[derive(Clone)]
 pub struct Files {
     streams: Arc<Mutex<transfer::Transfers>>,

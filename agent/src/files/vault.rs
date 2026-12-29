@@ -199,10 +199,22 @@ impl Vault {
             path: p.to_str().unwrap().to_owned(),
             fd,
         };
-        let db = Connection::open(p.join("catalog.sqlite"))?;
+        let catalog = p.join("catalog.sqlite");
+        if catalog.try_exists()? {
+            let m = open(Some(&dir.fd), "catalog.sqlite", O_PATH)?.metadata()?;
+            ensure!(
+                m.is_file() && m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() },
+                "FILE_VAULT_UNSAFE"
+            );
+        } else {
+            private_file(&catalog)?.sync_all()?;
+        }
+        let db = Connection::open(catalog)?;
         db.execute_batch("PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,scope TEXT NOT NULL,object TEXT,meta TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS by_scope ON records(scope);
+          CREATE INDEX IF NOT EXISTS by_object ON records(object);
+          CREATE TABLE IF NOT EXISTS recovery(object TEXT PRIMARY KEY,reason TEXT NOT NULL,found_at INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS lineage(scope TEXT,path TEXT,anchor TEXT,series TEXT,PRIMARY KEY(scope,path));")?;
         Ok(Self {
             dir,
@@ -210,6 +222,47 @@ impl Vault {
             scope: scope.to_owned(),
             db,
         })
+    }
+    // An unreferenced UUID may contain a concurrent writer's data displaced
+    // by exchange. No automatic deletion, adoption by path or replay is safe.
+    fn reconcile(&self) -> Result<usize> {
+        use std::collections::HashSet;
+        let mut referenced = self
+            .db
+            .prepare("SELECT DISTINCT object FROM records WHERE object IS NOT NULL")?;
+        let mut expected = referenced
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<HashSet<_>>>()?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM recovery", [])?;
+        let mut count = 0;
+        for item in fs::read_dir(descriptor(&self.dir.fd))? {
+            let item = item?;
+            let Some(name) = item.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if uuid(&name).is_err() {
+                continue;
+            }
+            let kind = item.file_type()?;
+            if expected.remove(&name) && (kind.is_file() || kind.is_dir()) {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO recovery VALUES(?,'unverified',?)",
+                params![name, now_ms()],
+            )?;
+            count += 1;
+        }
+        for id in expected {
+            tx.execute(
+                "INSERT INTO recovery VALUES(?,'missing',?)",
+                params![id, now_ms()],
+            )?;
+            count += 1;
+        }
+        tx.commit()?;
+        Ok(count)
     }
     pub fn temp(&self) -> Temp {
         Temp(self.path.join(Uuid::new_v4().to_string()))
@@ -266,6 +319,12 @@ impl Vault {
         Ok(s)
     }
     pub fn save(&self, meta: &Value, obj: Option<&str>) -> Result<()> {
+        // Empty files, permission-only snapshots and deduplicated copies still
+        // consume catalog and inode resources.
+        let records: u64 = self
+            .db
+            .query_row("SELECT count(*) FROM records", [], |r| r.get(0))?;
+        ensure!(records < 100000, "FILE_QUOTA");
         self.dir.fd.sync_all()?;
         self.db.execute(
             "INSERT INTO records VALUES(?,?,?,?)",
@@ -336,7 +395,7 @@ impl Vault {
     pub fn expire(&self, policy: &Value, keep: &str) -> Result<()> {
         let mut q = self
             .db
-            .prepare("SELECT meta FROM records ORDER BY json_extract(meta,'$.at') DESC")?;
+            .prepare("SELECT meta FROM records WHERE object IS NULL OR object NOT IN (SELECT object FROM recovery) ORDER BY json_extract(meta,'$.at') DESC")?;
         let mut counts = std::collections::HashMap::<String, u64>::new();
         let mut expired = vec![];
         for s in q.query_map([], |r| r.get::<_, String>(0))? {
@@ -412,6 +471,46 @@ impl Vault {
         );
         self.save(meta, Some(tmp.name()))?;
         tmp.keep();
+        Ok(())
+    }
+}
+
+pub fn reconcile_vault(state: &Path) -> Result<usize> {
+    let state = state.canonicalize()?;
+    if !location(&state).try_exists()? {
+        return Ok(0);
+    }
+    let vault = Vault::open(&state, &Uuid::nil().to_string())?;
+    vault.reconcile()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recovery_surfaces_missing_and_unreferenced_objects_without_mutating_them() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let scope = Uuid::new_v4().to_string();
+        let id = Uuid::new_v4().to_string();
+        let vault = Vault::open(temp.path(), &scope)?;
+        let orphan = Uuid::new_v4().to_string();
+        let path = vault.path.join(&orphan);
+        fs::write(&path, "keep this")?;
+        vault.save(&json!({"id":id}), Some(&id))?;
+        drop(vault);
+        assert_eq!(reconcile_vault(temp.path())?, 2);
+        assert_eq!(reconcile_vault(temp.path())?, 2);
+        assert_eq!(fs::read(&path)?, b"keep this");
+        let vault = Vault::open(temp.path(), &scope)?;
+        assert_eq!(vault.object(&id)?, id);
+        assert_eq!(
+            vault
+                .db
+                .query_row("SELECT reason FROM recovery WHERE object=?", [&id], |r| {
+                    r.get::<_, String>(0)
+                })?,
+            "missing"
+        );
         Ok(())
     }
 }
