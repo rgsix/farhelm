@@ -28,7 +28,7 @@
         },
         "permissions": {
           "type": "array",
-          "maxItems": 32,
+          "maxItems": 35,
           "items": {
             "$ref": "access-management-response.schema.json#/properties/permissions/items/properties/id"
           }
