@@ -1,5 +1,15 @@
 [
   {
+    "path": "valid/device-mounts.json",
+    "schema": "device-mounts.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/device-mounts.json",
+    "schema": "device-mounts.schema.json",
+    "valid": false
+  },
+  {
     "path": "valid/metric-history.json",
     "schema": "metric-history.schema.json",
     "valid": true

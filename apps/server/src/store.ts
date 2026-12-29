@@ -549,6 +549,20 @@ export class Store {
         "utf8",
       ),
     );
+    if (
+      !this.db
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('device_disks') WHERE name='mounts_json'",
+        )
+        .get()
+    ) {
+      this.db.exec(
+        readFileSync(
+          new URL("../migrations/053_mount_inventory.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+    }
     this.instance = (
       this.db
         .prepare("SELECT value FROM meta WHERE key='server_instance'")

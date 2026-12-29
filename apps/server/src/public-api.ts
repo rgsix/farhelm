@@ -69,6 +69,13 @@ export const publicOperations: Operation[] = [
     permission: "metrics.read",
     response: "device-metrics-response",
   },
+  {
+    method: "GET",
+    path: "/devices/:id/disk/mounts",
+    summary: "挂载点、inode 与共享容量",
+    permission: "metrics.read",
+    response: "device-mounts",
+  },
   ...[
     ["metrics/history", "整机指标历史"],
     ["metrics/summary", "整机区间统计"],

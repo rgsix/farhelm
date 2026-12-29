@@ -11,7 +11,7 @@
       "$ref": "common.schema.json#/$defs/id"
     },
     "interval_hours": {
-      "enum": [1, 2, 8, 12, 24]
+      "enum": [0.25, 0.5, 1, 2, 8, 12, 24]
     },
     "revision": {
       "type": "integer",

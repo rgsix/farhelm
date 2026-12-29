@@ -5,6 +5,38 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "mount_risk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "metric": {
+          "enum": [
+            "capacity",
+            "inode"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "percent",
+        "metric"
+      ],
+      "additionalProperties": false
+    },
     "metric_storage": { "enum": ["ok", "degraded"] },
     "id": {
       "$ref": "common.schema.json#/$defs/id"

@@ -127,6 +127,12 @@ export interface DeviceHost {
 }
 export interface Device {
   host?: DeviceHost;
+  mount_risk?: {
+    id: string;
+    name: string;
+    percent: number;
+    metric: "capacity" | "inode";
+  };
   metric_storage?: "ok" | "degraded";
   disk_usage?: (DiskUsage & { checked_at: number; stale: boolean }) | null;
   network_route?: DeviceNetworkRoute;

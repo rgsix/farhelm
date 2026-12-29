@@ -16,6 +16,34 @@ pub struct Usage {
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub request_id: String,
+    #[serde(default)]
+    pub include_mounts: bool,
+}
+pub async fn mounts() -> Result<String> {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", include_str!("../../lib/mount-snapshot.sh")])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = child.stdout.take().context("missing mount inventory")?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut bytes = Vec::new();
+        stdout.take(24576).read_to_end(&mut bytes).await?;
+        if bytes.len() < 24576 {
+            ensure!(child.wait().await?.success(), "mount inventory failed");
+        }
+        let text = String::from_utf8(bytes)?;
+        ensure!(
+            serde_json::to_vec(&text)?.len() <= 49000,
+            "encoded mounts too large"
+        );
+        Ok(text)
+    })
+    .await?
 }
 pub fn parse(text: &str) -> Result<Usage> {
     ensure!(text.len() <= 65536, "disk output limit");

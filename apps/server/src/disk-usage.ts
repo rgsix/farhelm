@@ -2,7 +2,7 @@ import { fail } from "./util.js";
 
 // Fixed, read-only Linux inventory; no caller-controlled shell fragments or sudo.
 export const DISK_COMMAND = "LC_ALL=C df -P -k -l -T";
-const persistent = new Set([
+export const persistent = new Set([
   "ext2",
   "ext3",
   "ext4",

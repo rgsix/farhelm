@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey } from "node:crypto";
 import type { SshScriptIo } from "./script-io.js";
-import { DISK_COMMAND } from "./disk-usage.js";
+import { diskInventoryCommand } from "./mount-inventory.js";
 import { SSH_METRICS_COMMAND } from "./ssh-metrics.js";
 import { SCRIPT_OUTPUT_LIMIT } from "./device-scripts.js";
 import { terminalShell, quoteShellArgument } from "./terminal-shell.js";
@@ -201,7 +201,7 @@ export class SshTargets {
     config: SshTargetConfig,
     kind: "disk" | "metrics",
   ): Promise<string> {
-    const command = kind === "disk" ? DISK_COMMAND : SSH_METRICS_COMMAND;
+    const command = kind === "disk" ? diskInventoryCommand : SSH_METRICS_COMMAND;
     const prefix = kind === "disk" ? "DISK" : "METRICS";
     return new Promise((resolve, reject) => {
       const client = this.client();

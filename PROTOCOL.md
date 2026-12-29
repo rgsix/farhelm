@@ -62,6 +62,8 @@ Under `/api/v1/devices/:id`, GET `metrics/history`, `metrics/summary`, `metrics/
 
 ## Device disk usage
 
+With the optional WebSocket upgrade header `x-farhelm-mounts: v1`, a platform can add `include_mounts:true` to a disk request. Success may contain a `mounts` string, UTF-8 up to 24576 bytes from the [fixed inventory](lib/mount-snapshot.sh). Only local filesystem names, paths, read-only flags, device numbers, capacities and inode counts are sent. An incomplete report is marked truncated. `GET /api/v1/devices/:id/disk/mounts` requires the same permissions as resource history. Only authorized lists carry the highest local `mount_risk` at 85% or above. A short schedule (0.25 or 0.5 hours) requires a connected capable Agent and never triggers scheduled SSH fallback.
+
 Agents advertise `disk.usage.v1`. Server sends `agent.disk.request {request_id}`; Agent replies `agent.disk.result {request_id,usage,error}`. `usage` is either null or `{total_bytes,used_bytes,available_bytes,filesystem_count}`; success has null error, failure has null usage. Only the pending request on the current authenticated device connection can supply a result. See `agent-disk-envelope.schema.json`.
 
 `GET /api/v1/devices/:id/disk` reads the persisted snapshot without collecting. `POST .../disk/collect {v:1}` joins an existing collection or reuses the shared 5-minute cache (failure cooldown 1 minute), with at most 4 device collections globally. Admin-only `PUT .../disk/settings {v:1,revision,interval_hours}` accepts 24 (default), 12, 8, 2 or 1 hours. Scheduled collection is driven by the server; Agent has no independent disk timer. SSH fallback uses the fixed read-only command and pinned connection configuration. See [disk usage](docs/device-disks.md).

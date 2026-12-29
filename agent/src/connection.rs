@@ -232,6 +232,9 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-host-metrics", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-mounts", "v1".parse()?);
         if let Some(id) = resume_id {
             request
                 .headers_mut()
@@ -640,7 +643,13 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 if disk_samples.is_empty() {
                                     disk_samples.spawn(async move {
                                         match crate::disk::collect().await {
-                                            Ok(usage)=>json!({"request_id":request.request_id,"usage":usage,"error":null}),
+                                            Ok(usage)=>{
+                                                let mut result=json!({"request_id":request.request_id,"usage":usage,"error":null});
+                                                if request.include_mounts {
+                                                    if let Ok(text)=crate::disk::mounts().await {result["mounts"]=json!(text);}
+                                                }
+                                                result
+                                            },
                                             Err(_)=>json!({"request_id":request.request_id,"usage":null,"error":"DISK_COLLECTION_FAILED"}),
                                         }
                                     });

@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/device-mounts.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "device_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "source": {
+      "enum": [
+        "agent",
+        "ssh",
+        null
+      ]
+    },
+    "checked_at": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "storage": {
+      "enum": [
+        "ok",
+        "degraded"
+      ]
+    },
+    "removed": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "checked_at": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "checked_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "supports_short": {
+      "type": "boolean"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,100}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "fs": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "readonly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "available_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "used_percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "inode_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "inode_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "inode_free": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "inode_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "fs",
+          "readonly",
+          "shared",
+          "total_bytes",
+          "used_bytes",
+          "available_bytes",
+          "used_percent",
+          "inode_total",
+          "inode_used",
+          "inode_free",
+          "inode_percent"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 48
+    }
+  },
+  "required": [
+    "v",
+    "device_id",
+    "source",
+    "checked_at",
+    "truncated",
+    "storage",
+    "removed",
+    "stale",
+    "supports_short",
+    "items"
+  ],
+  "additionalProperties": false
+}

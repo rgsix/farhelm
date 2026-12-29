@@ -238,6 +238,21 @@ try {
     ]),
   );
   assert.equal(sshSample.usage.total_bytes, sshActual.total_bytes);
+  for (const id of [agentId, sshId]) {
+    const mounts = await api("GET", `/devices/${id}/disk/mounts`);
+    assertValid("device-mounts", mounts);
+    assert.ok(mounts.items.length > 0);
+    assert.equal(mounts.supports_short, id === agentId);
+    const snapshots = await api(
+      "GET",
+      `/devices/${id}/disk/mounts/history?id=${mounts.items[0].id}`,
+    );
+    assertValid("metric-history", snapshots);
+    assert.equal(
+      snapshots.series.find((s) => s.metric === "used_percent").count,
+      1,
+    );
+  }
   const list = await api("GET", "/devices");
   assertValid("devices-response", list);
   assert.equal(
@@ -311,7 +326,48 @@ try {
     (await api("GET", `/devices/${agentId}/disk`)).interval_hours,
     8,
   );
+  const tab = (name) =>
+    page
+      .getByRole("navigation", { name: "设备页面" })
+      .getByRole("button", { name, exact: true });
+  await tab("性能").click();
+  await page.waitForURL("**/#/devices/" + agentId + "/performance");
+  await page.locator(".plot canvas").first().waitFor();
+  await page.getByRole("button", { name: "暂停刷新" }).click();
+  await page.getByRole("button", { name: "继续刷新" }).waitFor();
+  await page.getByRole("button", { name: "24 小时", exact: true }).click();
+  await page.getByText(/每 300 秒一组/).waitFor();
+  await page.screenshot({
+    path: join(out, "device-performance.png"),
+    fullPage: true,
+  });
+  await page.reload();
+  await page.locator(".plot canvas").first().waitFor();
+  await tab("磁盘").click();
+  await page
+    .getByRole("region", { name: "文件系统明细" })
+    .locator("button")
+    .first()
+    .waitFor();
+  await page.getByLabel("采集间隔").selectOption("0.25");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByText("采集间隔已保存。", { exact: true }).waitFor();
+  assert.equal(
+    (await api("GET", `/devices/${agentId}/disk`)).interval_hours,
+    0.25,
+  );
+  await page.goBack();
+  await page.waitForURL("**/#/devices/" + agentId + "/performance");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".plot canvas").first().waitFor();
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    "mobile performance fits",
+  );
+  await tab("概览").click();
+  await page.getByRole("meter", { name: "磁盘已用比例" }).waitFor();
   await page.screenshot({
     path: join(out, "device-disks-mobile.png"),
     fullPage: true,

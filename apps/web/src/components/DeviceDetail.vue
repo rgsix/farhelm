@@ -15,6 +15,10 @@ import { diskBytes, diskPercent } from "../disk";
 import { copyText } from "../clipboard";
 import { routeHash, type DetailPage } from "../navigation";
 import type { Period } from "../resource-history";
+const MountInventory = defineAsyncComponent(
+  () => import("./MountInventory.vue"),
+);
+const supportsShort = ref(false);
 const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
@@ -438,7 +442,17 @@ onBeforeUnmount(() => {
                   :value="hours"
                 >
                   每 {{ hours }} 小时
-                </option></select
+                </option>
+                <template v-if="supportsShort || disk.interval_hours < 1"
+                  ><option
+                    v-for="minutes in [30, 15]"
+                    :key="minutes"
+                    :value="minutes / 60"
+                    :disabled="!supportsShort"
+                  >
+                    每 {{ minutes }} 分钟
+                  </option></template
+                ></select
               ><button
                 class="button secondary"
                 :disabled="busy || interval === disk.interval_hours"
@@ -448,7 +462,14 @@ onBeforeUnmount(() => {
               </button>
             </div></template
           >
-          <p v-else>每 {{ disk.interval_hours }} 小时采集一次</p>
+          <p v-else>
+            每
+            {{
+              disk.interval_hours < 1
+                ? disk.interval_hours * 60 + " 分钟"
+                : disk.interval_hours + " 小时"
+            }}采集一次
+          </p>
           <p class="field-hint">
             下次计划：{{
               formatTime(disk.next_collection_at)
@@ -457,6 +478,12 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </div>
+    <MountInventory
+      v-if="ready && canRead && tab === 'disks'"
+      :device="device.id"
+      :checked="disk?.checked_at"
+      @short="supportsShort = $event"
+    />
   </section>
 </template>
 <style scoped>

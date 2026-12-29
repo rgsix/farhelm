@@ -143,6 +143,7 @@ interface Connection {
   health: boolean;
   disk: boolean;
   metrics?: MetricsSession;
+  mounts?: boolean;
   address: boolean;
   trust: boolean;
   network: boolean;
@@ -868,6 +869,7 @@ export async function buildServer(config: ServerConfig) {
   const metricHistory = new MetricHistory(store.dataDir);
   const disks = registerDeviceDisks(app, {
     store,
+    history: metricHistory,
     rate,
     reader: (req) => permitted(req, "devices.read"),
     admin,
@@ -882,6 +884,7 @@ export async function buildServer(config: ServerConfig) {
         networkRoutes.allowed(id)
         ? {
             connectionId: c.healthSession,
+            mounts: c.mounts,
             send: (type, body) => send(c, type, body),
           }
         : undefined;
@@ -1582,7 +1585,7 @@ export async function buildServer(config: ServerConfig) {
       .prepare(
         `SELECT d.id,d.name,d.connection_kind,d.last_seen,d.revoked_at,d.agent_version,
       c.config_json AS connection_config,c.revision AS connection_revision,c.last_checked_at,c.last_error,n.snapshot AS network_snapshot,
-      disk.snapshot_json AS disk_snapshot,disk.checked_at AS disk_checked_at,disk.last_error AS disk_error,disk.interval_hours AS disk_interval_hours
+      disk.snapshot_json AS disk_snapshot,disk.checked_at AS disk_checked_at,disk.last_error AS disk_error,COALESCE(disk.interval_minutes/60.0,disk.interval_hours) AS disk_interval_hours,disk.risk_json AS disk_risk
       FROM devices d LEFT JOIN device_connections c ON c.device_id=d.id
       LEFT JOIN agent_network n ON n.device_id=d.id
       LEFT JOIN device_disks disk ON disk.device_id=d.id
@@ -1682,6 +1685,7 @@ export async function buildServer(config: ServerConfig) {
         id: d.id,
         name: d.name,
         ...(host ? { host, metric_storage: metricHistory.state } : {}),
+        ...(host && d.disk_risk ? { mount_risk: JSON.parse(d.disk_risk) } : {}),
         disk_usage: d.disk_snapshot
           ? {
               ...JSON.parse(d.disk_snapshot),
@@ -1754,6 +1758,23 @@ export async function buildServer(config: ServerConfig) {
     if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
     return { user, id, device };
   }
+  app.get("/api/v1/devices/:id/disk/mounts", async (req) => {
+    const { id, user } = hostReader(req);
+    keys(object(req.query), []);
+    rate.check("metric-history:" + user.id, 180);
+    const catalog = await metricHistory.catalog(id, "mounts").catch(() => []);
+    apiTokens.revalidate(req);
+    hostReader(req);
+    const view = disks.mounts(id);
+    const current = new Set(view.items.map((item: { id: string }) => item.id));
+    return {
+      v: 1,
+      device_id: id,
+      ...view,
+      removed: catalog.filter((item) => !current.has(item.id)),
+      storage: metricHistory.state,
+    };
+  });
   for (const [path, kind, summary] of [
     ["metrics/history", "host", false],
     ["metrics/summary", "host", true],
@@ -2727,6 +2748,7 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-host-metrics"] === "v1"
             ? new MetricsSession()
             : undefined,
+        mounts: req.headers["x-farhelm-mounts"] === "v1",
         terminalResumeId:
           typeof resumeHeader === "string" &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(

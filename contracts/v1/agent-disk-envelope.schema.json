@@ -16,6 +16,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "include_mounts": { "type": "boolean" },
             "request_id": {
               "type": "string",
               "format": "uuid"
@@ -46,6 +47,7 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "mounts": { "type": "string", "maxLength": 24576 },
                 "usage": {
                   "$ref": "disk-usage.schema.json"
                 },

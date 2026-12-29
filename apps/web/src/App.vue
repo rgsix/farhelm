@@ -1649,6 +1649,28 @@ onBeforeUnmount(() => {
                           >
                             CPU 偏高 · 查看趋势
                           </button>
+                          <button
+                            v-if="
+                              apiReady &&
+                              device.mount_risk &&
+                              !device.revoked_at &&
+                              hasPermission(user, 'metrics.read', device.id)
+                            "
+                            class="text-button risk-link"
+                            @click="openDevice(device.id, 'disks')"
+                          >
+                            {{ device.mount_risk.name }}
+                            {{
+                              device.mount_risk.metric === "inode"
+                                ? "inode"
+                                : "容量"
+                            }}
+                            {{ device.mount_risk.percent.toFixed(1) }}% ·
+                            {{ device.disk_usage?.stale ? "已过期 · " : ""
+                            }}{{
+                              formatTime(device.disk_usage?.checked_at ?? null)
+                            }}
+                          </button>
                         </td>
                         <td data-label="网络通道" class="small device-route">
                           <template v-if="device.network_route">
