@@ -47,6 +47,17 @@ test("device list batches reads, preserves route/SSH projections and immediately
       db.prepare("INSERT INTO agent_network VALUES('device-0',?,123)").run(
         JSON.stringify({ addresses: [{ address: "192.168.1.10" }] }),
       );
+      db.prepare(
+        "INSERT INTO device_disks(device_id,next_at,risk_json) VALUES('device-0',?,?)",
+      ).run(
+        Date.now() + 3600000,
+        JSON.stringify({
+          id: "fs",
+          name: "/data",
+          metric: "inode",
+          percent: 96,
+        }),
+      );
     });
     async function login(username: string) {
       const response = await server.app.inject({
@@ -224,7 +235,11 @@ test("device list batches reads, preserves route/SSH projections and immediately
     });
     assert.equal(detail.statusCode, 200);
     assertValid("device", detail.json());
-    const { host, ...publicDevice } = first;
+    const { host, metric_storage, mount_risk, ...publicDevice } = first;
+    assert.equal(metric_storage, "ok");
+    assert.equal(mount_risk.name, "/data");
+    assert.equal(detail.json().metric_storage, undefined);
+    assert.equal(detail.json().mount_risk, undefined);
     assert.equal(host.status, "offline");
     assert.deepEqual(detail.json(), publicDevice);
     assert.deepEqual(detail.json(), (await page("page=1", limited)).devices[0]);
