@@ -273,8 +273,18 @@ th:first-child {
 .owner {
   width: 100px;
 }
+.draft-list {
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.draft-list button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .more {
-  width: 90px;
+  width: 126px;
 }
 .more button {
   color: #08776e;
@@ -429,8 +439,11 @@ footer {
   .entry svg {
     width: 17px;
   }
+  .more .attribute {
+    display: none;
+  }
   .more {
-    width: 75px;
+    width: 80px;
   }
   .more button {
     padding: 4px 3px;

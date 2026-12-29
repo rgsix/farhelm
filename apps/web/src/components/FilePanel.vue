@@ -37,6 +37,8 @@ import {
 } from "../file-queue";
 import type { Context } from "../file-changes";
 const FileEditor = defineAsyncComponent(() => import("./FileEditor.vue"));
+import FileActions from "./FileActions.vue";
+const actions = ref<InstanceType<typeof FileActions>>();
 import FileTransfers from "./FileTransfers.vue";
 const FileUpload = defineAsyncComponent(() => import("./FileUpload.vue"));
 import FileTree from "./FileTree.vue";
@@ -174,7 +176,9 @@ const marked = computed(() =>
   ),
 );
 const rows = computed(() => listing.value?.entries ?? []);
-const files = computed(() => rows.value.filter((r) => r.kind === "file"));
+const files = computed(() =>
+  rows.value.filter((r) => r.kind === "file" || r.kind === "dir"),
+);
 const preview = computed(() => root.value?.actions.includes("preview"));
 const columns = [
   ["name", "名称"],
@@ -529,7 +533,7 @@ function open(row: Entry) {
 function longPress(row: Entry) {
   held = false;
   clearTimeout(press);
-  if (row.kind === "file")
+  if (row.kind === "file" || row.kind === "dir")
     press = setTimeout(() => {
       held = true;
       selected.value = selected.value.includes(row)
@@ -575,7 +579,15 @@ function title(r: Entry) {
         <span v-if="root" class="context"
           >{{ root.name }} ·
           {{
-            root.actions.includes("upload") ? "允许上传新文件" : "只读"
+            root.actions.includes("write")
+              ? "允许修改"
+              : root.actions.includes("upload")
+                ? "允许上传新文件"
+                : root.actions.some((a) =>
+                      ["backup", "permissions", "delete", "purge"].includes(a),
+                    )
+                  ? "按授权操作"
+                  : "只读"
           }}</span
         >
       </div>
@@ -591,7 +603,10 @@ function title(r: Entry) {
         <button
           v-if="canDownload"
           class="button secondary small"
-          :disabled="!selected.length"
+          :disabled="
+            !selected.length || selected.some((r) => r.kind !== 'file')
+          "
+          title="仅支持下载普通文件"
           @click="download(selected)"
         >
           下载所选{{ selected.length ? " (" + selected.length + ")" : "" }}
@@ -831,7 +846,26 @@ function title(r: Entry) {
               <span v-if="selected.length">已选 {{ selected.length }} 项</span
               ><span role="status">{{ notice }}</span>
             </div>
-            <div class="grid-wrap">
+            <FileActions
+              v-if="context"
+              :key="context.root.id + context.root.revision"
+              ref="actions"
+              :c="context"
+              :selected="selected"
+              :folder="route.path"
+              @changed="refresh()"
+              @notice="notice = $event"
+              @inspect="inspect($event)"
+              @edit="editFile($event)"
+              @download="download([$event])"
+              @open="open"
+            />
+            <div
+              class="grid-wrap"
+              tabindex="0"
+              @keydown="actions?.key($event)"
+              @contextmenu="actions?.context($event)"
+            >
               <table aria-label="文件列表">
                 <thead>
                   <tr>
@@ -866,11 +900,14 @@ function title(r: Entry) {
                   <tr
                     v-for="r in rows"
                     :key="r.name"
+                    tabindex="0"
+                    @contextmenu.stop="actions?.context($event, r)"
+                    @keydown.stop="actions?.key($event, r)"
                     :class="{ checked: selected.includes(r) }"
                   >
                     <td>
                       <input
-                        v-if="r.kind === 'file'"
+                        v-if="r.kind === 'file' || r.kind === 'dir'"
                         type="checkbox"
                         :aria-label="'选择 ' + r.name"
                         :value="r"
@@ -963,11 +1000,19 @@ function title(r: Entry) {
                         下载
                       </button>
                       <button
-                        class="text-action"
+                        class="text-action attribute"
                         :aria-label="'属性 ' + r.name"
                         @click="inspect(r)"
                       >
                         属性
+                      </button>
+                      <button
+                        class="text-action"
+                        :aria-label="'更多 ' + r.name"
+                        title="更多操作"
+                        @click="actions?.context($event, r)"
+                      >
+                        •••
                       </button>
                     </td>
                   </tr>
@@ -1010,6 +1055,7 @@ function title(r: Entry) {
       </div>
       <FileTransfers :device="device" :roots="roots" />
       <FileUpload
+        @replace="actions?.task('replace', $event)"
         v-if="picked.length && root && current && listing"
         :files="picked"
         :device="device"

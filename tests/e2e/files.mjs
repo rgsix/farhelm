@@ -1,5 +1,6 @@
 // Isolated Linux container, temporary TLS/state, synthetic processes only.
 import assert from "node:assert/strict";
+import { verifyFileUI } from "./file-changes-ui.mjs";
 import { verifyChanges } from "./file-changes.mjs";
 import { chromium, expect } from "@playwright/test";
 
@@ -530,6 +531,7 @@ try {
     assert.equal(readFileSync(await download.path(), "utf8"), "new data");
     await expect(panel.locator(".queue")).toContainText("队列已结束");
     await shot("queue");
+    await verifyFileUI({ ui, panel, button, shot, docker, name, picker });
     console.log(
       "browser multi-file upload, safe rename, image and verified download passed",
     );

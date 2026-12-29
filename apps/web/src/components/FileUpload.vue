@@ -7,9 +7,11 @@ import {
   message,
   post,
   uniqueName,
+  type Entry,
   type Folder,
   type Location,
 } from "../files";
+import type { Source } from "../file-changes";
 import { enqueue, maxFile } from "../file-queue";
 const props = defineProps<{
   files: File[];
@@ -19,7 +21,7 @@ const props = defineProps<{
   loc: Location;
   free: number;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; replace: [Source[]] }>();
 const dialog = ref<HTMLDialogElement>(),
   busy = ref(false),
   error = ref("");
@@ -29,6 +31,8 @@ const rows = ref(
     name: file.name,
     skip: false,
     conflict: false,
+    existing: undefined as Entry | undefined,
+    replace: false,
   })),
 );
 const target = computed(() => join(props.root.path, props.loc.path));
@@ -44,6 +48,8 @@ function rename(r: (typeof rows.value)[number]) {
     new Set([...used, ...rows.value.map((f) => f.name)]),
   );
   r.conflict = false;
+  r.replace = false;
+  r.existing = undefined;
 }
 async function check(send = false) {
   if (busy.value) return;
@@ -58,29 +64,53 @@ async function check(send = false) {
         throw Error("请填写有效的新文件名");
       row.conflict = names.has(name);
       names.add(name);
+      const original = row.existing;
+      row.existing = undefined;
       if (!row.conflict)
         try {
-          await post(props.device, "stat", {
+          const { entry } = await post<{ entry: Entry }>(props.device, "stat", {
             ...props.loc,
             path: join(props.loc.path, name),
           });
           used.add(name);
-          row.conflict = true;
+          row.existing = entry;
+          if (row.replace && entry.version !== original?.version) {
+            row.replace = false;
+            row.conflict = true;
+            throw Error("目标文件已经变化，请重新检查");
+          }
+          row.conflict = !row.replace;
         } catch (e) {
           if (!(e instanceof ApiError && e.code === "FILE_NOT_FOUND")) throw e;
+          if (row.replace) {
+            row.replace = false;
+            throw Error("目标已移走，请重新检查");
+          }
         }
     }
     if (!send || disposed || selected.value.some((r) => r.conflict)) return;
-    enqueue(
-      selected.value.map((r) => ({
-        device: props.device,
-        loc: { ...props.loc },
-        name: r.name,
-        size: r.file.size,
-        revision: props.root.revision,
-        source: r.file,
-      })),
-    );
+    const overwrites = selected.value.filter((r) => r.replace && r.existing);
+    const additions = selected.value.filter((r) => !r.replace);
+    if (additions.length)
+      enqueue(
+        additions.map((r) => ({
+          device: props.device,
+          loc: { ...props.loc },
+          name: r.name,
+          size: r.file.size,
+          revision: props.root.revision,
+          source: r.file,
+        })),
+      );
+    if (overwrites.length)
+      emit(
+        "replace",
+        overwrites.map((r) => ({
+          path: join(props.loc.path, r.name),
+          file: r.file,
+          entry: r.existing,
+        })),
+      );
     emit("close");
   } catch (e) {
     error.value = message(e);
@@ -108,19 +138,36 @@ onBeforeUnmount(() => {
     <p>
       {{ deviceName }} · <bdi>{{ target }}</bdi>
     </p>
-    <p>可用 {{ diskBytes(free) }} · 只添加新文件，不覆盖已有内容。</p>
+    <p>
+      可用 {{ diskBytes(free) }} · 默认只添加新文件。替换需要另行检查并确认。
+    </p>
     <fieldset :disabled="busy">
       <div v-for="(row, i) in rows" :key="i" class="line">
         <input
           v-model="row.name"
           :disabled="row.skip"
           :aria-label="'保存名称 ' + (i + 1)"
-          @input="row.conflict = false"
+          @input="
+            row.conflict = false;
+            row.replace = false;
+            row.existing = undefined;
+          "
         />
         <small>{{ diskBytes(row.file.size) }}</small>
         <label><input type="checkbox" v-model="row.skip" /> 跳过</label>
-        <div v-if="row.conflict && !row.skip" class="warning">
-          同名文件已存在，请改名或跳过。
+        <div v-if="(row.conflict || row.replace) && !row.skip" class="warning">
+          同名文件已存在。
+          <label
+            v-if="
+              root.actions.includes('write') && row.existing?.kind === 'file'
+            "
+            ><input
+              type="checkbox"
+              v-model="row.replace"
+              @change="row.conflict = !row.replace"
+            />
+            替换并备份</label
+          >
           <button class="button small secondary" @click="rename(row)">
             自动改名
           </button>

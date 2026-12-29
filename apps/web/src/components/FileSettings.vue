@@ -104,6 +104,50 @@ async function save(remove = false) {
     busy.value = false;
   }
 }
+type Retention = {
+  revision: number;
+  config: { quota: number; days: number; versions: number; trash_days: number };
+};
+const retention = ref<Retention>(),
+  quota = ref(0),
+  policyBusy = ref(false),
+  policyNote = ref("");
+async function policy(save = false) {
+  if (policyBusy.value) return;
+  policyBusy.value = true;
+  policyNote.value = "";
+  try {
+    const cur = retention.value;
+    if (
+      save &&
+      cur &&
+      !confirm(
+        "更新此设备全部目录的保留策略？缩短期限或份数可能在下次操作时清理已有版本。",
+      )
+    )
+      return;
+    const data = await api.request<Retention>(
+      fileBase(props.device) + "/backup-policy",
+      save && cur
+        ? {
+            method: "PUT",
+            body: {
+              v: 1,
+              revision: cur.revision,
+              config: { ...cur.config, quota: quota.value * 1048576 },
+            },
+          }
+        : {},
+    );
+    retention.value = data;
+    quota.value = data.config.quota / 1048576;
+    policyNote.value = save ? "策略已更新" : "";
+  } catch (e) {
+    policyNote.value = message(e);
+  } finally {
+    policyBusy.value = false;
+  }
+}
 onMounted(load);
 </script>
 <template>
@@ -120,7 +164,7 @@ onMounted(load);
     </header>
     <p class="field-hint">
       目录和操作需明确授权，管理员同样适用。主机使用 Agent 的非 root
-      账号。上传建议选择专用接收目录，避免自动执行或热加载文件。
+      账号。上传建议选择专用接收目录。修改脚本或热加载目录中的文件可能触发执行，请按需授权。
     </p>
     <p v-if="err" role="alert" class="notice danger">{{ err }}</p>
     <template v-if="data && !draft">
@@ -136,6 +180,54 @@ onMounted(load);
           调整授权
         </button>
       </div>
+      <details
+        @toggle="
+          ($event.target as HTMLDetailsElement).open && !retention && policy()
+        "
+      >
+        <summary>设备备份与回收站策略</summary>
+        <p class="field-hint">
+          锁定版本不自动清理。缩短保留期后，后续文件操作会清理到期版本。本机备份不能替代异地备份。
+        </p>
+        <form v-if="retention" @submit.prevent="policy(true)">
+          <fieldset :disabled="policyBusy">
+            <label
+              >设备配额 MiB<input
+                type="number"
+                required
+                min="64"
+                max="1048576"
+                v-model.number="quota"
+            /></label>
+            <label
+              >每文件自动版本数<input
+                type="number"
+                required
+                min="1"
+                max="100"
+                v-model.number="retention.config.versions"
+            /></label>
+            <label
+              >备份保留天数<input
+                type="number"
+                required
+                min="1"
+                max="365"
+                v-model.number="retention.config.days"
+            /></label>
+            <label
+              >回收站保留天数<input
+                type="number"
+                required
+                min="1"
+                max="90"
+                v-model.number="retention.config.trash_days"
+            /></label>
+            <button class="button small primary">保存保留策略</button>
+          </fieldset>
+        </form>
+        <p role="status">{{ policyNote }}</p>
+      </details>
     </template>
     <form v-if="draft" @submit.prevent="save()">
       <fieldset :disabled="busy">
@@ -252,6 +344,13 @@ onMounted(load);
   </section>
 </template>
 <style scoped>
+details {
+  padding: 16px 0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .file-settings,
 fieldset {
   display: grid;
