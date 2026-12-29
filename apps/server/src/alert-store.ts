@@ -161,7 +161,9 @@ export class AlertStore {
       this.db
         .prepare("INSERT INTO alert_notifications VALUES(?,?)")
         .run(result.lastInsertRowid, at);
-      this.db.prepare("UPDATE alerts SET reminded_at=? WHERE id=?").run(at, id);
+      this.db
+        .prepare("UPDATE alerts SET reminded_at=?,muted=0 WHERE id=?")
+        .run(at, id);
     }
   }
   private write(t: Track) {
@@ -336,12 +338,16 @@ export class AlertStore {
     for (const a of rows) {
       const rule: Rule = JSON.parse(a.rule_json);
       const t = this.tracks.get(key(a.device_id, a.kind, a.subject));
+      // A silence expiring during loss of telemetry is not evidence of a continuing failure.
+      // Keep the notification pending until fresh bad data, recovery, or a separate escalation.
+      const stillBad =
+        t?.id === a.id && t.e.bad > 0 && t.e.at <= now && now < t.e.expires;
+      if (a.muted && !a.quiet && !stillBad) continue;
       const repeat =
         !a.quiet &&
+        stillBad &&
         rule.repeat_minutes > 0 &&
-        now - a.reminded_at >= 60000 * rule.repeat_minutes &&
-        t &&
-        now < t.e.expires;
+        now - a.reminded_at >= 60000 * rule.repeat_minutes;
       if (a.muted === a.quiet && !repeat) continue;
       this.store.transaction(() => {
         if (t?.id === a.id) this.write(t);

@@ -360,6 +360,31 @@ test("overlapping silences suppress repeated reminders and recovery, final unmut
   );
   assert.equal((await call("/alerts?muted=0")).total, 1);
 });
+test("an expired silence waits for fresh abnormal evidence, then notifies once", async (t) => {
+  const { e, call } = apiSetup(t);
+  const item = (await call("/alerts?kind=health")).items[0];
+  const end = Date.now() + 30000;
+  await call("/alerts/" + item.id + "/silence", {
+    v: 1,
+    revision: item.revision,
+    ends_at: end,
+  });
+  e.invalidate("one");
+  e.maintenance(end + 10);
+  assert.equal((await call("/notifications")).unread, 2);
+  e.sample({
+    device: "one",
+    kind: "health",
+    subject: "orders",
+    value: 1,
+    at: end + 100,
+    expires: end + 60000,
+  });
+  e.maintenance(end + 200);
+  e.maintenance(end + 300);
+  assert.equal((await call("/notifications")).unread, 3);
+  assert.equal((await call("/alerts/" + item.id)).events[0].event, "unmuted");
+});
 test("rule writes check revisions, scope, conflicts and device overrides", async (t) => {
   const { call, reader, use } = apiSetup(t);
   const { id, ...rule } = defaultRule("cpu");
