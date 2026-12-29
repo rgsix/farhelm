@@ -201,7 +201,8 @@ export class SshTargets {
     config: SshTargetConfig,
     kind: "disk" | "metrics",
   ): Promise<string> {
-    const command = kind === "disk" ? diskInventoryCommand : SSH_METRICS_COMMAND;
+    const command =
+      kind === "disk" ? diskInventoryCommand : SSH_METRICS_COMMAND;
     const prefix = kind === "disk" ? "DISK" : "METRICS";
     return new Promise((resolve, reject) => {
       const client = this.client();
