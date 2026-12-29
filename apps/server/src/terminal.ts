@@ -158,6 +158,7 @@ export function registerTerminals(app: FastifyInstance, d: Dependencies) {
     }
   });
   function record(id: string, kind: string, data: unknown) {
+    const started = performance.now();
     const row = db
       .prepare("SELECT last_seq FROM terminal_sessions WHERE id=?")
       .get(id) as any;
@@ -171,6 +172,8 @@ export function registerTerminals(app: FastifyInstance, d: Dependencies) {
       seq,
       id,
     );
+    store.activity.terminal_records++;
+    store.activity.terminal_ms += performance.now() - started;
   }
   function authorized(
     s: Pick<Session, "deviceId" | "userSession" | "actorId"> & {
@@ -951,6 +954,7 @@ export function registerTerminals(app: FastifyInstance, d: Dependencies) {
     }
   }
   return {
+    activeCount: () => sessions.size,
     backend,
     openSsh(
       user: User,

@@ -212,3 +212,9 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 仅 Web 可 POST `/alerts/:id/acknowledge`、`/comments`、`/silence`，提交 revision、可选 note 和静默的 ends_at。批量 POST `/alerts/batch/acknowledge` 或 `/alerts/batch/silence` 用 items 传至多 100 个 id 和 revision，任一冲突回滚。`/alert-options`、`/alert-rules`、`/alert-silences` 按授权列出选项、规则和窗口，规则 POST 或 PUT 传 rule，DELETE 传 revision。维护窗口 POST 传 scope、target、starts_at、ends_at 和 reason，DELETE 提前结束。GET `/notifications` 支持 after、before，POST `/notifications/read` 使用 id 或 through 标记个人已读。管理审计仅记录操作及对象引用，不写入备注或探测正文。
 
 当 `X-Farhelm-Services: v1` 和 `X-Farhelm-Service-Watch: v1` 均已协商时，平台可复用 `agent.services.query/result` 下发 `kind=watch`，包含 1–32 个互异的规范单元名 units。Agent 以固定参数一次读取，输出 watch 数组，逐项返回 unit、state（active、failed、inactive、changing、unknown）和可为空的 restarts。先核对请求 ID、连接、单位顺序和规则版本。最长 6 秒，平台约每 30 秒一轮，同设备不重叠。不支持 systemd、缺项、别名、一次性或临时服务不作为已停止证据。无新能力时不下发。
+
+### v0.3.8 平台运行状态
+
+`GET /api/v1/settings/platform-status?minutes=60` 仅管理员交互登录可用，禁止缓存，每用户每分钟最多 30 次。窗口为 1、5、60 或 1440 分钟。响应见 [platform-status](contracts/v1/platform-status.schema.json)。进程内统计重启归零。只报告路由模板和总量，省略请求参数、身份和内容。
+
+`latest` 为最近约 5 秒采样，启动首轮前为 null。`timeline` 每分钟取 CPU 核数、常驻内存和循环指标峰值，业务帧字节和 HTTP 请求数取总和。路由分位数为近似桶上界，最多取最近 60 个自然分钟，含当前分钟。错误为 5xx，限流另计。文件字节按可用的 Content-Length 累计。空间读取失败为 null。历史库按对象样本计数，`rows` 包括排队和已发送待确认，`unconfirmed` 表示 Worker 退出时结果未知。以上数据不作为任务或审计回执。

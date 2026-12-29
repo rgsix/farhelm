@@ -1,0 +1,546 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/platform-status.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "started_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "minutes": {
+      "enum": [1, 5, 60, 1440]
+    },
+    "latest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/point"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "heap": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "external": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rss": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "inflight": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "transfers": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "transactions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rollbacks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "transaction_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "slow_transactions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "disconnected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "heartbeats": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "heartbeat_writes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agent_frames_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agent_frames_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agent_bytes_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agent_bytes_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backpressure": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "host_samples": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "event_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "event_replays": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal_records": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "file_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "file_bytes_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "file_bytes_out": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "file_errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "alert_evaluations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "alert_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "alert_failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notifications": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gc_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gc_ms": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "transactions",
+        "rollbacks",
+        "transaction_ms",
+        "slow_transactions",
+        "connected",
+        "disconnected",
+        "heartbeats",
+        "heartbeat_writes",
+        "agent_frames_in",
+        "agent_frames_out",
+        "agent_bytes_in",
+        "agent_bytes_out",
+        "backpressure",
+        "host_samples",
+        "events",
+        "event_ms",
+        "event_replays",
+        "terminal_records",
+        "terminal_ms",
+        "file_requests",
+        "file_bytes_in",
+        "file_bytes_out",
+        "file_errors",
+        "alert_evaluations",
+        "alert_ms",
+        "alert_failures",
+        "notifications",
+        "gc_count",
+        "gc_ms"
+      ]
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fleet": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "fleet_wal": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "metrics": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "metrics_wal": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "free": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      },
+      "required": ["at", "fleet", "fleet_wal", "metrics", "metrics_wal", "free"]
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limited": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "avg_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p50_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p95_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "p99_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "max_ms": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "route",
+          "requests",
+          "errors",
+          "limited",
+          "avg_ms",
+          "p50_ms",
+          "p95_ms",
+          "p99_ms",
+          "max_ms"
+        ]
+      },
+      "maxItems": 7740
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/point"
+      },
+      "maxItems": 1440
+    },
+    "devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ssh": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "online": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connections": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["total", "ssh", "online", "connections"]
+    },
+    "tasks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "queued": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["queued", "unknown"]
+    },
+    "terminals": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "received": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "written": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unconfirmed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failures": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeouts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "busy": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "peak_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_job_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "trimmed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expired": {
+          "type": "boolean"
+        },
+        "oldest_raw": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldest_rollup": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "free_pages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "used_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checked_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "enum": ["ok", "degraded"]
+        },
+        "queue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "received",
+        "written",
+        "dropped",
+        "unconfirmed",
+        "failures",
+        "timeouts",
+        "busy",
+        "peak_rows",
+        "last_job_ms",
+        "trimmed",
+        "expired",
+        "oldest_raw",
+        "oldest_rollup",
+        "free_pages",
+        "page_bytes",
+        "used_bytes",
+        "checked_at",
+        "state",
+        "queue",
+        "pending",
+        "rows",
+        "bytes"
+      ]
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rules": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "degraded": {
+          "type": "boolean"
+        }
+      },
+      "required": ["active", "rules", "degraded"]
+    }
+  },
+  "required": [
+    "v",
+    "started_at",
+    "at",
+    "minutes",
+    "latest",
+    "heap",
+    "external",
+    "rss",
+    "inflight",
+    "transfers",
+    "activity",
+    "storage",
+    "routes",
+    "timeline",
+    "devices",
+    "tasks",
+    "terminals",
+    "history",
+    "alerts"
+  ],
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rss": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cpu_cores": {
+          "type": "number",
+          "minimum": 0
+        },
+        "loop_p99_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "loop_busy": {
+          "type": "number",
+          "minimum": 0
+        },
+        "in_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "out_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "at",
+        "rss",
+        "cpu_cores",
+        "loop_p99_ms",
+        "loop_busy",
+        "in_bytes",
+        "out_bytes",
+        "requests"
+      ]
+    }
+  }
+}

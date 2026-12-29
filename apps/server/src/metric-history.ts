@@ -215,6 +215,8 @@ export function hostRecord(
   };
 }
 type Pending = {
+  count: number;
+  bytes: number;
   resolve: (v: any) => void;
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -228,6 +230,38 @@ export class MetricHistory {
   private retry = 0;
   private timer?: ReturnType<typeof setInterval>;
   private lostUntil = 0;
+  private queuedBytes = 0;
+  private bytes = 0;
+  private rows = 0;
+  private stats = {
+    received: 0,
+    written: 0,
+    dropped: 0,
+    unconfirmed: 0,
+    failures: 0,
+    timeouts: 0,
+    busy: 0,
+    peak_rows: 0,
+    last_job_ms: 0,
+    trimmed: 0,
+    expired: false,
+    oldest_raw: 0,
+    oldest_rollup: 0,
+    free_pages: 0,
+    page_bytes: 0,
+    used_bytes: 0,
+    checked_at: 0,
+  };
+  get status() {
+    return {
+      ...this.stats,
+      state: this.state,
+      queue: this.queue.length,
+      pending: this.jobs.size,
+      rows: this.rows,
+      bytes: this.bytes,
+    };
+  }
   private degraded = false;
   constructor(private dir: string) {}
   get state() {
@@ -235,11 +269,27 @@ export class MetricHistory {
   }
   append(...rows: MetricRecord[]) {
     if (this.closing) return;
-    if (this.queue.length + rows.length > 4096) {
+    this.stats.received += rows.length;
+    // Bound both the local queue and records already posted to the Worker.
+    const size =
+      this.rows + rows.length > 8192
+        ? Infinity
+        : rows.reduce(
+            (n, row) => n + Buffer.byteLength(JSON.stringify(row)),
+            0,
+          );
+    if (this.bytes + size > 16 * 1024 * 1024) {
+      this.stats.dropped += rows.length;
       this.lostUntil = Date.now() + 60000;
       return;
     }
+    this.rows += rows.length;
+    this.bytes += size;
+    this.queuedBytes += size;
+    this.stats.peak_rows = Math.max(this.stats.peak_rows, this.rows);
     this.queue.push(...rows);
+    if (this.queue.length >= 1024 && this.jobs.size < 2)
+      void this.send().catch(() => {});
     if (!this.timer) {
       this.timer = setInterval(() => {
         if (this.queue.length && this.jobs.size < 2)
@@ -263,10 +313,15 @@ export class MetricHistory {
     const stop = () => {
       if (worker !== this.worker) return;
       this.worker = undefined;
+      if (this.closing && !this.jobs.size) return;
+      this.stats.failures++;
       this.retry = Date.now() + 5000;
       this.degraded = true;
       for (const job of this.jobs.values()) {
         clearTimeout(job.timer);
+        this.stats.unconfirmed += job.count;
+        this.rows -= job.count;
+        this.bytes -= job.bytes;
         job.reject(Error("METRIC_STORAGE_UNAVAILABLE"));
       }
       this.jobs.clear();
@@ -279,6 +334,13 @@ export class MetricHistory {
       const job = this.jobs.get(r.id);
       if (!job) return;
       this.jobs.delete(r.id);
+      this.rows -= job.count;
+      this.bytes -= job.bytes;
+      this.stats.dropped += r.dropped;
+      this.stats.written += job.count - r.dropped;
+      if (r.error) this.stats.failures++;
+      if (r.dropped) this.lostUntil = Date.now() + 60000;
+      Object.assign(this.stats, r.stats, { last_job_ms: r.ms });
       clearTimeout(job.timer);
       if (r.error) job.reject(Error("METRIC_STORAGE_UNAVAILABLE"));
       else job.resolve(r.value);
@@ -286,16 +348,26 @@ export class MetricHistory {
     return worker;
   }
   private async send(query?: HistoryQuery, close = false): Promise<any> {
-    if (Date.now() < this.retry || (this.jobs.size >= 16 && !close))
+    if (Date.now() < this.retry || (this.jobs.size >= 16 && !close)) {
+      this.stats.busy++;
       throw Error("METRIC_STORAGE_BUSY");
+    }
     const worker = this.worker ?? this.start(),
       id = ++this.next;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.degraded = true;
+        this.stats.timeouts++;
         void worker.terminate();
       }, 10000);
-      this.jobs.set(id, { resolve, reject, timer });
+      this.jobs.set(id, {
+        resolve,
+        reject,
+        timer,
+        count: this.queue.length,
+        bytes: this.queuedBytes,
+      });
+      this.queuedBytes = 0;
       const job: Job = { id, query, rows: this.queue, now: Date.now(), close };
       this.queue = [];
       worker.postMessage(job);

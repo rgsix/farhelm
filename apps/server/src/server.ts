@@ -68,6 +68,7 @@ import {
   registerDiagnostics,
   DiagnosticSession,
 } from "./network-diagnostics.js";
+import { PlatformMonitor } from "./platform-monitor.js";
 import { registerAlertApi } from "./alert-api.js";
 import { ServiceMonitor } from "./service-monitor.js";
 import { AlertStore } from "./alert-store.js";
@@ -345,6 +346,7 @@ export async function buildServer(config: ServerConfig) {
     : !tls
       ? Fastify(options)
       : Fastify({ ...options, https: tlsOptions! });
+  const monitor = new PlatformMonitor(app, store.activity, store.dataDir);
   const web = config.separateListeners
     ? new WebListener(app.server, () => {
         if (!tlsOptions) throw Error("HTTPS certificate is not available");
@@ -668,10 +670,13 @@ export async function buildServer(config: ServerConfig) {
       Buffer.byteLength(msg) > MAX_FRAME ||
       c.socket.bufferedAmount > 262144
     ) {
+      store.activity.backpressure++;
       c.socket.close(1013, "Bounded send queue exceeded");
       return false;
     }
     c.socket.send(msg);
+    store.activity.agent_frames_out++;
+    store.activity.agent_bytes_out += Buffer.byteLength(msg);
     return true;
   }
   const dispatchUnconfirmed = "TASK_DISPATCH_UNCONFIRMED";
@@ -1200,6 +1205,58 @@ export async function buildServer(config: ServerConfig) {
       forwarding.tick();
       tcpMappings.permissionsChanged();
     },
+  });
+  app.get("/api/v1/settings/platform-status", async (req, reply) => {
+    const viewer = admin(req);
+    if (viewer.api_token_id) fail(403, "INTERACTIVE_LOGIN_REQUIRED");
+    rate.check("platform-status:" + viewer.id, 30);
+    const q = object(req.query);
+    keys(q, ["minutes"]);
+    if (
+      q.minutes !== undefined &&
+      !["1", "5", "60", "1440"].includes(q.minutes)
+    )
+      fail(400, "INVALID_WINDOW");
+    const minutes = Number(q.minutes ?? 60);
+    const stats = await monitor.read(minutes);
+    admin(req);
+    reply.header("Cache-Control", "no-store");
+    const now = Date.now();
+    let online = 0;
+    for (const c of connections.values())
+      if (
+        c.ready &&
+        c.socket.readyState === WebSocket.OPEN &&
+        c.expiresAt > now &&
+        now - c.lastHeartbeat <= heartbeatTimeout
+      )
+        online++;
+    const devices = db
+      .prepare(
+        "SELECT COUNT(*) total,COUNT(*) FILTER(WHERE connection_kind='ssh') ssh FROM devices WHERE revoked_at IS NULL",
+      )
+      .get();
+    const tasks = db
+      .prepare(
+        "SELECT COUNT(*) FILTER(WHERE status='QUEUED') queued,COUNT(*) FILTER(WHERE status='UNKNOWN') unknown FROM tasks WHERE status IN ('QUEUED','SENT','ACCEPTED','RUNNING','UNKNOWN')",
+      )
+      .get();
+    const incidents = db
+      .prepare("SELECT COUNT(*) active FROM alerts WHERE closed_at IS NULL")
+      .get();
+    return {
+      v: 1,
+      ...stats,
+      devices: { ...devices, online, connections: connections.size },
+      tasks,
+      terminals: terminals.activeCount(),
+      history: metricHistory.status,
+      alerts: {
+        ...incidents,
+        rules: alerts.rules.length,
+        degraded: alerts.degraded,
+      },
+    };
   });
   app.get("/healthz", async () => ({
     v: 1,
@@ -3157,6 +3214,7 @@ export async function buildServer(config: ServerConfig) {
           existing.event_json !== serialized
         )
           fail(409, "EVENT_ID_CONFLICT");
+        store.activity.event_replays++;
         return event;
       }
       const awaitingResult = row.dispatch_state === "expired_unconfirmed";
@@ -3437,9 +3495,11 @@ export async function buildServer(config: ServerConfig) {
         old.processes?.close();
       }
       connections.set(auth.id, c);
+      store.activity.connected++;
       old?.socket.close(4001, "Superseded connection");
       socket.on("error", () => {});
       socket.on("close", () => {
+        store.activity.disconnected++;
         if (c.processes) processControl.close(c.processes);
         if (c.services) serviceControl.close(c.services);
         c.files?.close();
@@ -3464,7 +3524,11 @@ export async function buildServer(config: ServerConfig) {
             return;
           }
           if (isBinary) fail(400, "JSON_TEXT_REQUIRED");
-          const env = object(JSON.parse(data.toString()));
+          const frame = data.toString(),
+            frameBytes = Buffer.byteLength(frame);
+          store.activity.agent_frames_in++;
+          store.activity.agent_bytes_in += frameBytes;
+          const env = object(JSON.parse(frame));
           keys(env, ["v", "type", "body"]);
           version(env);
           const b = object(env.body);
@@ -3526,6 +3590,8 @@ export async function buildServer(config: ServerConfig) {
             const agentVersion = str(b.agent_version, 1, 128);
             if (env.type === "agent.heartbeat" && !c.ready)
               fail(400, "HELLO_REQUIRED");
+            if (env.type === "agent.heartbeat") store.activity.heartbeats++;
+            store.activity.heartbeat_writes++;
             store.transaction(() => {
               if (env.type === "agent.hello") {
                 c.upgrade = upgrades.remember(
@@ -3654,7 +3720,7 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "agent.network.sockets.result") {
             if (!c.ready || !c.netSockets)
               fail(400, "NETWORK_SOCKETS_NOT_NEGOTIATED");
-            c.netSockets.receive(b, Buffer.byteLength(data.toString()));
+            c.netSockets.receive(b, frameBytes);
           } else if (env.type === "agent.network.details.sample") {
             if (!c.ready || !c.netDetails)
               fail(400, "NETWORK_DETAILS_NOT_NEGOTIATED");
@@ -3667,10 +3733,10 @@ export async function buildServer(config: ServerConfig) {
             }
           } else if (env.type === "agent.metrics.sample") {
             if (!c.ready || !c.metrics) fail(400, "METRICS_NOT_NEGOTIATED");
-            if (Buffer.byteLength(data.toString()) > 8192)
-              fail(400, "METRICS_TOO_LARGE");
+            if (frameBytes > 8192) fail(400, "METRICS_TOO_LARGE");
             const sample = c.metrics.receive(b);
             if (sample && networkRoutes.allowed(c.deviceId)) {
+              store.activity.host_samples++;
               c.resources?.expect(sample.seq, sample.at);
               alerts.guard(() =>
                 sources.host(
@@ -3686,8 +3752,7 @@ export async function buildServer(config: ServerConfig) {
             }
           } else if (env.type === "agent.resources.sample") {
             if (!c.ready || !c.resources) fail(400, "RESOURCES_NOT_NEGOTIATED");
-            if (Buffer.byteLength(data.toString()) > 49152)
-              fail(400, "RESOURCES_TOO_LARGE");
+            if (frameBytes > 49152) fail(400, "RESOURCES_TOO_LARGE");
             if (networkRoutes.allowed(c.deviceId)) {
               const rows = c.resources.receive(c.deviceId, b);
               metricHistory.append(...rows);
@@ -3738,7 +3803,10 @@ export async function buildServer(config: ServerConfig) {
             terminals.receive(c.deviceId, env.type, b);
           } else if (env.type === "task.event") {
             if (!c.ready) fail(400, "HELLO_REQUIRED");
+            const start = performance.now();
             const event = receiveEvent(c.deviceId, b);
+            store.activity.events++;
+            store.activity.event_ms += performance.now() - start;
             const drop = dropAcks.findIndex(
               (x) => x === "*" || x === event.kind,
             );

@@ -1,5 +1,10 @@
 [
   {
+    "path": "valid/platform-status.json",
+    "schema": "platform-status.schema.json",
+    "valid": true
+  },
+  {
     "path": "valid/alert.json",
     "schema": "alert.schema.json",
     "valid": true

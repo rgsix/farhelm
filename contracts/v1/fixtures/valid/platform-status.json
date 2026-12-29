@@ -1,0 +1,125 @@
+{
+  "v": 1,
+  "started_at": 60000,
+  "at": 120000,
+  "minutes": 1440,
+  "latest": {
+    "at": 120000,
+    "rss": 100000000,
+    "cpu_cores": 0.012,
+    "loop_p99_ms": 10.4,
+    "loop_busy": 0.03,
+    "in_bytes": 10,
+    "out_bytes": 20,
+    "requests": 2
+  },
+  "heap": 33007400,
+  "external": 23741047,
+  "rss": 175210496,
+  "inflight": 1,
+  "transfers": 0,
+  "activity": {
+    "transactions": 24,
+    "rollbacks": 0,
+    "transaction_ms": 19.115249999999833,
+    "slow_transactions": 0,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 0,
+    "heartbeat_writes": 0,
+    "agent_frames_in": 0,
+    "agent_frames_out": 0,
+    "agent_bytes_in": 0,
+    "agent_bytes_out": 0,
+    "backpressure": 0,
+    "host_samples": 0,
+    "events": 0,
+    "event_ms": 0,
+    "event_replays": 0,
+    "terminal_records": 0,
+    "terminal_ms": 0,
+    "file_requests": 0,
+    "file_bytes_in": 0,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 0,
+    "alert_ms": 0,
+    "alert_failures": 0,
+    "notifications": 0,
+    "gc_count": 3,
+    "gc_ms": 5.96637499332428
+  },
+  "storage": {
+    "at": 120000,
+    "fleet": 4096,
+    "fleet_wal": 2661552,
+    "metrics": 0,
+    "metrics_wal": 0,
+    "free": 27517820928
+  },
+  "routes": [
+    {
+      "route": "POST /api/v1/login",
+      "requests": 2,
+      "errors": 0,
+      "limited": 0,
+      "avg_ms": 41.52,
+      "p50_ms": 40,
+      "p95_ms": 45,
+      "p99_ms": 45,
+      "max_ms": 45
+    }
+  ],
+  "timeline": [
+    {
+      "at": 120000,
+      "rss": 100000000,
+      "cpu_cores": 0.012,
+      "loop_p99_ms": 10.4,
+      "loop_busy": 0.03,
+      "in_bytes": 10,
+      "out_bytes": 20,
+      "requests": 2
+    }
+  ],
+  "devices": {
+    "total": 0,
+    "ssh": 0,
+    "online": 0,
+    "connections": 0
+  },
+  "tasks": {
+    "queued": 0,
+    "unknown": 0
+  },
+  "terminals": 0,
+  "history": {
+    "received": 0,
+    "written": 0,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 0,
+    "last_job_ms": 0,
+    "trimmed": 0,
+    "expired": false,
+    "oldest_raw": 0,
+    "oldest_rollup": 0,
+    "free_pages": 0,
+    "page_bytes": 0,
+    "used_bytes": 0,
+    "checked_at": 0,
+    "state": "ok",
+    "queue": 0,
+    "pending": 0,
+    "rows": 0,
+    "bytes": 0
+  },
+  "alerts": {
+    "active": 0,
+    "rules": 17,
+    "degraded": false
+  }
+}

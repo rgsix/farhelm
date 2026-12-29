@@ -41,11 +41,57 @@ const admit = db.prepare(
   "SELECT 1 WHERE EXISTS(SELECT 1 FROM entities WHERE device=? AND kind=? AND entity=?) OR (SELECT COUNT(*) FROM entities WHERE device=? AND kind=?)<256",
 );
 const catalog = db.prepare("INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?)");
-const trim =
-  db.prepare(`DELETE FROM samples WHERE (device,kind,entity,grain,at) IN
-(SELECT device,kind,entity,grain,at FROM samples WHERE grain=? AND at<? LIMIT 2048)`);
+const trim = db.prepare(`DELETE FROM samples WHERE rowid IN
+(SELECT rowid FROM samples WHERE grain=? AND at<? ORDER BY at LIMIT 2048)`);
 const remove = db.prepare("DELETE FROM entities WHERE seen<?");
 let lastTrim = 0;
+const oldest = db.prepare(
+  "SELECT at FROM samples WHERE grain=? ORDER BY at LIMIT 1",
+);
+const pages = db.prepare(
+  "SELECT page_count,page_size,freelist_count FROM pragma_page_count,pragma_page_size,pragma_freelist_count",
+);
+const stats = {
+  trimmed: 0,
+  expired: false,
+  oldest_raw: 0,
+  oldest_rollup: 0,
+  free_pages: 0,
+  page_bytes: 0,
+  used_bytes: 0,
+  checked_at: 0,
+};
+const grains = [15000, 60000, 300000, 0];
+const expiry = (now: number, g: number) =>
+  now - (g === 15000 ? HOUR : WEEK) - g;
+function cleanup(now: number) {
+  const until = performance.now() + 20;
+  let trimmed = 0;
+  // Each grain gets a turn. A full chunk can borrow more time from this pass.
+  for (const g of grains) {
+    for (let pass = 0; pass < 4; pass++) {
+      const n = Number(trim.run(g, expiry(now, g)).changes);
+      trimmed += n;
+      if (n < 2048 || performance.now() >= until) break;
+    }
+  }
+  remove.run(now - WEEK);
+  const times = grains.map((g) => Number(oldest.get(g)?.at ?? 0));
+  const rollups = times.slice(1).filter(Boolean);
+  const space = pages.get()!,
+    free_pages = Number(space.freelist_count),
+    page_bytes = Number(space.page_size);
+  return {
+    trimmed: stats.trimmed + trimmed,
+    expired: times.some((at, i) => at > 0 && at < expiry(now, grains[i]!)),
+    oldest_raw: times[0]!,
+    oldest_rollup: rollups.length ? Math.min(...rollups) : 0,
+    free_pages,
+    page_bytes,
+    used_bytes: (Number(space.page_count) - free_pages) * page_bytes,
+    checked_at: now,
+  };
+}
 // Compact, mergeable statistics. Latest time and peak time refer to original readings.
 type Stat = [
   sum: number,
@@ -127,15 +173,17 @@ function write(records: MetricRecord[], now: number) {
     throw Error("low disk space");
   db.exec("BEGIN IMMEDIATE");
   try {
-    let dropped = false;
-    for (const r of records) if (store(r) === false) dropped = true;
-    if (now - lastTrim >= 10000 || now < lastTrim) {
-      for (const g of [0, 15000, 60000, 300000])
-        trim.run(g, now - (g === 15000 ? HOUR : WEEK) - g);
-      remove.run(now - WEEK);
+    let dropped = 0;
+    for (const r of records) if (store(r) === false) dropped++;
+    const update =
+      now - lastTrim >= (stats.expired ? 1000 : 10000) || now < lastTrim
+        ? cleanup(now)
+        : undefined;
+    db.exec("COMMIT");
+    if (update) {
+      Object.assign(stats, update);
       lastTrim = now;
     }
-    db.exec("COMMIT");
     return dropped;
   } catch (e) {
     db.exec("ROLLBACK");
@@ -244,27 +292,48 @@ function query(q: HistoryQuery) {
 }
 let degraded = false;
 parentPort!.on("message", (job: Job) => {
+  let dropped = 0;
+  const start = performance.now();
   try {
-    if (job.rows.length || job.now - lastTrim >= 10000) {
+    if (
+      job.rows.length ||
+      job.now - lastTrim >= (stats.expired ? 1000 : 10000)
+    ) {
       try {
-        const dropped = write(job.rows, job.now);
-        if (job.rows.length) degraded = dropped;
+        dropped = write(job.rows, job.now);
+        if (job.rows.length) degraded = dropped > 0;
       } catch {
+        dropped = job.rows.length;
         degraded = true;
       }
     }
     const value = job.query ? query(job.query) : null;
     if (job.close) db.close();
-    parentPort!.postMessage({ id: job.id, value, degraded });
+    parentPort!.postMessage({
+      id: job.id,
+      value,
+      degraded,
+      dropped,
+      stats,
+      ms: performance.now() - start,
+    });
   } catch {
-    parentPort!.postMessage({ id: job.id, error: true, degraded: true });
+    parentPort!.postMessage({
+      id: job.id,
+      error: true,
+      degraded: true,
+      dropped,
+      stats,
+      ms: performance.now() - start,
+    });
   }
   if (job.close) parentPort!.close();
 });
 setInterval(() => {
   try {
-    write([], Date.now());
+    const now = Date.now();
+    if (now - lastTrim >= (stats.expired ? 1000 : 10000)) write([], now);
   } catch {
     degraded = true;
   }
-}, 60000).unref();
+}, 1000).unref();

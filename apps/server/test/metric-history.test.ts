@@ -146,7 +146,7 @@ test("queue and high-churn interface catalogs stay bounded while host samples re
   const dir = mkdtempSync(join(tmpdir(), "fh-churn-")),
     store = new MetricHistory(dir);
   try {
-    store.append(...Array.from({ length: 4097 }, () => row(t, 100)));
+    store.append(...Array.from({ length: 8193 }, () => row(t, 100)));
     assert.equal(store.state, "degraded");
     store.append(
       ...Array.from({ length: 257 }, (_, i): MetricRecord => ({
@@ -167,4 +167,36 @@ test("queue and high-churn interface catalogs stay bounded while host samples re
     await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+test("the Worker catches up beyond one retention chunk and bounds all outstanding records", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "farhelm-expire-"));
+  const history = new MetricHistory(dir);
+  t.after(async () => {
+    await history.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const q = historyQuery("one", "host", {});
+  const initial = new MetricHistory(dir);
+  await initial.read(q);
+  await initial.close();
+  const db = new DatabaseSync(join(dir, "metrics.sqlite"));
+  db.exec(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4100) INSERT INTO samples SELECT 'old','host','',15000,i,'{}' FROM n",
+  );
+  db.close();
+  history.append(...Array(8193).fill(row(now, 1)));
+  history.append({ ...row(now, 2), name: "x".repeat(16 * 1024 * 1024) });
+  assert.equal(history.status.dropped, 8194);
+  assert.equal(history.status.rows, 0);
+  await history.read(q);
+  for (let i = 0; i < 3 && history.status.expired; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    await history.read(q);
+  }
+  assert.equal(history.status.trimmed, 4100);
+  assert.equal(history.status.expired, false);
+  history.append(row(now, 3));
+  await history.read(q);
+  assert.equal(history.status.written, 1);
+  assert.equal(history.status.bytes, 0);
 });

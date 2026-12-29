@@ -103,6 +103,7 @@ export class AlertStore {
     try {
       work();
     } catch {
+      this.store.activity.alert_failures++;
       this.staleUntil = Date.now() + 60000;
     }
   }
@@ -161,6 +162,7 @@ export class AlertStore {
       this.db
         .prepare("INSERT INTO alert_notifications VALUES(?,?)")
         .run(result.lastInsertRowid, at);
+      this.store.activity.notifications++;
       this.db
         .prepare("UPDATE alerts SET reminded_at=?,muted=0 WHERE id=?")
         .run(at, id);
@@ -217,6 +219,15 @@ export class AlertStore {
       if (t.device === device && !keep(t.rule.kind)) t.e = interrupted(t.e);
   }
   sample(s: Reading) {
+    const start = performance.now();
+    try {
+      this.accept(s);
+    } finally {
+      this.store.activity.alert_evaluations++;
+      this.store.activity.alert_ms += performance.now() - start;
+    }
+  }
+  private accept(s: Reading) {
     const { device, kind, at } = s,
       subject = s.subject ?? "";
     const k = key(device, kind, subject),

@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import { accountPassword, passwordHash, canonical, fail, str } from "./util.js";
 import type { User, Role, Scope, Task } from "./types.js";
 import { rolePermissions, type Permission } from "./permissions.js";
+import { Activity } from "./platform-monitor.js";
 export class Store {
+  readonly activity = new Activity();
   readonly db: DatabaseSync;
   readonly instance: string;
   constructor(public dataDir: string) {
@@ -630,14 +632,21 @@ export class Store {
     ).value;
   }
   transaction<T>(fn: () => T): T {
+    const start = performance.now();
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = fn();
       this.db.exec("COMMIT");
       return result;
     } catch (e) {
+      this.activity.rollbacks++;
       this.db.exec("ROLLBACK");
       throw e;
+    } finally {
+      const elapsed = performance.now() - start;
+      this.activity.transactions++;
+      this.activity.transaction_ms += elapsed;
+      if (elapsed >= 50) this.activity.slow_transactions++;
     }
   }
   audit(
