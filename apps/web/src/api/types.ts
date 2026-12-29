@@ -399,6 +399,10 @@ export interface NetworkProbeResponse {
 export type Permission =
   | "devices.read"
   | "metrics.read"
+  | "services.read"
+  | "services.restart"
+  | "services.manage"
+  | "logs.read"
   | "processes.read"
   | "processes.terminate"
   | "processes.force_terminate"

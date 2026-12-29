@@ -151,11 +151,19 @@ async function save() {
     return;
   }
   if (
+    draft.value.permissions.includes("logs.read") &&
+    !draft.value.permissions.includes("services.read")
+  ) {
+    formError.value = "查看服务日志需同时勾选查看服务";
+    return;
+  }
+  if (
     (draft.value.permissions.includes("metrics.read") ||
+      draft.value.permissions.includes("services.read") ||
       draft.value.permissions.includes("processes.read")) &&
     !draft.value.permissions.includes("devices.read")
   ) {
-    formError.value = "查看服务器资源或进程需同时勾选查看设备";
+    formError.value = "查看服务器资源、服务或进程需同时勾选查看设备";
     return;
   }
   for (const p of ["tasks", "recordings", "audit"])

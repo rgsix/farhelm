@@ -59,6 +59,8 @@ import { localAdminServer } from "./local-admin.js";
 import { deviceListPage, deviceOptions } from "./device-list.js";
 import { registerProcessControl, validateOutcome } from "./process-control.js";
 import { ProcessSession, processQuery } from "./processes.js";
+import { ServiceSession, serviceUnit } from "./service-session.js";
+import { registerServices } from "./services.js";
 import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
 import { ResourceSession } from "./resource-details.js";
@@ -146,6 +148,7 @@ interface Connection {
   terminalConfigReported: boolean;
   health: boolean;
   disk: boolean;
+  services?: ServiceSession;
   processes?: ProcessSession;
   metrics?: MetricsSession;
   resources?: ResourceSession;
@@ -1757,6 +1760,42 @@ export async function buildServer(config: ServerConfig) {
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     return device;
   });
+  registerServices(app, {
+    store,
+    health,
+    rate,
+    availableStorage,
+    access(req) {
+      apiTokens.revalidate(req);
+      const user = permitted(req, "services.read");
+      if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+      const id = str((req.params as any).id, 1, 128);
+      requireScope(user, id);
+      const device = requireDevice(id);
+      if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+      let sshKey: string | undefined;
+      if (device.connection_kind === "ssh") {
+        const revision = db
+          .prepare("SELECT revision FROM device_connections WHERE device_id=?")
+          .get(id)?.revision;
+        if (revision == null) fail(409, "SSH_NOT_CONFIGURED");
+        sshKey = id + "/" + revision + "/" + networkRoutes.current(id).revision;
+      }
+      return { id, user, owner: user.api_token_id ?? bearer(req), sshKey };
+    },
+    session(id) {
+      const c = connections.get(id);
+      if (
+        !c?.ready ||
+        !live(c) ||
+        Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+        !networkRoutes.allowed(id)
+      )
+        fail(409, "AGENT_OFFLINE");
+      if (!c.services) fail(409, "SERVICE_AGENT_UPDATE_REQUIRED");
+      return c.services;
+    },
+  });
   const sshProcesses = new SshProcesses();
   function processAccess(req: FastifyRequest) {
     const user = permitted(req, "processes.read");
@@ -1813,6 +1852,37 @@ export async function buildServer(config: ServerConfig) {
       };
     },
   });
+  app.get(
+    "/api/v1/devices/:id/services/:unit/processes",
+    async (req, reply) => {
+      permitted(req, "services.read");
+      const ctx = processReader(req),
+        unit = serviceUnit((req.params as any).unit);
+      rate.check("processes:" + ctx.user.id, 150);
+      const query = object(req.query);
+      keys(query, ["limit", "offset", "snapshot"]);
+      const q = processQuery({ ...query, service: unit });
+      store.audit("device.processes_requested", ctx.user.id, ctx.id, null, {
+        source: "viewer",
+      });
+      const page = ctx.session
+        ? await ctx.session.read(q, (type, body) => send(ctx.c, type, body))
+        : sshProcesses.read(ctx.key, q);
+      apiTokens.revalidate(req);
+      permitted(req, "services.read");
+      const after = processReader(req);
+      if (after.c !== ctx.c || after.key !== ctx.key)
+        fail(409, "DEVICE_CONNECTION_CHANGED");
+      reply.header("cache-control", "no-store");
+      return {
+        v: 1,
+        device_id: ctx.id,
+        source: ctx.session ? "agent" : "ssh",
+        ...page,
+        items: page.items.filter((r) => r.service === unit),
+      };
+    },
+  );
   const processPath = "/api/v1/devices/:id/processes";
   for (const suffix of ["", "/summary", "/:ref", "/:ref/relations"]) {
     app.get(processPath + suffix, async (req, reply) => {
@@ -2947,6 +3017,15 @@ export async function buildServer(config: ServerConfig) {
           req.headers["x-farhelm-script-timeout"] === "extended-v1",
         configurableTerminalDuration:
           req.headers["x-farhelm-terminal-duration"] === "configurable-v1",
+        services:
+          req.headers["x-farhelm-services"] === "v1"
+            ? new ServiceSession(
+                (type, body) => send(c, type, body),
+                req.headers["x-farhelm-service-control"] === "v1",
+                req.headers["x-farhelm-service-logs"] === "v1",
+                req.headers["x-farhelm-service-verify"] === "v1",
+              )
+            : undefined,
         processes:
           req.headers["x-farhelm-processes"] === "v1"
             ? new ProcessSession(
@@ -3001,6 +3080,7 @@ export async function buildServer(config: ServerConfig) {
         forwarding.disconnect(auth.id);
         disks.disconnect(auth.id, old.healthSession);
         if (old.processes) processControl.close(old.processes);
+        old.services?.close();
         old.processes?.close();
       }
       connections.set(auth.id, c);
@@ -3008,6 +3088,7 @@ export async function buildServer(config: ServerConfig) {
       socket.on("error", () => {});
       socket.on("close", () => {
         if (c.processes) processControl.close(c.processes);
+        c.services?.close();
         c.processes?.close();
         if (connections.get(auth.id) === c) {
           terminals.disconnect(auth.id);
@@ -3174,6 +3255,9 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "script.io.result") {
             if (!c.ready || !c.scriptLines) fail(400, "HELLO_REQUIRED");
             agentScriptIo.receive(c.deviceId, b);
+          } else if (env.type === "agent.services.result") {
+            if (!c.ready || !c.services) fail(400, "SERVICES_NOT_NEGOTIATED");
+            c.services.receive(b);
           } else if (
             env.type === "agent.processes.result" ||
             env.type === "agent.processes.prepared"
@@ -3322,6 +3406,7 @@ export async function buildServer(config: ServerConfig) {
       const now = Date.now();
       ++ticks;
       processControl.tick(now);
+      for (const c of connections.values()) c.services?.expire();
       for (const [id, result] of sshScriptResults)
         persistSshScriptResult(id, result);
       terminals.tick();

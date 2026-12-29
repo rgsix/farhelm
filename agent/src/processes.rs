@@ -384,7 +384,13 @@ impl Snapshot {
                     || r.user == q.user
                     || r.uid.is_some_and(|id| id.to_string() == q.user))
                 && (q.service.is_empty()
-                    || r.service.as_deref().is_some_and(|s| s.contains(&q.service)))
+                    || r.service.as_deref().is_some_and(|s| {
+                        if q.service.ends_with(".service") {
+                            s == q.service
+                        } else {
+                            s.contains(&q.service)
+                        }
+                    }))
                 && (q.state.is_empty()
                     || r.state == q.state
                     || (q.state == "S" && r.state == "I")

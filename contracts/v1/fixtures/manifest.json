@@ -1,5 +1,35 @@
 [
   {
+    "path": "invalid/service-audit.json",
+    "schema": "service-audit.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-audit.json",
+    "schema": "service-audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/service-detail.json",
+    "schema": "service-detail.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-detail.json",
+    "schema": "service-detail.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/device-services.json",
+    "schema": "device-services.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/device-services.json",
+    "schema": "device-services.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/service-result.json",
     "schema": "service-result.schema.json",
     "valid": false

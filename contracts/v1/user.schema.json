@@ -49,13 +49,17 @@
           "health.manage",
           "network.manage",
           "metrics.read",
+          "services.read",
+          "logs.read",
           "processes.read",
           "processes.terminate",
+          "services.restart",
+          "services.manage",
           "processes.force_terminate"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 18
+      "maxItems": 22
     },
     "role_ids": {
       "type": "array",

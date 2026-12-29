@@ -29,11 +29,13 @@
           "health.manage",
           "network.manage",
           "metrics.read",
+          "services.read",
+          "logs.read",
           "processes.read"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 14,
+      "maxItems": 16,
       "minItems": 1
     },
     "device_scope": {

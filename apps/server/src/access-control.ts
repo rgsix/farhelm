@@ -33,6 +33,26 @@ export const permissionCatalog: {
     description: "查看硬件、系统与资源指标，按需采集纯 SSH 设备快照",
   },
   {
+    id: "services.read",
+    label: "查看服务",
+    description: "查看系统服务列表、运行状态和服务详情",
+  },
+  {
+    id: "services.restart",
+    label: "重启服务",
+    description: "仅重启明确授权的运行中服务",
+  },
+  {
+    id: "services.manage",
+    label: "管理服务",
+    description: "在对应服务授权范围内启动、停止、重启和重载",
+  },
+  {
+    id: "logs.read",
+    label: "查看服务日志",
+    description: "读取已授权单元的系统日志，内容可能含敏感信息",
+  },
+  {
     id: "processes.read",
     label: "查看进程",
     description: "查看当前进程、资源占用、父子关系和关联服务",
@@ -363,6 +383,13 @@ export function registerAccessControl(
       fail(400, "INVALID_PERMISSION");
     if (permissions.length && !permissions.includes("devices.read"))
       fail(400, "DEVICE_READ_PERMISSION_REQUIRED");
+    if (
+      permissions.some((p: string) =>
+        ["services.manage", "services.restart", "logs.read"].includes(p),
+      ) &&
+      !permissions.includes("services.read")
+    )
+      fail(400, "SERVICE_PERMISSION_DEPENDENCY");
     if (
       (permissions.includes("processes.force_terminate") &&
         !permissions.includes("processes.terminate")) ||

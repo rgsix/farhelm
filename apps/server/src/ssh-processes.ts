@@ -189,7 +189,10 @@ export class SshProcesses {
               : r.name.toLowerCase().includes(q.q.toLowerCase()))) &&
           (!q.user || r.user === q.user || String(r.uid) === q.user) &&
           (!q.state || group(r.state) === q.state) &&
-          (!q.service || r.service?.includes(q.service)),
+          (!q.service ||
+            (q.service.endsWith(".service")
+              ? r.service === q.service
+              : r.service?.includes(q.service))),
     );
     const value = (r: ProcessRow) =>
       q.sort === "pid"

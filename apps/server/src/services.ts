@@ -1,0 +1,201 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { hasPermission } from "./permissions.js";
+import { fail, keys, object, str } from "./util.js";
+import {
+  servicePath,
+  servicePolicy,
+  target,
+  type ServiceOptions,
+} from "./service-policy.js";
+import { type ServiceRow, verbs } from "./service-session.js";
+export function serviceState(row: ServiceRow) {
+  if (row.active === "failed") return "failed";
+  if (row.file.startsWith("masked") || row.load === "masked") return "masked";
+  if (row.active === "active")
+    return row.sub === "exited" ? "exited" : "active";
+  if (row.active === "inactive") return "inactive";
+  if (
+    [
+      "activating",
+      "reloading",
+      "deactivating",
+      "refreshing",
+      "maintenance",
+    ].includes(row.active)
+  )
+    return "changing";
+  return "other";
+}
+export function registerServices(app: FastifyInstance, d: ServiceOptions) {
+  const { store } = d,
+    { db } = store,
+    p = servicePolicy(d);
+  function favorites(id: string, actor: string) {
+    return new Set(
+      db
+        .prepare(
+          "SELECT unit FROM service_favorites WHERE device_id=? AND user_id=?",
+        )
+        .all(id, actor)
+        .map((r) => String(r.unit)),
+    );
+  }
+  function reader(req: FastifyRequest) {
+    const ctx = d.access(req);
+    const session = ctx.sshKey
+      ? fail(409, "SSH_SNAPSHOT_REQUIRED")
+      : d.session(ctx.id);
+    return { ...ctx, session };
+  }
+  function begin(req: FastifyRequest) {
+    const { id, user, session } = reader(req);
+    d.rate.check("services:" + user.id, 150);
+    session.audit(user.api_token_id ?? user.id, () =>
+      store.audit("service.read", user.id, id, null, { operation: "inspect" }),
+    );
+    return {
+      id,
+      session,
+      check() {
+        const current = reader(req);
+        if (current.session !== session || current.user.id !== user.id)
+          fail(409, "DEVICE_CONNECTION_CHANGED");
+        return current.user;
+      },
+    };
+  }
+  for (const suffix of ["", "/summary"])
+    app.get(servicePath + suffix, async (req, reply) => {
+      const q = object(req.query);
+      keys(q, [
+        "q",
+        "state",
+        "file",
+        "favorite",
+        "operable",
+        "limit",
+        "offset",
+        "snapshot",
+        "sort",
+      ]);
+      const query = str(q.q ?? "", 0, 128)
+          .trim()
+          .toLowerCase(),
+        state = str(q.state ?? "", 0, 48),
+        file = str(q.file ?? "", 0, 48);
+      const offset = str(q.offset ?? "0", 1, 4),
+        limit = str(q.limit ?? "50", 2, 3);
+      if (
+        !["20", "50", "100"].includes(limit) ||
+        !/^\d+$/.test(offset) ||
+        +offset > 4096 ||
+        ![q.favorite, q.operable].every(
+          (v) => v === undefined || v === "true" || v === "false",
+        ) ||
+        !["priority", "name", "memory", "restarts"].includes(
+          q.sort ?? "priority",
+        )
+      )
+        fail(400, "INVALID_SERVICE_QUERY");
+      const { id, session, check } = begin(req);
+      const list = await session.inventory(
+        q.snapshot === undefined ? undefined : str(q.snapshot, 36, 36),
+      );
+      const user = check(),
+        fav = favorites(id, user.id),
+        grants = p.all(id),
+        allowed = p.effective(user),
+        health = p.bindings(id);
+      const counts = {
+        all: 0,
+        failed: 0,
+        active: 0,
+        inactive: 0,
+        exited: 0,
+        masked: 0,
+        changing: 0,
+        other: 0,
+      };
+      const items = list.items
+        .map((r) => {
+          const actions = allowed(grants.get(r.unit));
+          return {
+            ...r,
+            state: serviceState(r),
+            favorite: fav.has(r.unit),
+            operable: session.control && verbs.some((a) => actions.has(a)),
+            health: health.get(r.unit) ?? "none",
+          };
+        })
+        .filter((r) => {
+          if (
+            (file && r.file !== file) ||
+            (q.favorite === "true" && !r.favorite) ||
+            (q.operable === "true" && !r.operable) ||
+            (query &&
+              !(r.unit + " " + r.description).toLowerCase().includes(query))
+          )
+            return false;
+          counts.all++;
+          counts[r.state as keyof typeof counts]++;
+          return !state || state === r.state;
+        })
+        .sort((a, b) => {
+          if (q.sort === "memory" || q.sort === "restarts")
+            return (
+              (b[q.sort as "memory" | "restarts"] ?? -1) -
+                (a[q.sort as "memory" | "restarts"] ?? -1) ||
+              a.unit.localeCompare(b.unit)
+            );
+          if (q.sort !== "name")
+            return (
+              Number(b.state === "failed") - Number(a.state === "failed") ||
+              Number(b.favorite) - Number(a.favorite) ||
+              a.unit.localeCompare(b.unit)
+            );
+          return a.unit.localeCompare(b.unit);
+        });
+      reply.header("cache-control", "no-store");
+      return {
+        v: 1,
+        device_id: id,
+        source: "agent",
+        snapshot: list.snapshot,
+        checked_at: list.checked_at,
+        partial: list.partial,
+        counts,
+        files: [
+          ...new Set(list.items.map((r) => r.file).filter(Boolean)),
+        ].sort(),
+        total: items.length,
+        items: suffix ? [] : items.slice(+offset, +offset + +limit),
+      };
+    });
+  app.get(servicePath + "/:unit", async (req, reply) => {
+    const unit = target(req),
+      { id, session, check } = begin(req);
+    const detail = await session.detail(unit),
+      user = check();
+    const actions = p.effective(user)(p.get(id, unit));
+    reply.header("cache-control", "no-store");
+    return {
+      v: 1,
+      device_id: id,
+      source: "agent",
+      ...detail,
+      favorite: favorites(id, user.id).has(unit),
+      can_logs: session.logs && actions.has("logs"),
+      actions: session.control
+        ? detail.actions.filter((a) => actions.has(a))
+        : [],
+      binding: p.binding(id, unit),
+    };
+  });
+  for (const mode of ["authorizations", "bindings", "favorite"] as const)
+    app.put(servicePath + "/:unit/" + mode, async (req) =>
+      p.configure(req, mode),
+    );
+  app.get(servicePath + "/:unit/authorizations", async (req) =>
+    p.configure(req, "authorizations"),
+  );
+}

@@ -13,6 +13,27 @@ interface Operation {
 }
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
+  {
+    method: "GET",
+    path: "/devices/:id/services",
+    summary: "系统服务快照",
+    permission: "services.read",
+    response: "device-services",
+  },
+  {
+    method: "GET",
+    path: "/devices/:id/services/summary",
+    summary: "系统服务统计",
+    permission: "services.read",
+    response: "device-services",
+  },
+  {
+    method: "GET",
+    path: "/devices/:id/services/:unit",
+    summary: "服务及 cgroup 详情",
+    permission: "services.read",
+    response: "service-detail",
+  },
   ...[
     ["", "当前可见进程"],
     ["/summary", "可见进程状态统计"],
@@ -415,6 +436,19 @@ export function openApiDocument() {
           ? { type: "string", enum: ["stdout", "stderr"] }
           : { type: "string" },
     }));
+    if (op.response === "device-services") {
+      for (const [name, schema] of Object.entries({
+        snapshot: { type: "string", format: "uuid" },
+        q: { type: "string", maxLength: 128 },
+        state: { type: "string" },
+        file: { type: "string" },
+        favorite: { type: "boolean" },
+        sort: { enum: ["priority", "name", "memory", "restarts"] },
+        offset: { type: "integer", minimum: 0, maximum: 4096 },
+        limit: { enum: [20, 50, 100] },
+      }))
+        parameters.push({ name, in: "query", schema });
+    }
     if (op.response === "device-processes" && op.method === "GET") {
       parameters.push({
         name: "snapshot",
@@ -602,11 +636,13 @@ export function openApiDocument() {
       description:
         op.permission === "metrics.read"
           ? "需要 devices.read 和 metrics.read，且在 Token 和所属用户当前设备范围内。仅 current 代表当前 Agent 读数，snapshot 为 SSH 单次快照。"
-          : op.permission === "processes.read"
-            ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
-            : op.permission
-              ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
-              : "需要有效身份。",
+          : op.permission === "services.read"
+            ? "需 devices.read 与 services.read。仅可查询，snapshot 固定分页，服务日志另需 logs.read 及单元授权。"
+            : op.permission === "processes.read"
+              ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
+              : op.permission
+                ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
+                : "需要有效身份。",
       parameters,
       ...(op.method !== "GET"
         ? {

@@ -63,8 +63,12 @@
               "health.manage",
               "network.manage",
               "metrics.read",
+              "services.read",
+              "logs.read",
               "processes.read",
               "processes.terminate",
+              "services.restart",
+              "services.manage",
               "processes.force_terminate"
             ]
           },
@@ -81,7 +85,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 18
+      "maxItems": 22
     },
     "users": {
       "type": "array",
@@ -161,13 +165,17 @@
                 "health.manage",
                 "network.manage",
                 "metrics.read",
+                "services.read",
+                "logs.read",
                 "processes.read",
                 "processes.terminate",
+                "services.restart",
+                "services.manage",
                 "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 18
+            "maxItems": 22
           },
           "effective_device_scope": {
             "anyOf": [
@@ -253,13 +261,17 @@
                 "health.manage",
                 "network.manage",
                 "metrics.read",
+                "services.read",
+                "logs.read",
                 "processes.read",
                 "processes.terminate",
+                "services.restart",
+                "services.manage",
                 "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 18
+            "maxItems": 22
           },
           "builtin": {
             "type": "boolean"
@@ -476,13 +488,17 @@
               "health.manage",
               "network.manage",
               "metrics.read",
+              "services.read",
+              "logs.read",
               "processes.read",
               "processes.terminate",
+              "services.restart",
+              "services.manage",
               "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 18
+          "maxItems": 22
         },
         "effective_device_scope": {
           "anyOf": [
@@ -564,13 +580,17 @@
               "health.manage",
               "network.manage",
               "metrics.read",
+              "services.read",
+              "logs.read",
               "processes.read",
               "processes.terminate",
+              "services.restart",
+              "services.manage",
               "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 18
+          "maxItems": 22
         },
         "builtin": {
           "type": "boolean"

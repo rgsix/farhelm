@@ -254,6 +254,7 @@ export function registerHealth(app: FastifyInstance, d: Dependencies) {
   });
   return {
     snapshot,
+    view,
     summaries(
       ids: string[],
       agent: (id: string) => Agent | undefined = d.agent,

@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "device_id": "device-1",
+  "source": "agent",
+  "snapshot": "eef459fe-b43d-4720-8e15-b15231174e3e",
+  "checked_at": 123,
+  "partial": false,
+  "counts": {
+    "all": 1,
+    "failed": 0,
+    "active": 1,
+    "inactive": 0,
+    "exited": 0,
+    "masked": 0,
+    "changing": 0,
+    "other": 0
+  },
+  "files": [
+    "enabled"
+  ],
+  "total": 1,
+  "items": [
+    {
+      "unit": "orders.service",
+      "description": "Orders",
+      "load": "loaded",
+      "active": "active",
+      "sub": "running",
+      "file": "enabled",
+      "pid": 259,
+      "started_at": 123,
+      "memory": 4567,
+      "restarts": 0,
+      "state": "active",
+      "favorite": false,
+      "operable": false,
+      "health": "none",
+      "ExecStart": "secret"
+    }
+  ]
+}

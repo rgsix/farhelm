@@ -1,0 +1,118 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  ServiceSession,
+  serviceRow,
+  serviceUnit,
+  serviceDetail,
+} from "../src/service-session.js";
+import { servicePolicy } from "../src/service-policy.js";
+import { serviceState } from "../src/services.js";
+import { rolePermissions } from "../src/permissions.js";
+const fixture = (name: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../contracts/v1/fixtures/valid/" + name + ".json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+const data = fixture("service-result").body.data;
+test("system service identity, counters and exited services are distinct from failures", () => {
+  for (const u of [
+    "*",
+    "*.service",
+    "-x.service",
+    "a.service\nb",
+    "a..service",
+    "/root/x.service",
+    "x.socket",
+    "service@*.service",
+  ])
+    assert.throws(() => serviceUnit(u));
+  assert.equal(serviceUnit("worker@2.service"), "worker@2.service");
+  assert.equal(
+    serviceState({ ...serviceRow(data.items[0]), sub: "exited" }),
+    "exited",
+  );
+  assert.throws(() => serviceRow({ ...data.items[0], environment: "hidden" }));
+  assert.throws(() => serviceRow({ ...data.items[0], pid: -1 }));
+  const { v, device_id, source, favorite, can_logs, binding, ...raw } =
+    fixture("service-detail");
+  assert.deepEqual(serviceDetail(raw, raw.unit), raw);
+  assert.throws(() => serviceDetail(raw, "other.service"));
+});
+test("concurrent readers share inventory and connection changes invalidate pages and in-flight reads", async () => {
+  const sent: any[] = [];
+  const s = new ServiceSession((_, body) => {
+    sent.push(body);
+    return true;
+  });
+  const a = s.inventory(),
+    b = s.inventory();
+  assert.equal(sent.length, 1);
+  s.receive({ request_id: sent[0].request_id, data });
+  assert.equal(await a, await b);
+  assert.equal(await s.inventory(data.snapshot), await a);
+  assert.throws(() => s.inventory("other"));
+  const c = s.detail(data.items[0].unit);
+  s.close();
+  await assert.rejects(c);
+  assert.throws(() => s.inventory(data.snapshot));
+  s.receive({ request_id: sent[1].request_id, data });
+});
+test("grant subjects and permissions intersect even for admin and machine credentials", () => {
+  const admin = {
+    id: "1",
+    role: "admin",
+    group_ids: ["g"],
+    role_ids: ["admin"],
+  };
+  const p = servicePolicy({
+    store: { db: { prepare: () => ({ get: () => admin }) }, user: () => admin },
+  } as any);
+  const grants: any = [
+    { kind: "role", id: "admin", actions: ["start", "logs"] },
+    { kind: "group", id: "g", actions: ["restart"] },
+    { kind: "user", id: "2", actions: ["stop"] },
+  ];
+  const actions = (u: any) => [...p.effective(u)({ grants, revision: 1 })];
+  assert.deepEqual([...p.effective(admin as any)()], []);
+  assert.deepEqual(actions(admin), ["start", "logs", "restart"]);
+  assert.deepEqual(actions({ ...admin, permissions: ["services.restart"] }), [
+    "restart",
+  ]);
+  assert.deepEqual(actions({ ...admin, api_token_id: "token" }), ["logs"]);
+  for (const role of ["ops", "auditor", "business"] as const)
+    assert.ok(
+      !rolePermissions(role).some(
+        (p) => p.startsWith("services.") || p === "logs.read",
+      ),
+    );
+});
+test("fail closed on a missing read audit or duplicate page rows", async () => {
+  const s = new ServiceSession((_, b: any) => {
+    queueMicrotask(() =>
+      s.receive({
+        request_id: b.request_id,
+        data: { ...data, total: 2, items: [...data.items, ...data.items] },
+      }),
+    );
+    return true;
+  });
+  let attempts = 0;
+  assert.throws(() =>
+    s.audit("a", () => {
+      throw Error();
+    }),
+  );
+  for (let i = 0; i < 2; i++)
+    s.audit("a", () => {
+      attempts++;
+    });
+  assert.equal(attempts, 1);
+  await assert.rejects(s.inventory());
+});

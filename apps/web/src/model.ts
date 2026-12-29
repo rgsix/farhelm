@@ -36,6 +36,8 @@ export function hasPermission(
     ? user.permissions.includes(permission)
     : permission === "terminal.sudo" ||
         permission === "scripts.manage" ||
+        permission.startsWith("services.") ||
+        permission === "logs.read" ||
         permission.startsWith("processes.") ||
         permission === "metrics.read"
       ? user.role === "admin"
