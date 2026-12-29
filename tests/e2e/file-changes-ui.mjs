@@ -116,6 +116,42 @@ export async function verifyFileUI({
     docker("exec", name, "cat", "/tmp/files/test-ui.conf"),
     "replaced",
   );
+  await panel.getByLabel("选择 test-ui.conf", { exact: true }).check();
+  await panel.getByLabel("选择 zero.txt", { exact: true }).check();
+  await button("复制").click();
+  await panel.locator("button.entry").filter({ hasText: "archive" }).click();
+  await button("粘贴 2 项 · 复制").click();
+  await button("检查操作").click();
+  // The rows are already visible while the Agent checks the second target.
+  await expect(button("确认复制")).toBeEnabled();
+  await expect(ui.locator("dialog[open] .row")).toHaveCount(2);
+  await expect(ui.locator("dialog[open] .row").last()).toContainText(
+    "/tmp/files/archive/zero.txt",
+  );
+  docker(
+    "exec",
+    name,
+    "sh",
+    "-ec",
+    "echo concurrent >/tmp/files/archive/zero.txt",
+  );
+  await button("确认复制").click();
+  await expect(ui.locator("dialog[open] footer")).toContainText(
+    "完成 1 · 失败或待确认 1",
+    { timeout: 15000 },
+  );
+  assert.equal(
+    docker("exec", name, "cat", "/tmp/files/archive/zero.txt"),
+    "concurrent",
+  );
+  assert.equal(
+    docker("exec", name, "cat", "/tmp/files/archive/test-ui.conf"),
+    "replaced",
+  );
+  await button("完成").click();
+  console.log(
+    "browser batch copy preserves completed items and does not overwrite a concurrent destination",
+  );
   console.log(
     "browser edit, external conflict, mobile diff, history, restore, create, chmod, trash, upload replace passed",
   );
