@@ -74,6 +74,13 @@ try {
   vm("mkdir -m700 " + dir);
   const admin = (command, input) => vm(command, input, true);
   const write = (name, body) => admin("cat >/etc/systemd/system/" + name, body);
+  admin(
+    "mkdir -m755 /run/" +
+      prefix +
+      " && printf healthy > /run/" +
+      prefix +
+      "/index.html",
+  );
   write(
     unit,
     `[Unit]
@@ -84,7 +91,7 @@ User=nobody
 ExecStartPre=/usr/bin/seq 1 126
 ExecStartPre=/usr/bin/echo password=demo-value
 ExecStartPre=/usr/bin/echo orders-ready
-ExecStart=/usr/bin/python3 -m http.server 38991 --bind 127.0.0.1
+ExecStart=/usr/bin/python3 -m http.server 38991 --bind 127.0.0.1 --directory /run/${prefix}
 ExecReload=/usr/bin/echo reloaded-orders
 `,
   );
@@ -205,7 +212,29 @@ ExecReload=/usr/bin/echo reloaded-orders
   console.log(
     "service inventory, protected units, exact grants and revocation passed",
   );
-  const checkId = randomUUID();
+  const checkId = randomUUID(),
+    httpId = randomUUID(),
+    stateId = randomUUID();
+  const http = {
+    id: httpId,
+    name: "Orders HTTP",
+    enabled: true,
+    interval_secs: 60,
+    timeout_ms: 2000,
+    failure_threshold: 3,
+    probe: {
+      kind: "http",
+      url: "http://127.0.0.1:38991/",
+      expected_status: 200,
+      body_contains: "healthy",
+    },
+  };
+  const state = {
+    ...http,
+    id: stateId,
+    name: "Orders unit",
+    probe: { kind: "systemd", unit },
+  };
   const config = await put(base + "/health-checks", {
     revision: 0,
     checks: [
@@ -218,12 +247,14 @@ ExecReload=/usr/bin/echo reloaded-orders
         failure_threshold: 3,
         probe: { kind: "tcp", host: "127.0.0.1", port: 38991 },
       },
+      http,
+      state,
     ],
   });
   await put(url + "/bindings", {
     revision: 0,
     health_revision: config.revision,
-    ids: [checkId],
+    ids: [checkId, httpId, stateId],
   });
   async function control(operation, u = url) {
     const pin = await prepare(operation, u),
@@ -265,6 +296,12 @@ ExecReload=/usr/bin/echo reloaded-orders
   const start = await control("start");
   assert.equal(start.result.service_result, "done");
   assert.equal(start.verification.status, "passed");
+  const firstRun = start.verification.attempts[0].results;
+  assert.deepEqual(
+    firstRun.map((r) => r.kind),
+    ["tcp", "http", "systemd"],
+  );
+  assert.ok(firstRun.every((r) => r.healthy === true));
   const journal = assertValid("service-logs", await call(url + "/logs"));
   assert.equal(journal.entries.length, 100);
   assert.ok(journal.previous);
@@ -499,13 +536,15 @@ ExecReload=/usr/bin/echo reloaded-orders
         failure_threshold: 3,
         probe: { kind: "tcp", host: "127.0.0.1", port: 38992 },
       },
+      { ...http, probe: { ...http.probe, body_contains: "unavailable" } },
+      state,
     ],
   });
   assert.equal((await call(url)).binding.stale, true);
   await put(url + "/bindings", {
     revision: 1,
     health_revision: config2.revision,
-    ids: [badId],
+    ids: [badId, httpId, stateId],
   });
   const degraded = await control("restart");
   assert.equal(degraded.result.status, "SUCCEEDED");
@@ -515,10 +554,22 @@ ExecReload=/usr/bin/echo reloaded-orders
     degraded.verification.attempts[0].run_id,
     degraded.verification.attempts[1].run_id,
   );
+  assert.deepEqual(
+    degraded.verification.attempts[1].results.map((r) => r.healthy),
+    [false, false, true],
+  );
+  await put(url + "/bindings", {
+    revision: 2,
+    health_revision: config2.revision,
+    ids: [stateId],
+  });
+  const noBusiness = await control("reload");
+  assert.equal(noBusiness.verification.status, "unverified");
+  assert.equal(noBusiness.verification.reason, "no_business");
   const stop = await control("stop");
   assert.equal(stop.verification.status, "stopped");
   const history = await call(url + "/operations");
-  assert.equal(history.items.length, 6);
+  assert.equal(history.items.length, 7);
   assert.ok(
     !JSON.stringify(db.prepare("SELECT detail_json FROM audit").all()).includes(
       "orders-ready",
@@ -569,6 +620,15 @@ ExecReload=/usr/bin/echo reloaded-orders
       "*.service /etc/polkit-1/rules.d/49-" +
       prefix +
       ".rules;systemctl daemon-reload",
+    undefined,
+    true,
+  );
+  vm(
+    "rm -f /run/" +
+      prefix +
+      "/index.html; rmdir /run/" +
+      prefix +
+      " 2>/dev/null || true",
     undefined,
     true,
   );
