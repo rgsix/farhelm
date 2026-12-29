@@ -1,5 +1,35 @@
 [
   {
+    "path": "invalid/device-processes.json",
+    "schema": "device-processes.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/device-processes.json",
+    "schema": "device-processes.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-result.json",
+    "schema": "process-result.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-result.json",
+    "schema": "process-result.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/process-query.json",
+    "schema": "process-query.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/process-query.json",
+    "schema": "process-query.schema.json",
+    "valid": true
+  },
+  {
     "path": "valid/device-interfaces.json",
     "schema": "device-interfaces.schema.json",
     "valid": true

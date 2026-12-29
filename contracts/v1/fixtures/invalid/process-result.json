@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "type": "agent.processes.result",
+  "body": {
+    "request_id": "10000000-0000-4000-8000-000000000001",
+    "data": {
+      "snapshot": "10000000-0000-4000-8000-000000000001",
+      "checked_at": 1712100000000,
+      "baseline": false,
+      "partial": false,
+      "visible": 1,
+      "counts": {
+        "S": 1
+      },
+      "cores": 8,
+      "memory": 16777216,
+      "total": 1,
+      "items": [
+        {
+          "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pid": 202,
+          "ppid": 1,
+          "name": "worker",
+          "state": "S",
+          "uid": 1000,
+          "user": "deploy",
+          "service": null,
+          "threads": 4,
+          "started_at": 1712000000000,
+          "cpu": 120.3,
+          "rss": 1024,
+          "virtual_bytes": 4096,
+          "blocked": null,
+          "cmdline": "private"
+        }
+      ],
+      "parent": null,
+      "children": [],
+      "more_children": false
+    }
+  }
+}

@@ -11,6 +11,7 @@ pub mod journal;
 pub mod metrics;
 pub mod network;
 pub mod network_probes;
+mod processes;
 pub mod protocol;
 mod resource_details;
 pub mod routes;

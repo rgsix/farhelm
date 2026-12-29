@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/process-query.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "type": {
+      "const": "agent.processes.query"
+    },
+    "body": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "snapshot": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "q": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "user": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
+        "service": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 96
+        },
+        "state": {
+          "enum": [
+            "",
+            "R",
+            "S",
+            "T",
+            "D",
+            "Z"
+          ]
+        },
+        "operable": {
+          "type": "boolean"
+        },
+        "sort": {
+          "enum": [
+            "pid",
+            "uptime",
+            "rss",
+            "cpu"
+          ]
+        },
+        "desc": {
+          "type": "boolean"
+        },
+        "limit": {
+          "enum": [
+            20,
+            50,
+            100
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8192
+        }
+      },
+      "required": [
+        "request_id",
+        "snapshot",
+        "target",
+        "q",
+        "user",
+        "service",
+        "state",
+        "operable",
+        "sort",
+        "desc",
+        "limit",
+        "offset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "body"
+  ],
+  "additionalProperties": false
+}

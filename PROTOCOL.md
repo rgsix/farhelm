@@ -117,3 +117,9 @@ Admin-only `GET /api/v1/settings/agent-sync` and `POST /api/v1/settings/agent-sy
 管理员 `PUT /api/v1/agent-releases/:sha256` 以 `application/octet-stream` 上传二进制，并在 `X-Agent-Manifest` 头提供 `{arch,version,sha256,size,upgrade_protocol:1}`。在读取请求体前校验管理员身份和清单；最大 64 MiB，最多同时两个上传。平台仅检查文件，不执行上传程序。Agent 的运行时检查和回退协议不变。文件按摘要固定，版本与架构唯一；同一包重试幂等，不允许覆盖另一构建。
 
 `GET /api/v1/agent-releases` 返回所有版本；`POST /api/v1/agent-releases/:sha256` 用 `{v:1,enabled:boolean}` 设置可用状态。升级快照可包含同架构的多个可用版本，前端用所选版本的 SHA-256 提交原批量升级请求。停用禁止创建新的引用，不改变旧批次或未过期安装命令。新安装按架构选最高可用版本并固定摘要。相关闭合结构见 `agent-release-manifest`、`agent-release-response`、`agent-releases-response` 和 `agent-release-availability` 契约。
+
+## On-demand Linux process snapshots (v0.3.2)
+
+The current authenticated control socket may offer `X-Farhelm-Processes: v1`. Only a supporting server initiates a read using [agent.processes.query](contracts/v1/process-query.schema.json). The Agent answers [agent.processes.result](contracts/v1/process-result.schema.json) with the same request UUID on that socket. No task, ACK, durable inventory, automatic subscription or reconnect replay. Discard late replies. Bound outstanding queries, processing time, process count (8192), page size (20/50/100), direct children (64) and frame size (64 KiB). Partial results describe only visible rows. An expired snapshot requires a new list query.
+
+A null snapshot selects a recent shared sample. Warm up with a second read after one second. Explicit snapshot IDs pin pagination and relations for up to 60 s (four samples). Target is an opaque connection-bound instance reference, never a PID. Sort all matching rows before slicing, missing CPU last. CPU is the process tick delta over elapsed monotonic time with 100% per logical CPU. RSS and virtual size are bytes. No process arguments, environment or executable paths cross the wire. Service names are cgroup hints. Blocked rows are never action authorization.

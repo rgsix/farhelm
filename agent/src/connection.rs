@@ -234,6 +234,9 @@ async fn connect(
             .insert("x-farhelm-host-metrics", "v1".parse()?);
         request
             .headers_mut()
+            .insert("x-farhelm-processes", "v1".parse()?);
+        request
+            .headers_mut()
             .insert("x-farhelm-mounts", "v1".parse()?);
         request
             .headers_mut()
@@ -415,6 +418,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     }
     let mut disk_samples = tokio::task::JoinSet::<serde_json::Value>::new();
     let mut metrics = crate::metrics::Sampler::default();
+    let processes =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::processes::Sampler::new(false)));
+    let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut downloads = tokio::task::JoinSet::<(UpgradeSpec, Result<()>)>::new();
     let mut address = AddressState::load(cfg, journal)?;
     if route.policy.is_none() {
@@ -521,6 +527,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 if let Some(event)=journal.network_first()? {
                     socket.send(Message::Text(envelope("agent.network.event",event)?.into())).await?;
                 }
+            }
+            Some(reply)=process_reads.join_next(), if !process_reads.is_empty()=>{
+                socket.send(Message::Text(reply??.into())).await?;
             }
             sample=metrics.next()=>{
                 socket.send(Message::Text(envelope("agent.metrics.sample",&sample)?.into())).await?;
@@ -644,6 +653,12 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.resources.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid resource negotiation");
                                 metrics.include_details=true;
+                            }
+                            "agent.processes.query"=>{
+                                let query:crate::processes::Query=serde_json::from_value(envelope.body)?;
+                                ensure!(process_reads.len()<8,"process query overflow");
+                                let cache=processes.clone();
+                                process_reads.spawn_blocking(move||cache.lock().unwrap().reply(query));
                             }
                             "agent.metrics.start"=>{
                                 ensure!(envelope.body == json!({}), "invalid metrics negotiation");
