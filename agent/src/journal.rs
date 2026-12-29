@@ -209,7 +209,7 @@ impl Journal {
         Ok(())
     }
     pub fn upgrade_idle(&self) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
+        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
     }
     // A signal is never picked up by the exec scheduler. The intent and both
     // receipts are durable before the only possible call to pidfd_send_signal.
@@ -218,6 +218,23 @@ impl Journal {
         id: &str,
         digest: &str,
         request: &str,
+    ) -> Result<Option<i64>> {
+        self.begin_online(id, digest, request, "SIGNAL")
+    }
+    pub(crate) fn begin_service(
+        &self,
+        id: &str,
+        digest: &str,
+        request: &str,
+    ) -> Result<Option<i64>> {
+        self.begin_online(id, digest, request, "SERVICE")
+    }
+    fn begin_online(
+        &self,
+        id: &str,
+        digest: &str,
+        request: &str,
+        kind: &str,
     ) -> Result<Option<i64>> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
@@ -229,14 +246,26 @@ impl Journal {
             )
             .optional()?;
         if let Some(existing) = existing {
-            ensure!(existing == digest, "conflicting signal payload");
+            ensure!(existing == digest, "conflicting online task payload");
             return Ok(None);
         }
         let now = now_ms();
-        tx.execute("INSERT INTO tasks(task_id,payload_hash,request,status,started_at) VALUES(?,?,?,'SIGNAL',?)",params![id,digest,request,now])?;
         tx.execute(
-            "INSERT INTO local_audit(at,task_id,kind,detail) VALUES(?,?,'PROCESS_SIGNAL',?)",
-            params![now, id, digest],
+            "INSERT INTO tasks(task_id,payload_hash,request,status,started_at) VALUES(?,?,?,?,?)",
+            params![id, digest, request, kind, now],
+        )?;
+        tx.execute(
+            "INSERT INTO local_audit(at,task_id,kind,detail) VALUES(?,?,?,?)",
+            params![
+                now,
+                id,
+                if kind == "SIGNAL" {
+                    "PROCESS_SIGNAL"
+                } else {
+                    "SERVICE_CONTROL"
+                },
+                digest
+            ],
         )?;
         append(&tx, id, "accepted", json!({}))?;
         append(&tx, id, "started", json!({}))?;
@@ -246,12 +275,25 @@ impl Journal {
     pub fn recover_signals(&self) -> Result<()> {
         let pending = {
             let c = self.0.lock().unwrap();
-            let mut q = c.prepare("SELECT task_id,started_at FROM tasks WHERE status='SIGNAL'")?;
-            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+            let mut q = c.prepare(
+                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE')",
+            )?;
+            let rows = q.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        for (id, start) in pending {
-            self.finish(&id, crate::processes::control::outcome("unknown", start))?;
+        for (id, start, kind) in pending {
+            let result = if kind == "SERVICE" {
+                crate::services::control::unknown(start)
+            } else {
+                crate::processes::control::outcome("unknown", start)
+            };
+            self.finish(&id, result)?;
         }
         Ok(())
     }
@@ -354,7 +396,7 @@ impl Journal {
             ),
             "invalid terminal state"
         );
-        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
+        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
         append(&tx, id, "finished", payload)?;
         tx.commit()?;
         Ok(())

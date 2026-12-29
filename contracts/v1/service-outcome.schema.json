@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/service-outcome.schema.json",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": [
+        "SUCCEEDED",
+        "FAILED",
+        "UNKNOWN"
+      ]
+    },
+    "service_result": {
+      "enum": [
+        "done",
+        "failed",
+        "not_sent",
+        "unknown"
+      ]
+    },
+    "started_at": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "finished_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "verified": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "active": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sub": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "audit_complete": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "status",
+    "service_result",
+    "started_at",
+    "finished_at",
+    "verified",
+    "active",
+    "sub",
+    "audit_complete"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "service_result": {
+            "const": "done"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "SUCCEEDED"
+          },
+          "audit_complete": {
+            "const": true
+          },
+          "started_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "service_result": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "FAILED"
+          },
+          "audit_complete": {
+            "const": true
+          },
+          "started_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "service_result": {
+            "const": "not_sent"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "FAILED"
+          },
+          "audit_complete": {
+            "const": true
+          },
+          "started_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "service_result": {
+            "const": "unknown"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "UNKNOWN"
+          },
+          "audit_complete": {
+            "const": false
+          }
+        }
+      }
+    }
+  ]
+}

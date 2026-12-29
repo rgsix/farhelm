@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
+import {
+  nextTick,
+  computed,
+  ref,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+} from "vue";
 import { api, ApiError } from "../api/client";
 import type { Device, User } from "../api/types";
 import { formatTime, hasPermission } from "../model";
@@ -15,9 +22,14 @@ import {
   type ServiceFilters,
 } from "../services";
 import ServiceLogs from "./ServiceLogs.vue";
+import ServiceActions from "./ServiceActions.vue";
 import ServiceSettings from "./ServiceSettings.vue";
 const props = defineProps<{ device: Device; user: User }>();
-const emit = defineEmits<{ processes: [unit: string] }>();
+const emit = defineEmits<{
+  task: [id: string];
+  audit: [id: string];
+  processes: [unit: string];
+}>();
 const unit = defineModel<string>("unit", { required: true }),
   filters = defineModel<ServiceFilters>("filters", { required: true });
 const ssh = props.device.connection_kind === "ssh",
@@ -60,7 +72,11 @@ function clear() {
 function select(name: string) {
   clear();
   unit.value = name;
-  if (name) void load("detail");
+  if (name)
+    void nextTick(() => {
+      if (unit.value === name) void load("detail");
+    });
+  else schedule();
 }
 function schedule() {
   window.clearTimeout(timer);
@@ -101,7 +117,7 @@ async function load(
         return;
       }
     }
-    if (unit.value && mode !== "page") {
+    if (unit.value && (mode !== "page" || detail.value?.unit !== unit.value)) {
       const next = await api.request<ServiceDetail>(target.value, {
         timeoutMs: 18000,
       });
@@ -405,6 +421,14 @@ onBeforeUnmount(() => {
             服务日志
           </button>
           <button
+            class="text-button"
+            v-if="!ssh && hasPermission(user, 'tasks.read', device.id)"
+            :aria-pressed="tab === 'history'"
+            @click="tab = 'history'"
+          >
+            操作记录
+          </button>
+          <button
             v-if="admin || editHealth"
             class="text-button"
             :aria-pressed="tab === 'settings'"
@@ -414,6 +438,17 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <p v-if="notice" role="status" class="muted">{{ notice }}</p>
+        <ServiceActions
+          v-if="!ssh"
+          :target="target"
+          :detail="detail"
+          :device="device"
+          :user="user"
+          :tab="tab"
+          @task="emit('task', $event)"
+          @audit="emit('audit', $event)"
+          @refresh="load()"
+        />
         <template v-if="tab === 'overview'">
           <div class="plots">
             <div v-for="k in ['cpu', 'rss'] as const" :key="k">

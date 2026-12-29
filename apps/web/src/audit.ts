@@ -45,6 +45,8 @@ export const auditActionLabels: Record<string, string> = {
   "enrollment.created": "生成 Agent 安装凭据",
   "device.enrolled": "注册设备",
   "device.revoked": "撤销设备",
+  "service.requested": "提交服务操作",
+  "service.unconfirmed": "服务操作结果未确认",
   "service.logs": "读取服务日志",
   "service.read": "查看系统服务",
   "service.configured": "更新服务授权或检查绑定",

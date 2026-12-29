@@ -244,10 +244,18 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-services", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-service-verify", "v1".parse()?);
         if std::path::Path::new("/usr/bin/journalctl").is_file() {
             request
                 .headers_mut()
                 .insert("x-farhelm-service-logs", "v1".parse()?);
+        }
+        if cfg.execution_enabled && crate::services::control::supported() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-service-control", "v1".parse()?);
         }
         if cfg.execution_enabled && crate::processes::control::supported() {
             request
@@ -436,7 +444,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     );
     let mut process_control = crate::processes::control::Controller::new(&sampler);
     let processes = std::sync::Arc::new(std::sync::Mutex::new(sampler));
-    let services = crate::services::Services::default();
+    let (services, _service_guard) = crate::services::Services::open(cfg.execution_enabled);
     let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut process_gc = tokio::time::interval(Duration::from_secs(5));
     let mut process_reads = tokio::task::JoinSet::<Result<String>>::new();
@@ -684,7 +692,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             "agent.services.query"=>{
                                 ensure!(service_reads.len()<10,"service query overflow");
                                 let service=services.clone();
-                                service_reads.spawn(async move{service.reply(envelope.body).await});
+                                let verifier=health.verifier();service_reads.spawn(async move{service.reply(envelope.body,verifier).await});
                             }
                             "agent.processes.prepare"=>{
                                 let reply=process_control.prepare(envelope.body)?;
@@ -796,6 +804,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 let reply = script_io.reply(req)?;
                                 let frame = crate::protocol::envelope("script.io.result", reply)?;
                                 socket.send(Message::Text(frame.into())).await?;
+                            }
+                            "task.assign" if envelope.body["action"]=="service.control"=>{
+                                services.assign(envelope.body,&access.device_id,journal)?;
                             }
                             "task.assign" if envelope.body["action"]=="process.signal"=>{
                                 process_control.assign(envelope.body,&access.device_id,journal)?;

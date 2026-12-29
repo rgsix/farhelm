@@ -1,5 +1,25 @@
 [
   {
+    "path": "invalid/service-outcome.json",
+    "schema": "service-outcome.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-outcome.json",
+    "schema": "service-outcome.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/service-control.json",
+    "schema": "service-control.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/service-control.json",
+    "schema": "service-control.schema.json",
+    "valid": true
+  },
+  {
     "path": "invalid/service-logs.json",
     "schema": "service-logs.schema.json",
     "valid": false

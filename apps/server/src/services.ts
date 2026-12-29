@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { registerControl } from "./service-control.js";
 import { registerLogs } from "./service-logs.js";
 import { hasPermission } from "./permissions.js";
 import { fail, keys, object, str } from "./util.js";
@@ -187,9 +188,10 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       ...detail,
       favorite: favorites(id, user.id).has(unit),
       can_logs: session.logs && actions.has("logs"),
-      actions: session.control
-        ? detail.actions.filter((a) => actions.has(a))
-        : [],
+      actions:
+        session.control && !d.upgrading(id)
+          ? detail.actions.filter((a) => actions.has(a))
+          : [],
       binding: p.binding(id, unit),
     };
   });
@@ -200,4 +202,5 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
   app.get(servicePath + "/:unit/authorizations", async (req) =>
     p.configure(req, "authorizations"),
   );
+  return registerControl(app, d, p);
 }

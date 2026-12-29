@@ -122,3 +122,45 @@ export const newServiceFilters = () => ({
   limit: 50,
 });
 export type ServiceFilters = ReturnType<typeof newServiceFilters>;
+export const serviceResults = {
+  done: "操作已完成",
+  failed: "操作失败，请检查主机授权和服务日志",
+  not_sent: "未执行，确认已失效或目标发生变化",
+  unknown: "结果未知，请先核实，勿重复操作",
+};
+export type ServiceResult = {
+  status: string;
+  service_result: keyof typeof serviceResults;
+  verified: boolean | null;
+  active: string | null;
+  sub: string | null;
+  started_at: number | null;
+  finished_at: number;
+  audit_complete: boolean;
+};
+export type Operation = {
+  task_id: string;
+  created_at: number;
+  actor: string;
+  operation: Action;
+  reason: string;
+  before: { active: string; sub: string };
+  status: string;
+  result: ServiceResult | null;
+  verification: {
+    status: string;
+    reason?: string;
+    observed?: { active: string; sub: string } | null;
+    attempts: {
+      run_id: string;
+      at: number;
+      results: {
+        name: string;
+        kind: string;
+        healthy: boolean | null;
+        reason: string;
+        duration_ms: number;
+      }[];
+    }[];
+  };
+};

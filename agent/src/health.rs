@@ -197,7 +197,47 @@ async fn probe(check: &Check, http: &reqwest::Client) -> Outcome {
         }
     }
 }
+type Verification = tokio::sync::oneshot::Sender<serde_json::Value>;
+#[derive(Clone, Default)]
+pub(crate) struct Verifier {
+    revision: u64,
+    workers: std::collections::BTreeMap<String, mpsc::Sender<Verification>>,
+}
+impl Verifier {
+    pub(crate) async fn run(
+        &self,
+        run_id: String,
+        task_id: String,
+        revision: u64,
+        ids: Vec<String>,
+    ) -> Result<serde_json::Value> {
+        uuid::Uuid::parse_str(&run_id)?;
+        uuid::Uuid::parse_str(&task_id)?;
+        ensure!(
+            ids.len() <= 8
+                && !ids.is_empty()
+                && ids.iter().collect::<std::collections::HashSet<_>>().len() == ids.len()
+        );
+        if revision != self.revision || ids.iter().any(|id| !self.workers.contains_key(id)) {
+            return Ok(json!({"error":"SERVICE_CHANGED"}));
+        }
+        let mut responses = Vec::new();
+        for id in ids {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if self.workers[&id].try_send(tx).is_err() {
+                return Ok(json!({"error":"SERVICE_BUSY"}));
+            }
+            responses.push(rx)
+        }
+        let mut results = Vec::new();
+        for rx in responses {
+            results.push(rx.await?)
+        }
+        Ok(json!({"run_id":run_id,"task_id":task_id,"revision":revision,"results":results}))
+    }
+}
 pub struct Checks {
+    verifier: Verifier,
     revision: u64,
     workers: JoinSet<()>,
     wake: watch::Sender<u64>,
@@ -208,6 +248,7 @@ pub struct Checks {
 impl Checks {
     pub fn new(output: mpsc::Sender<serde_json::Value>) -> Result<Self> {
         Ok(Self {
+            verifier: Verifier::default(),
             revision: 0,
             workers: JoinSet::new(),
             wake: watch::channel(0).0,
@@ -219,6 +260,9 @@ impl Checks {
                 .build()?,
             permits: Arc::new(Semaphore::new(4)),
         })
+    }
+    pub(crate) fn verifier(&self) -> Verifier {
+        self.verifier.clone()
     }
     pub fn configure(&mut self, snapshot: Snapshot) -> Result<()> {
         ensure!(
@@ -237,7 +281,13 @@ impl Checks {
         self.workers.abort_all();
         while self.workers.try_join_next().is_some() {}
         self.revision = snapshot.revision;
+        self.verifier = Verifier {
+            revision: self.revision,
+            ..Verifier::default()
+        };
         for check in snapshot.checks.into_iter().filter(|c| c.enabled) {
+            let (sender, mut requests) = mpsc::channel::<Verification>(2);
+            self.verifier.workers.insert(check.id.clone(), sender);
             let output = self.output.clone();
             let http = self.http.clone();
             let mut wake = self.wake.subscribe();
@@ -248,10 +298,14 @@ impl Checks {
                 timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut seq = 0u64;
                 loop {
-                    tokio::select! { _=timer.tick()=>(), result=wake.changed()=>{if result.is_err(){return;}} }
+                    let verification=tokio::select! { _=timer.tick()=>None, result=wake.changed()=>{if result.is_err(){return;}None}, request=requests.recv()=>{let Some(tx)=request else{return};if tx.is_closed(){continue}Some(tx)} };
                     let Ok(_permit) = permits.acquire().await else { return; };
                     let start = std::time::Instant::now();
                     let result = tokio::time::timeout(Duration::from_millis(check.timeout_ms), probe(&check, &http)).await.unwrap_or_else(|_| Outcome::known(false, "TIMEOUT"));
+                    if let Some(tx)=verification{
+                       let _=tx.send(json!({"check_id":check.id,"healthy":result.healthy,"reason":result.reason,"duration_ms":start.elapsed().as_millis().min(30000) as u64}));
+                       continue
+                    }
                     seq += 1;
                     if output.send(json!({"revision":revision,"check_id":check.id,"seq":seq,"healthy":result.healthy,"reason":result.reason,"duration_ms":start.elapsed().as_millis().min(30000) as u64})).await.is_err() { return; }
                 }
@@ -284,6 +338,37 @@ mod tests {
             failure_threshold: 2,
             probe,
         }
+    }
+    #[tokio::test]
+    async fn targeted_check_bypasses_periodic_threshold_and_rejects_old_revision() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let c = check(Probe::Tcp {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+        });
+        let (tx, mut rx) = mpsc::channel(8);
+        let mut h = Checks::new(tx).unwrap();
+        h.configure(Snapshot {
+            revision: 2,
+            checks: vec![c.clone()],
+        })
+        .unwrap();
+        assert_eq!(rx.recv().await.unwrap()["healthy"], true);
+        drop(listener);
+        let id = uuid::Uuid::new_v4().to_string();
+        let old = h
+            .verifier()
+            .run(id.clone(), id.clone(), 1, vec![c.id.clone()])
+            .await
+            .unwrap();
+        assert_eq!(old["error"], "SERVICE_CHANGED");
+        let fresh = h
+            .verifier()
+            .run(id.clone(), id.clone(), 2, vec![c.id])
+            .await
+            .unwrap();
+        assert_eq!(fresh["results"][0]["healthy"], false);
+        assert!(rx.try_recv().is_err())
     }
     #[tokio::test]
     async fn actual_tcp_success_and_refused_port() {

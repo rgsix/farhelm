@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { Task, User } from "../api/types";
 import ActorIdentity from "./ActorIdentity.vue";
+import { actionLabels, serviceResults } from "../services";
 import { outcomeLabels } from "../processes";
 import { api } from "../api/client";
 import {
@@ -117,7 +118,31 @@ async function readOutput(stream: "stdout" | "stderr") {
         ×
       </button>
     </div>
-    <dl v-if="task.action === 'process.signal'" class="detail-grid">
+    <dl v-if="task.action === 'service.control'" class="detail-grid">
+      <dt>服务操作</dt>
+      <dd>{{ actionLabels[task.operation] }} · {{ task.unit }}</dd>
+      <dt>设备</dt>
+      <dd>{{ task.device_name || task.device_id }}</dd>
+      <dt>操作人</dt>
+      <dd>{{ task.actor_username || task.actor_id }}</dd>
+      <dt>任务 ID</dt>
+      <dd class="mono">{{ task.task_id }}</dd>
+      <dt>提交时间</dt>
+      <dd>{{ formatTime(task.created_at) }}</dd>
+      <dt>操作结果</dt>
+      <dd>
+        {{
+          task.result
+            ? serviceResults[task.result.service_result]
+            : "等待 Agent 回执"
+        }}
+      </dd>
+      <dt>实测状态</dt>
+      <dd>{{ task.result?.active ?? "—" }} / {{ task.result?.sub ?? "—" }}</dd>
+      <dt>结束时间</dt>
+      <dd>{{ formatTime(task.result?.finished_at) }}</dd>
+    </dl>
+    <dl v-else-if="task.action === 'process.signal'" class="detail-grid">
       <dt>操作</dt>
       <dd>
         {{

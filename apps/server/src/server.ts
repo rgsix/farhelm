@@ -60,6 +60,7 @@ import { deviceListPage, deviceOptions } from "./device-list.js";
 import { registerProcessControl, validateOutcome } from "./process-control.js";
 import { ProcessSession, processQuery } from "./processes.js";
 import { ServiceSession, serviceUnit } from "./service-session.js";
+import { validateServiceOutcome } from "./service-control.js";
 import { registerServices } from "./services.js";
 import { SshProcesses } from "./ssh-processes.js";
 import { MetricsSession, unavailable } from "./host-metrics.js";
@@ -698,7 +699,7 @@ export async function buildServer(config: ServerConfig) {
       .all(id) as any[];
     for (const row of rows) {
       // Online process assignments have their own connection-bound deadline.
-      if (JSON.parse(row.task_json).action === "process.signal") continue;
+      if (JSON.parse(row.task_json).action !== "exec") continue;
       const task = JSON.parse(row.task_json) as Task;
       const timeoutSupported =
         c.extendedScriptTimeout || !needsExtendedTimeout(task.timeout_ms);
@@ -1760,7 +1761,8 @@ export async function buildServer(config: ServerConfig) {
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     return device;
   });
-  registerServices(app, {
+  const serviceControl = registerServices(app, {
+    upgrading: (id) => !!upgrades.active(id),
     store,
     health,
     rate,
@@ -2612,6 +2614,8 @@ export async function buildServer(config: ServerConfig) {
       fail(403, "TASK_OWNER_REQUIRED");
     if (JSON.parse(row.task_json).action === "process.signal")
       fail(409, "PROCESS_TASK_NOT_CANCELLABLE");
+    if (JSON.parse(row.task_json).action !== "exec")
+      fail(409, "SERVICE_TASK_NOT_CANCELLABLE");
     if (!TERMINAL.has(row.status))
       store.transaction(() => {
         db.prepare(
@@ -2710,7 +2714,7 @@ export async function buildServer(config: ServerConfig) {
         row.dispatch_state !== "expired_unconfirmed"
       )
         fail(409, "TASK_TERMINAL");
-      if (JSON.parse(row.task_json).action === "process.signal")
+      if (JSON.parse(row.task_json).action !== "exec")
         fail(409, "PROCESS_TASK_NO_OUTPUT");
       const task = JSON.parse(row.task_json) as Task;
       const total = db
@@ -2772,6 +2776,7 @@ export async function buildServer(config: ServerConfig) {
       fail(400, "INVALID_EVENT_KIND");
     const payload = object(b.payload);
     if (b.kind !== "finished") keys(payload, []);
+    else if ("service_result" in payload) validateServiceOutcome(payload);
     else if ("outcome" in payload) validateOutcome(payload);
     else {
       keys(payload, [
@@ -2868,10 +2873,19 @@ export async function buildServer(config: ServerConfig) {
       )
         fail(409, "INVALID_TRANSITION");
       let resultPayload = event.payload;
-      const isSignal = JSON.parse(row.task_json).action === "process.signal";
-      if (event.kind === "finished" && isSignal !== "outcome" in event.payload)
+      const action = JSON.parse(row.task_json).action,
+        isSignal = action === "process.signal",
+        isService = action === "service.control";
+      if (
+        event.kind === "finished" &&
+        (isSignal !== "outcome" in event.payload ||
+          isService !== "service_result" in event.payload)
+      )
         fail(409, "TASK_RESULT_MISMATCH");
-      if (event.kind === "finished" && isSignal) {
+      if (event.kind === "finished" && isService) {
+        if (previousStatus !== "RUNNING") fail(409, "SERVICE_WITHOUT_START");
+        serviceControl.completed(row.id, String(event.payload.service_result));
+      } else if (event.kind === "finished" && isSignal) {
         if (previousStatus !== "RUNNING") fail(409, "SIGNAL_WITHOUT_START");
         db.prepare("DELETE FROM process_pending WHERE task_id=?").run(row.id);
       } else if (event.kind === "finished") {
@@ -3080,6 +3094,7 @@ export async function buildServer(config: ServerConfig) {
         forwarding.disconnect(auth.id);
         disks.disconnect(auth.id, old.healthSession);
         if (old.processes) processControl.close(old.processes);
+        if (old.services) serviceControl.close(old.services);
         old.services?.close();
         old.processes?.close();
       }
@@ -3088,6 +3103,7 @@ export async function buildServer(config: ServerConfig) {
       socket.on("error", () => {});
       socket.on("close", () => {
         if (c.processes) processControl.close(c.processes);
+        if (c.services) serviceControl.close(c.services);
         c.services?.close();
         c.processes?.close();
         if (connections.get(auth.id) === c) {
@@ -3406,6 +3422,7 @@ export async function buildServer(config: ServerConfig) {
       const now = Date.now();
       ++ticks;
       processControl.tick(now);
+      serviceControl.tick(now);
       for (const c of connections.values()) c.services?.expire();
       for (const [id, result] of sshScriptResults)
         persistSshScriptResult(id, result);

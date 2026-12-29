@@ -13,6 +13,7 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, process::Command, sync::Mutex};
 use uuid::Uuid;
+pub(crate) mod control;
 mod detail;
 mod inventory;
 mod logs;
@@ -99,10 +100,26 @@ fn start(p: &Fields) -> Option<i64> {
 #[derive(Default, Clone)]
 pub struct Services {
     cache: Arc<Mutex<Option<inventory::Snapshot>>>,
+    pins: Arc<std::sync::Mutex<HashMap<String, control::Pin>>>,
+    closed: Arc<std::sync::atomic::AtomicBool>,
+    enabled: bool,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Query {
+    Prepare {
+        task_id: String,
+        actor_id: String,
+        unit: String,
+        operation: String,
+        revision: String,
+    },
+    Verify {
+        task_id: String,
+        run_id: String,
+        revision: u64,
+        ids: Vec<String>,
+    },
     Inventory {
         snapshot: Option<String>,
         offset: usize,
@@ -116,6 +133,7 @@ enum Query {
 }
 impl Services {
     pub fn expire(&self) {
+        self.pins.lock().unwrap().retain(|_, p| p.valid());
         if let Ok(mut cache) = self.cache.try_lock() {
             if cache
                 .as_ref()
@@ -125,21 +143,46 @@ impl Services {
             }
         }
     }
-    async fn query(&self, q: Query) -> Result<Value> {
+    async fn query(&self, q: Query, verifier: crate::health::Verifier) -> Result<Value> {
         if !supported() {
             return Ok(json!({"error":"SYSTEMD_UNAVAILABLE"}));
         }
         match q {
+            Query::Verify {
+                task_id,
+                run_id,
+                revision,
+                ids,
+            } => verifier.run(run_id, task_id, revision, ids).await,
+            Query::Prepare {
+                task_id,
+                actor_id,
+                unit,
+                operation,
+                revision,
+            } => {
+                self.prepare(task_id, actor_id, unit, operation, revision)
+                    .await
+            }
             Query::Inventory { snapshot, offset } => self.list(snapshot, offset).await,
             Query::Logs { params } => logs::read(params).await,
             Query::Detail { unit } => detail::inspect(&unit).await,
         }
     }
-    pub async fn reply(&self, body: Value) -> Result<String> {
+    pub(crate) async fn reply(
+        &self,
+        body: Value,
+        verifier: crate::health::Verifier,
+    ) -> Result<String> {
         let request_id = body["request_id"].as_str().unwrap_or_default();
         Uuid::parse_str(request_id)?;
         let q: Query = serde_json::from_value(body["query"].clone())?;
-        let data = tokio::time::timeout(Duration::from_secs(6), self.query(q))
+        let timeout = if matches!(&q, Query::Verify { .. }) {
+            32
+        } else {
+            6
+        };
+        let data = tokio::time::timeout(Duration::from_secs(timeout), self.query(q, verifier))
             .await
             .ok()
             .and_then(Result::ok)
@@ -178,10 +221,13 @@ mod tests {
     async fn no_systemd_is_not_an_empty_inventory() {
         if !supported() {
             let result = Services::default()
-                .query(Query::Inventory {
-                    snapshot: None,
-                    offset: 0,
-                })
+                .query(
+                    Query::Inventory {
+                        snapshot: None,
+                        offset: 0,
+                    },
+                    Default::default(),
+                )
                 .await
                 .unwrap();
             assert_eq!(result["error"], "SYSTEMD_UNAVAILABLE");

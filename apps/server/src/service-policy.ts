@@ -32,6 +32,7 @@ export type ServiceOptions = {
     sshKey?: string;
   };
   session(id: string): ServiceSession;
+  upgrading(id: string): boolean;
   availableStorage(): void;
 };
 type Action = Verb | "logs";

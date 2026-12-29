@@ -56,6 +56,8 @@ const canManageScripts = computed(() =>
 const emit = defineEmits<{
   close: [];
   changed: [];
+  task: [id: string];
+  audit: [id: string];
   navigate: [tab?: DetailPage];
 }>();
 const canRead = computed(
@@ -340,6 +342,8 @@ onBeforeUnmount(() => {
       v-model:unit="serviceUnit"
       v-model:filters="serviceFilters"
       @processes="fromService"
+      @task="emit('task', $event)"
+      @audit="emit('audit', $event)"
     />
     <ProcessPanel
       v-if="tab === 'processes' && ready && canInspect"

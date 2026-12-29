@@ -61,6 +61,9 @@
     },
     {
       "$ref": "process-signal.schema.json"
+    },
+    {
+      "$ref": "service-control.schema.json"
     }
   ]
 }

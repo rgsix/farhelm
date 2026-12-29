@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { actionLabels } from "./services";
 import {
   computed,
   defineAsyncComponent,
@@ -712,6 +713,11 @@ async function refresh() {
       await selectTask(selectedTask.value.task_id, true);
   }
 }
+function serviceAudit(id: string) {
+  switchView("audit");
+  auditHistory.reset();
+  auditHistory.apply({ ...auditHistory.filters.value, q: id });
+}
 async function selectTask(id: string, quiet = false) {
   const generation = ++taskGeneration;
   const session = sessionGeneration;
@@ -1247,6 +1253,8 @@ onBeforeUnmount(() => {
           v-model:period="resourcePeriod"
           v-model:mount-period="mountPeriod"
           @navigate="openDevice(detailDevice!.id, $event)"
+          @task="selectTask($event)"
+          @audit="serviceAudit"
           :user="user"
           :ready="currentReady"
           @close="switchView('devices')"
@@ -1834,13 +1842,17 @@ onBeforeUnmount(() => {
                             @click="selectTask(task.task_id)"
                           >
                             <strong class="mono">{{
-                              task.action === "process.signal"
-                                ? (task.signal === "Term"
-                                    ? "请求结束"
-                                    : "强制结束") +
-                                  " · PID " +
-                                  task.pid
-                                : task.argv.join(" ")
+                              task.action === "service.control"
+                                ? actionLabels[task.operation] +
+                                  " · " +
+                                  task.unit
+                                : task.action === "process.signal"
+                                  ? (task.signal === "Term"
+                                      ? "请求结束"
+                                      : "强制结束") +
+                                    " · PID " +
+                                    task.pid
+                                  : task.argv.join(" ")
                             }}</strong
                             ><small class="mono">{{ task.task_id }}</small>
                           </button>

@@ -145,3 +145,57 @@ test("journal ranges and fields are bounded and raw data is never reflected", ()
     entries,
   );
 });
+import { validateServiceOutcome } from "../src/service-control.js";
+import {
+  businessState,
+  verificationResults,
+} from "../src/service-verification.js";
+test("an operation receipt cannot claim success with an incomplete audit or malformed observation", () => {
+  const r = fixture("service-outcome");
+  validateServiceOutcome(r);
+  for (const delta of [
+    { status: "FAILED" },
+    { service_result: "unknown" },
+    { audit_complete: false },
+    { verified: null },
+    { started_at: r.finished_at + 1 },
+    { stdout: {} },
+  ])
+    assert.throws(() => validateServiceOutcome({ ...r, ...delta }));
+});
+test("fresh, ordered probe results must match task, run, configuration and selected check IDs", () => {
+  const check = { id: "tcp", name: "API", probe: { kind: "tcp" } };
+  const result = {
+    check_id: "tcp",
+    healthy: true,
+    reason: "OK",
+    duration_ms: 12,
+  };
+  const raw = {
+    task_id: "task",
+    run_id: "new",
+    revision: 2,
+    results: [result],
+  };
+  const parse = (r: typeof raw) =>
+    verificationResults(r, "task", "new", 2, [check]);
+  const data = parse(raw);
+  assert.equal(businessState(data), "passed");
+  for (const changes of [
+    { run_id: "old" },
+    { task_id: "other" },
+    { revision: 1 },
+    { results: [result, result] },
+    { results: [{ ...result, check_id: "another" }] },
+  ])
+    assert.throws(() => parse({ ...raw, ...changes }));
+  assert.equal(
+    businessState([{ kind: "systemd", healthy: true }]),
+    "unverified",
+  );
+  assert.equal(businessState([{ kind: "http", healthy: null }]), "unverified");
+  assert.equal(
+    businessState([...data, { kind: "http", healthy: false }]),
+    "unhealthy",
+  );
+});

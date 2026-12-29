@@ -51,6 +51,9 @@ enum CaptureFailure {
 pub trait ExecutionBackend: Send + Sync {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()>;
     fn name(&self) -> &'static str;
+    async fn service(&self, _unit: &str, _operation: &str) -> &'static str {
+        "not_sent"
+    }
     fn signal(&self, _target: std::os::fd::BorrowedFd<'_>, _force: bool) -> std::io::Result<()> {
         Err(std::io::ErrorKind::PermissionDenied.into())
     }
@@ -74,6 +77,9 @@ impl ExecutionBackend for Disabled {
 impl ExecutionBackend for SameUid {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()> {
         run_same_uid(cfg, journal, task, &self.0).await
+    }
+    async fn service(&self, unit: &str, operation: &str) -> &'static str {
+        crate::services::control::submit(unit, operation).await
     }
     fn signal(&self, target: std::os::fd::BorrowedFd<'_>, force: bool) -> std::io::Result<()> {
         crate::processes::control::send_signal(

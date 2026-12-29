@@ -1,0 +1,426 @@
+// Requires a disposable, isolated systemd VM with a deliberate test marker. Never runs on the host.
+import assert from "node:assert/strict";
+import { chromium, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { buildServer } from "../../apps/server/dist/server.js";
+import { assertValid } from "../contracts/validate.mjs";
+const machine = process.env.FLEET_TEST_SYSTEMD_MACHINE;
+assert.match(machine ?? "", /^fh-v033-verify-[a-z0-9-]+$/);
+const args = (admin = false) => [
+  "run",
+  "-m",
+  machine,
+  "-w",
+  "/tmp",
+  ...(admin ? ["-u", "root"] : []),
+  "--",
+];
+function vm(command, input, admin = false) {
+  return execFileSync("orb", [...args(admin), "sh", "-ec", command], {
+    input,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+  }).trim();
+}
+assert.equal(vm("cat /tmp/.fh-v033-disposable"), "farhelm-test-v033");
+assert.equal(vm("id -un"), "fleet");
+assert.equal(vm("cat /proc/1/comm"), "systemd");
+const prefix = "fh33-" + randomUUID().slice(0, 8),
+  unit = prefix + ".service",
+  guarded = prefix + "-denied.service",
+  failed = prefix + "-failed.service",
+  once = prefix + "-once.service";
+const dir = "/tmp/" + prefix,
+  root = mkdtempSync(join(tmpdir(), "farhelm-systemd-")),
+  tls = join(root, "tls");
+const password = randomUUID();
+let auth, server, agent, browser;
+async function call(path, payload, status = 200, key, method) {
+  const response = await server.app.inject({
+    method: method ?? (payload ? "POST" : "GET"),
+    url: "/api/v1" + path,
+    payload,
+    headers: {
+      ...(auth ? { authorization: "Bearer " + auth } : {}),
+      ...(key ? { "idempotency-key": key } : {}),
+    },
+  });
+  const data = response.json();
+  assert.equal(
+    response.statusCode,
+    status,
+    path + " " + (data.error ?? "") + " HTTP " + response.statusCode,
+  );
+  return data;
+}
+const put = (path, body, status = 200) =>
+  call(path, { v: 1, ...body }, status, undefined, "PUT");
+async function waitFor(fn, ms = 18000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const item = await fn();
+    if (item) return item;
+    await sleep(250);
+  }
+  throw Error("observation timed out");
+}
+try {
+  vm("mkdir -m700 " + dir);
+  const admin = (command, input) => vm(command, input, true);
+  const write = (name, body) => admin("cat >/etc/systemd/system/" + name, body);
+  write(
+    unit,
+    `[Unit]
+Description=Orders test
+[Service]
+Type=simple
+User=nobody
+ExecStartPre=/usr/bin/echo password=demo-value
+ExecStartPre=/usr/bin/echo orders-ready
+ExecStart=/usr/bin/python3 -m http.server 38991 --bind 127.0.0.1
+ExecReload=/usr/bin/echo reloaded-orders
+`,
+  );
+  write(guarded, "[Service]\nUser=nobody\nExecStart=/bin/sleep 120\n");
+  write(failed, "[Service]\nUser=nobody\nExecStart=/bin/false\n");
+  write(
+    once,
+    "[Service]\nType=oneshot\nUser=nobody\nRemainAfterExit=yes\nExecStart=/bin/true\n",
+  );
+  admin(
+    "cat >/etc/polkit-1/rules.d/49-" + prefix + ".rules",
+    `polkit.addRule(function(action,subject){
+ if(subject.user=="fleet" && action.id=="org.freedesktop.systemd1.manage-units" && action.lookup("unit")=="${unit}" &&
+ ["start","stop","restart","try-restart","reload"].indexOf(action.lookup("verb"))>=0)return polkit.Result.YES;
+});`,
+  );
+  admin(
+    "systemctl daemon-reload;systemctl start " +
+      once +
+      " " +
+      failed +
+      " || true",
+  );
+  execFileSync("bash", ["deploy/dev/generate-tls.sh", tls], {
+    stdio: "ignore",
+  });
+  server = await buildServer({
+    dataDir: join(root, "data"),
+    tlsCert: join(tls, "server.crt"),
+    tlsKey: join(tls, "server.key"),
+    adminUsername: "admin",
+    adminPassword: password,
+    testMode: true,
+    webDist: resolve("apps/web/dist"),
+  });
+  await server.app.listen({ host: "0.0.0.0", port: 0 });
+  const port = server.app.server.address().port;
+  auth = (await call("/login", { username: "admin", password })).access_token;
+  const grant = await call("/enrollment-tokens", { v: 1, ttl_seconds: 600 });
+  vm(
+    "cat >" + dir + "/agent;chmod 700 " + dir + "/agent",
+    readFileSync(
+      resolve(
+        process.env.FLEET_TEST_AGENT_BINARY ||
+          ".dev/linux-target/debug/farhelm-agent",
+      ),
+    ),
+  );
+  vm("cat >" + dir + "/ca.crt", readFileSync(join(tls, "ca.crt")));
+  const launch = `cd ${dir}; read -r FLEET_ENROLLMENT_TOKEN; export FLEET_ENROLLMENT_TOKEN FLEET_SERVER_URL=https://host.docker.internal:${port} FLEET_CA_CERT=${dir}/ca.crt FLEET_STATE_DIR=${dir}/state FLEET_DEVICE_NAME=service-test; echo $$ >pid; exec ./agent`;
+  agent = spawn("orb", [...args(), "sh", "-ec", launch], {
+    stdio: ["pipe", "ignore", "pipe"],
+  });
+  agent.stdin.end(grant.enrollment_token + "\n");
+  agent.stderr.resume();
+  const device = await waitFor(async () =>
+    (await call("/devices")).devices.find((d) => d.control_online),
+  );
+  const db = server.store.db;
+  const base = "/devices/" + device.id,
+    path = base + "/services",
+    url = path + "/" + unit;
+  const list = assertValid(
+    "device-services",
+    await call(path + "?q=" + prefix),
+  );
+  assert.equal(list.total, 4);
+  assert.equal(list.items[0].unit, failed);
+  assert.equal(list.items.find((i) => i.unit === once).state, "exited");
+  assert.equal(
+    (await call(path + "?q=" + prefix + "&snapshot=" + list.snapshot)).snapshot,
+    list.snapshot,
+  );
+  await put(url + "/favorite", { favorite: true });
+  assert.equal((await call(path + "?favorite=true")).items[0].unit, unit);
+  assert.deepEqual((await call(path + "/" + once)).actions, []);
+  assert.equal(
+    (await call(path + "/systemd-journald.service")).blocked,
+    "protected",
+  );
+  const before = assertValid("service-detail", await call(url));
+  assert.deepEqual(before.actions, []);
+  await call(url + "/logs", undefined, 403);
+  const grants = [
+    {
+      kind: "role",
+      id: "admin",
+      actions: ["logs", "start", "restart", "stop", "reload"],
+    },
+  ];
+  const grantPath = url + "/authorizations";
+  await put(grantPath, { revision: 0, grants });
+  await put(path + "/" + guarded + "/authorizations", { revision: 0, grants });
+  const initial = await call(url);
+  assert.deepEqual(
+    initial.actions,
+    ["start"],
+    "inactive unit: " + initial.blocked,
+  );
+  const prepare = async (operation, u = url) =>
+    call(u + "/prepare", {
+      v: 1,
+      operation,
+      revision: (await call(u)).revision,
+    });
+  const body = (p) => ({
+    v: 1,
+    operation: p.operation,
+    confirmation: p.confirmation,
+    reason: "check orders",
+    ...(p.operation === "stop" ? { confirm_unit: unit } : {}),
+  });
+  const stale = await prepare("start");
+  await put(grantPath, { revision: 1, grants: [] });
+  await call(url + "/control", body(stale), 403, randomUUID());
+  await put(grantPath, { revision: 2, grants });
+  await call(url + "/control", body(stale), 409, randomUUID());
+  console.log(
+    "service inventory, protected units, exact grants and revocation passed",
+  );
+  const checkId = randomUUID();
+  const config = await put(base + "/health-checks", {
+    revision: 0,
+    checks: [
+      {
+        id: checkId,
+        name: "Orders TCP",
+        enabled: true,
+        interval_secs: 60,
+        timeout_ms: 1500,
+        failure_threshold: 3,
+        probe: { kind: "tcp", host: "127.0.0.1", port: 38991 },
+      },
+    ],
+  });
+  await put(url + "/bindings", {
+    revision: 0,
+    health_revision: config.revision,
+    ids: [checkId],
+  });
+  async function control(operation, u = url) {
+    const pin = await prepare(operation, u),
+      key = randomUUID();
+    if (operation === "stop")
+      await call(
+        u + "/control",
+        { ...body(pin), confirm_unit: "x.service" },
+        400,
+        key,
+      );
+    const action = await call(u + "/control", body(pin), 200, key);
+    assert.equal(
+      (await call(u + "/control", body(pin), 200, key)).task_id,
+      action.task_id,
+    );
+    await call(u + "/control", { ...body(pin), reason: "changed" }, 409, key);
+    const final = await waitFor(async () => {
+      const r = await call(u + "/verifications/" + action.task_id);
+      return (
+        r.result &&
+        !["waiting", "checking"].includes(r.verification.status) &&
+        r
+      );
+    }, 39000);
+    assertValid("task-response", await call("/tasks/" + action.task_id));
+    assertValid("service-outcome", final.result);
+    console.log(
+      operation,
+      final.result.service_result,
+      final.result.active,
+      final.verification.status,
+      final.verification.reason,
+    );
+    return final;
+  }
+  const denied = await control("start", path + "/" + guarded);
+  assert.equal(denied.result.service_result, "failed");
+  const start = await control("start");
+  assert.equal(start.result.service_result, "done");
+  assert.equal(start.verification.status, "passed");
+  const journal = assertValid("service-logs", await call(url + "/logs"));
+  assert.ok(journal.entries.some((e) => e.text === "orders-ready"));
+  assert.ok(!JSON.stringify(journal).includes("demo-value"));
+  assert.ok(journal.entries.some((e) => e.text === "[redacted]"));
+  assert.equal(
+    (await call(url + "/logs?cursor=" + journal.next)).entries.length,
+    0,
+  );
+  await call(
+    path + "/" + guarded + "/logs?cursor=" + journal.next,
+    undefined,
+    409,
+  );
+  const reload = await control("reload");
+  assert.equal(reload.verification.status, "passed");
+  const newer = await call(url + "/logs?cursor=" + journal.next);
+  assert.ok(newer.entries.some((e) => e.text === "reloaded-orders"));
+  const restart = await control("restart");
+  assert.equal(restart.result.verified, true);
+  assert.equal(restart.verification.status, "passed");
+  assert.ok(
+    (await call(url + "/processes")).items.every((p) => p.service === unit),
+  );
+  console.log(
+    "verified journal masking, follow cursor and fresh health checks",
+  );
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.FLEET_CHROMIUM_BIN
+      ? { executablePath: process.env.FLEET_CHROMIUM_BIN }
+      : {}),
+  });
+  const ui = await browser.newPage({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1440, height: 960 },
+  });
+  const problems = [];
+  ui.on("pageerror", (e) => problems.push(e.message));
+  ui.setDefaultTimeout(10000);
+  const button = (name) => ui.getByRole("button", { name, exact: true });
+  await ui.goto(
+    "https://127.0.0.1:" + port + "/#/devices/" + device.id + "/services",
+  );
+  await ui.getByLabel("账号", { exact: true }).fill("admin");
+  await ui.getByLabel("密码", { exact: true }).fill(password);
+  await button("登录 →").click();
+  await ui.getByLabel("搜索服务", { exact: true }).fill(prefix);
+  await button("查看 " + unit).click();
+  await button("服务日志").click();
+  await expect(ui.locator(".logbody")).toContainText("orders-ready");
+  await ui.getByLabel("搜索已加载日志").fill("ready");
+  await expect(ui.locator(".journal mark").first()).toHaveText("ready");
+  await button("实时跟踪").click();
+  await button("暂停跟踪").click();
+  await button("概况").click();
+  await button("重载").click();
+  await ui.getByLabel("操作原因").fill("browser reload");
+  await ui.getByRole("button", { name: /确认重载/ }).click();
+  await expect(ui.locator(".services article")).toContainText("业务探测通过", {
+    timeout: 15000,
+  });
+  await button("操作记录").click();
+  await expect(ui.locator(".inspector")).toContainText("browser reload");
+  await button("概况").click();
+  await button("停止").click();
+  await expect(ui.getByRole("button", { name: /确认停止/ })).toBeDisabled();
+  await ui.locator(".confirm .text-button").click();
+  for (const width of [1440, 390]) {
+    await ui.setViewportSize({ width, height: 940 });
+    await expect(ui.locator(".services .inspector")).toBeVisible();
+    assert.ok(
+      await ui.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      ),
+    );
+    await ui.screenshot({ path: ".test-output/v033-" + width + ".png" });
+  }
+  await button("返回列表").click();
+  await expect(button("查看 " + unit)).toBeVisible();
+  await browser.close();
+  browser = undefined;
+  assert.deepEqual(problems, []);
+  console.log("desktop, mobile, journal and web confirmation passed");
+  const badId = randomUUID();
+  const config2 = await put(base + "/health-checks", {
+    revision: config.revision,
+    checks: [
+      {
+        id: badId,
+        name: "Unavailable TCP",
+        enabled: true,
+        interval_secs: 60,
+        timeout_ms: 1000,
+        failure_threshold: 3,
+        probe: { kind: "tcp", host: "127.0.0.1", port: 38992 },
+      },
+    ],
+  });
+  assert.equal((await call(url)).binding.stale, true);
+  await put(url + "/bindings", {
+    revision: 1,
+    health_revision: config2.revision,
+    ids: [badId],
+  });
+  const degraded = await control("restart");
+  assert.equal(degraded.result.status, "SUCCEEDED");
+  assert.equal(degraded.verification.status, "unhealthy");
+  assert.equal(degraded.verification.attempts.length, 2);
+  assert.notEqual(
+    degraded.verification.attempts[0].run_id,
+    degraded.verification.attempts[1].run_id,
+  );
+  const stop = await control("stop");
+  assert.equal(stop.verification.status, "stopped");
+  const history = await call(url + "/operations");
+  assert.equal(history.items.length, 6);
+  assert.ok(
+    !JSON.stringify(db.prepare("SELECT detail_json FROM audit").all()).includes(
+      "orders-ready",
+    ),
+  );
+  console.log("systemd lifecycle passed");
+} catch (error) {
+  if (browser?.isConnected())
+    await browser
+      .contexts()[0]
+      ?.pages()[0]
+      ?.screenshot({ path: ".test-output/v033-failed.png" })
+      .catch(() => {});
+  throw error;
+} finally {
+  await browser?.close();
+  if (agent) {
+    vm(
+      "if test -s " +
+        dir +
+        "/pid; then pid=$(cat " +
+        dir +
+        '/pid); if test "$(readlink /proc/$pid/exe)" = \'' +
+        dir +
+        '/agent\';then kill "$pid";fi;fi',
+    );
+    agent.kill();
+  }
+  await server?.app.close();
+  vm(
+    "systemctl stop " +
+      [unit, guarded, failed, once].join(" ") +
+      " || true;systemctl reset-failed " +
+      failed +
+      " 2>/dev/null || true;rm -f /etc/systemd/system/" +
+      prefix +
+      "*.service /etc/polkit-1/rules.d/49-" +
+      prefix +
+      ".rules;systemctl daemon-reload",
+    undefined,
+    true,
+  );
+  vm("rm -rf " + dir);
+  rmSync(root, { recursive: true, force: true });
+}

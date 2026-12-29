@@ -259,6 +259,13 @@ export type Task = {
       result: TaskResult | null;
     }
   | {
+      action: "service.control";
+      unit: string;
+      operation: import("../services").Action;
+      revision: string;
+      result: import("../services").ServiceResult | null;
+    }
+  | {
       action: "process.signal";
       target: string;
       pid: number;

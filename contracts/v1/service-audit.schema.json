@@ -98,6 +98,45 @@
         "count"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,191}\\.service$"
+        },
+        "operation": {
+          "enum": [
+            "start",
+            "stop",
+            "restart",
+            "reload"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "unit",
+        "operation",
+        "reason",
+        "revision",
+        "payload_hash"
+      ],
+      "additionalProperties": false
     }
   ]
 }
