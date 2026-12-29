@@ -1,5 +1,6 @@
 export const views = [
   "devices",
+  "alerts",
   "tasks",
   "audit",
   "terminals",
@@ -11,6 +12,7 @@ export const views = [
 export type View = (typeof views)[number];
 export const detailPages = [
   "performance",
+  "alerts",
   "disks",
   "disk-io",
   "network",
@@ -30,6 +32,7 @@ export type AppRoute = {
   view: View;
   deviceId: string | null;
   tab?: DetailPage;
+  alertId?: string;
 };
 
 // Fragment routes work with both the built-in server and existing reverse proxies.
@@ -37,6 +40,12 @@ export function readAppRoute(hash = window.location.hash): AppRoute | null {
   const parts = hash.replace(/^#\/?/, "").split("/");
   if (!views.includes(parts[0] as View)) return null;
   if (parts.length === 1) return { view: parts[0] as View, deviceId: null };
+  if (
+    parts[0] === "alerts" &&
+    parts.length === 2 &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(parts[1]!)
+  )
+    return { view: "alerts", deviceId: null, alertId: parts[1] };
   if (
     parts[0] !== "devices" ||
     parts.length > 3 ||
@@ -56,5 +65,7 @@ export function readAppRoute(hash = window.location.hash): AppRoute | null {
   }
 }
 export function routeHash(route: AppRoute) {
+  if (route.view === "alerts" && route.alertId)
+    return "#/alerts/" + encodeURIComponent(route.alertId);
   return `#/${route.view}${route.view === "devices" && route.deviceId ? "/" + encodeURIComponent(route.deviceId) + (route.tab ? "/" + route.tab : "") : ""}`;
 }

@@ -1,0 +1,254 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from "vue";
+import { api } from "../api/client";
+import { label, type Notice } from "../alerts";
+import { formatTime } from "../model";
+const props = defineProps<{ refresh: number }>();
+const emit = defineEmits<{ open: [id?: string]; count: [n: number] }>();
+type Inbox = {
+  items: (Notice & { name: string })[];
+  cursor: number;
+  unread: number;
+  unacknowledged: number;
+  degraded: boolean;
+};
+const box = ref<Inbox>(),
+  open = ref(false),
+  failed = ref(false),
+  root = ref<HTMLElement>();
+let seq = 0,
+  timer = 0;
+async function update(full = false) {
+  clearTimeout(timer);
+  const id = ++seq;
+  if (document.hidden) return;
+  const after = !full && !open.value ? box.value?.cursor : 0;
+  try {
+    const data = await api.request<Inbox>(
+      "/notifications" + (after ? "?after=" + after : ""),
+    );
+    if (id !== seq) return;
+    if (after && box.value && data.cursor >= after && data.items.length < 30)
+      data.items = [...data.items.reverse(), ...box.value.items].slice(0, 30);
+    else if (after) {
+      void update(true);
+      return;
+    }
+    box.value = data;
+    failed.value = false;
+    emit("count", data.unacknowledged);
+  } catch {
+    if (id === seq) {
+      box.value = undefined;
+      failed.value = true;
+      emit("count", 0);
+    }
+  } finally {
+    if (id === seq) timer = window.setTimeout(() => update(), 15000);
+  }
+}
+async function read(item?: Notice) {
+  const cursor = box.value?.cursor;
+  if (!cursor) return;
+  try {
+    await api.request("/notifications/read", {
+      method: "POST",
+      body: { v: 1, ...(item ? { id: item.id } : { through: cursor }) },
+    });
+    if (item) {
+      open.value = false;
+      emit("open", item.alert_id);
+    }
+  } catch {
+    failed.value = true;
+  }
+  void update(true);
+}
+function toggle() {
+  open.value = !open.value;
+  if (open.value) void update(true);
+}
+function outside(event: Event) {
+  if (!root.value?.contains(event.target as Node)) open.value = false;
+}
+function visibility() {
+  void update(true);
+}
+document.addEventListener("visibilitychange", visibility);
+document.addEventListener("pointerdown", outside);
+watch(
+  () => props.refresh,
+  () => update(true),
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  seq++;
+  clearTimeout(timer);
+  document.removeEventListener("pointerdown", outside);
+  document.removeEventListener("visibilitychange", visibility);
+});
+</script>
+<template>
+  <div class="alert-bell" ref="root" @keydown.esc="open = false">
+    <button
+      class="bell-button"
+      aria-label="通知中心"
+      :aria-expanded="open"
+      @click="toggle"
+    >
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path
+          d="M5 10a7 7 0 1 1 14 0v3l2 4H3l2-4zM10 20a2.4 2.4 0 0 0 4 0M12 2v1"
+        />
+      </svg>
+      <b v-if="box?.unread || failed || box?.degraded">{{
+        failed || box?.degraded
+          ? "!"
+          : box && box.unread > 99
+            ? "99+"
+            : box?.unread
+      }}</b>
+    </button>
+    <section v-if="open" class="bell-menu panel" aria-label="最近通知">
+      <header>
+        <strong>通知中心 · {{ box?.unread ?? 0 }} 未读</strong
+        ><button class="text-button" :disabled="!box?.unread" @click="read()">
+          全部已读
+        </button>
+      </header>
+      <p v-if="failed || box?.degraded" class="notice warning">
+        告警更新受限，请稍后刷新。
+      </p>
+      <p v-if="!box?.items.length" class="muted">暂无可见通知</p>
+      <button
+        v-for="item in box?.items"
+        :key="item.id"
+        class="bell-item"
+        @click="read(item)"
+      >
+        <i
+          :class="[
+            item.event === 'recovered' ? 'ok' : item.severity,
+            { seen: item.seen },
+          ]"
+        ></i>
+        <span
+          ><strong>{{ item.device_name }} · {{ label(item.event) }}</strong
+          ><br />{{ item.name }} {{ item.label }}<br /><small>{{
+            formatTime(item.at)
+          }}</small></span
+        >
+      </button>
+      <button
+        class="text-button"
+        @click="
+          open = false;
+          emit('open');
+        "
+      >
+        查看全部告警 →
+      </button>
+    </section>
+  </div>
+</template>
+<style scoped>
+.alert-bell {
+  position: relative;
+  flex: none;
+}
+.bell-button {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: #475d6f;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: white;
+}
+.bell-button:hover,
+.bell-item:hover {
+  background: #eff7f6;
+}
+.bell-button b {
+  position: absolute;
+  right: -7px;
+  top: -6px;
+  background: #b4382b;
+  color: white;
+  border-radius: 12px;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+.bell-menu {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  width: 350px;
+  max-height: min(70vh, 540px);
+  background: white;
+  z-index: 55;
+  overflow: auto;
+  padding: 16px;
+  box-shadow: 0 12px 42px #14253626;
+}
+.bell-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.bell-item {
+  display: flex;
+  gap: 10px;
+  padding: 12px 4px;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--border);
+  width: 100%;
+  line-height: 1.6;
+  font-size: 13px;
+  text-align: left;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.bell-item i {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #ce861d;
+}
+.bell-item i.critical {
+  background: #c84335;
+}
+.bell-item i.ok {
+  background: var(--teal);
+}
+.bell-item i.seen {
+  background: #dce3e9;
+}
+.bell-item small {
+  color: var(--muted);
+}
+@media (max-width: 800px) {
+  .bell-menu {
+    position: fixed;
+    top: 64px;
+    right: 12px;
+    width: min(350px, calc(100vw - 24px));
+  }
+}
+</style>

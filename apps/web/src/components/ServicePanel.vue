@@ -30,6 +30,7 @@ const emit = defineEmits<{
   task: [id: string];
   audit: [id: string];
   processes: [unit: string];
+  monitor: [unit: string];
 }>();
 const unit = defineModel<string>("unit", { required: true }),
   filters = defineModel<ServiceFilters>("filters", { required: true });
@@ -409,6 +410,13 @@ onBeforeUnmount(() => {
       <aside v-if="detail" class="panel inspector" :key="detail.unit">
         <div class="line">
           <h3>{{ detail.unit }}</h3>
+          <button
+            v-if="!ssh && hasPermission(user, 'alerts.manage', device.id)"
+            class="text-button"
+            @click="emit('monitor', detail.unit)"
+          >
+            加入告警监控
+          </button>
           <span class="push"></span
           ><button class="text-button" @click="select('')">返回列表</button>
         </div>

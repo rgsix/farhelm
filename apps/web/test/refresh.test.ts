@@ -291,6 +291,7 @@ it("polls only the selected device and never recollects disks on the page timer"
   expect(request.mock.calls.map(([p]) => p)).toEqual([
     "/me",
     "/devices/device-1",
+    "/notifications",
     "/me",
     "/devices/device-1",
   ]);
@@ -299,7 +300,7 @@ it("polls only the selected device and never recollects disks on the page timer"
   request.mockClear();
   await vi.advanceTimersByTimeAsync(10_000);
   await flushPromises();
-  expect(request.mock.calls.map(([p]) => p)).toEqual(["/me"]);
+  expect(request.mock.calls.map(([p]) => p)).toEqual(["/me", "/notifications"]);
 });
 
 it("clears stale detail and device choices immediately when the user's scope changes", async () => {

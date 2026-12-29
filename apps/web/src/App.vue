@@ -52,6 +52,11 @@ import {
   roleLabels,
   terminalStates,
 } from "./model";
+import AlertBell from "./components/AlertBell.vue";
+import { alertView } from "./alerts";
+const AlertCenter = defineAsyncComponent(
+  () => import("./components/AlertCenter.vue"),
+);
 import HealthBadge from "./components/HealthBadge.vue";
 import HostResources from "./components/HostResources.vue";
 import DevicePicker from "./components/DevicePicker.vue";
@@ -119,6 +124,34 @@ const restoreError = ref("");
 const sessionStorageAvailable = ref(true);
 const passwordOpen = ref(false);
 const view = ref<View>(initialRoute?.view ?? "devices");
+const alertState = ref(alertView()),
+  alertId = ref<string>(),
+  alertCount = ref(0),
+  alertRefresh = ref(0);
+const alertHint = ref<{
+  unit?: string;
+  sort?: "rss" | "cpu";
+  health?: boolean;
+}>();
+function openAlert(id?: string) {
+  navigateTo({ view: "alerts", deviceId: null, alertId: id });
+}
+function locateAlert(
+  id: string,
+  tab: DetailPage,
+  subject?: string,
+  kind?: string,
+) {
+  openDevice(id, tab);
+  alertHint.value = {
+    unit: tab === "services" ? subject : undefined,
+    sort: kind === "memory" ? "rss" : "cpu",
+  };
+}
+function healthAlert(id: string) {
+  openDevice(id);
+  alertHint.value = { health: true };
+}
 let navigationReady = false;
 const closingSession = ref<string | null>(null);
 const devicePageNumber = ref(1);
@@ -186,6 +219,11 @@ const authorizationKey = computed(() =>
     user.value?.permissions,
   ]),
 );
+watch(authorizationKey, () => {
+  alertState.value = alertView();
+  alertCount.value = 0;
+  alertHint.value = undefined;
+});
 const tasks = taskList.items;
 const audit = auditList.items;
 const terminalSessions = sessionList.items;
@@ -267,11 +305,25 @@ let sessionGeneration = 0;
 let restoreAttempt = 0;
 let taskGeneration = 0;
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
+watch([detailDevice, alertHint, currentReady], () => {
+  if (
+    alertHint.value?.health &&
+    detailDevice.value?.id === detailDeviceId.value &&
+    detailDevice.value &&
+    currentReady.value
+  ) {
+    healthTarget.value = detailDevice.value;
+    alertHint.value = undefined;
+  }
+});
 const navigation = computed(
   () =>
     [
       ...(hasPermission(user.value, "devices.read")
         ? [{ id: "devices", label: "设备总览", icon: "▦" } as const]
+        : []),
+      ...(hasPermission(user.value, "alerts.read")
+        ? [{ id: "alerts", label: "告警中心", icon: "◇" } as const]
         : []),
       ...(hasPermission(user.value, "recordings.read")
         ? [{ id: "terminals", label: "终端会话", icon: ">_" } as const]
@@ -297,6 +349,7 @@ const navigation = computed(
     ] as const,
 );
 const titles = {
+  alerts: ["告警中心", "定位异常设备，跟踪处理进度和恢复情况"],
   api: ["API Token", "管理 API 凭据与授权，接入脚本和 AI Skill"],
   access: ["访问控制", "组织人员、分配操作权限，管理设备的普通连接授权"],
   devices: ["设备总览", "连接状态清晰可见，每一次操作都有记录"],
@@ -443,6 +496,7 @@ function clearSession(message = "", preserveSaved = false) {
   resetFiles();
   api.setToken(null);
   user.value = null;
+  alertId.value = undefined;
   passwordOpen.value = false;
   loginNotice.value = "";
   view.value = "devices";
@@ -524,6 +578,7 @@ async function establishSession(
     {
       view: target,
       tab: requested?.tab,
+      alertId: target === "alerts" ? requested?.alertId : undefined,
       deviceId:
         target === "devices" && requested?.view === "devices"
           ? requested.deviceId
@@ -777,6 +832,8 @@ function navigateTo(route: AppRoute, replace = false) {
       window.history.replaceState(null, "", current);
     return;
   }
+  alertId.value = route.view === "alerts" ? route.alertId : undefined;
+  alertHint.value = undefined;
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
   detailTab.value = route.deviceId ? route.tab : undefined;
@@ -1020,6 +1077,11 @@ onBeforeUnmount(() => {
             v-if="item.id === 'tasks' && tasksReady && activeCount"
             class="nav-count"
             >{{ activeCount }}</span
+          ><span
+            v-if="item.id === 'alerts' && alertCount"
+            class="nav-count"
+            title="未确认告警"
+            >{{ alertCount }}</span
           >
         </button>
       </nav>
@@ -1090,6 +1152,13 @@ onBeforeUnmount(() => {
           }}
         </div>
         <div class="topbar-right">
+          <AlertBell
+            v-if="hasPermission(user, 'alerts.read')"
+            :key="authorizationKey"
+            :refresh="alertRefresh"
+            @count="alertCount = $event"
+            @open="openAlert"
+          />
           <HealthBadge
             :value="currentReady ? true : null"
             :good="
@@ -1107,6 +1176,7 @@ onBeforeUnmount(() => {
               view !== 'settings' &&
               view !== 'upgrades' &&
               view !== 'access' &&
+              view !== 'alerts' &&
               view !== 'api'
             "
             class="button secondary small"
@@ -1223,6 +1293,17 @@ onBeforeUnmount(() => {
         <p v-if="!navigation.length" class="notice">
           当前账号尚未分配操作权限，请联系管理员配置角色和设备范围。
         </p>
+        <AlertCenter
+          v-if="view === 'alerts' && hasPermission(user, 'alerts.read')"
+          :key="authorizationKey"
+          :state="alertState"
+          :selected="alertId"
+          :user="user"
+          @open="openAlert"
+          @health="healthAlert"
+          @locate="locateAlert"
+          @changed="alertRefresh++"
+        />
         <ApiTokensPanel
           v-if="view === 'api' && !user.api_token_id"
           :key="authorizationKey"
@@ -1279,6 +1360,8 @@ onBeforeUnmount(() => {
         <DeviceDetail
           v-if="view === 'devices' && detailDevice"
           :key="detailDevice.id"
+          :alert-hint="alertHint"
+          @alert-changed="alertRefresh++"
           :device="detailDevice"
           :tab="detailTab"
           v-model:period="resourcePeriod"
@@ -1375,6 +1458,7 @@ onBeforeUnmount(() => {
             view !== 'settings' &&
             view !== 'upgrades' &&
             view !== 'access' &&
+            view !== 'alerts' &&
             view !== 'api'
           "
           class="content-grid"

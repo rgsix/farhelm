@@ -140,14 +140,29 @@ export function registerAlertApi(
       "range",
       "duration",
       "disposition",
+      "event",
+      "from",
+      "to",
     ]);
     const page = number(q.page, 1, 1000000, 1),
       limit = number(q.limit, 1, 100, 20),
       history = number(q.history, 0, 1, 0);
     const { sql, args } = filter(u);
-    let where =
-      sql +
-      (history ? " AND a.closed_at IS NOT NULL" : " AND a.closed_at IS NULL");
+    let where = sql;
+    if (q.event !== undefined || q.from !== undefined || q.to !== undefined) {
+      if (q.event !== "opened" && q.event !== "recovered")
+        fail(400, "INVALID_ALERT_QUERY");
+      const from = number(q.from, 1, Number.MAX_SAFE_INTEGER, 0),
+        to = number(q.to, 1, Number.MAX_SAFE_INTEGER, 0);
+      if (!from || from >= to) fail(400, "INVALID_ALERT_QUERY");
+      const time = q.event === "opened" ? "a.opened_at" : "a.closed_at";
+      if (q.event === "recovered") where += " AND a.disposition='recovered'";
+      where += " AND " + time + ">=? AND " + time + "<?";
+      args.push(from, to);
+    } else
+      where += history
+        ? " AND a.closed_at IS NOT NULL"
+        : " AND a.closed_at IS NULL";
     if (
       device &&
       (!visible(u, device) ||

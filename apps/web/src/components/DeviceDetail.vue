@@ -58,6 +58,7 @@ const props = withDefaults(
     user: User;
     ready?: boolean;
     tab?: DetailPage;
+    alertHint?: { unit?: string; sort?: "rss" | "cpu" };
   }>(),
   { ready: true },
 );
@@ -82,6 +83,7 @@ const emit = defineEmits<{
   close: [];
   changed: [];
   health: [];
+  alertChanged: [];
   install: [];
   task: [id: string];
   audit: [id: string];
@@ -113,7 +115,14 @@ const canServices = computed(
     hasPermission(props.user, "devices.read", props.device.id) &&
     hasPermission(props.user, "services.read", props.device.id),
 );
-const serviceUnit = ref(""),
+const AlertCenter = defineAsyncComponent(() => import("./AlertCenter.vue"));
+const serviceRule = ref("");
+const canAlert = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "alerts.read", props.device.id),
+);
+const serviceUnit = ref(props.alertHint?.unit ?? ""),
   processService = ref(""),
   serviceFilters = ref(newServiceFilters());
 watch(
@@ -140,7 +149,17 @@ const canInspect = computed(
     hasPermission(props.user, "devices.read", props.device.id) &&
     hasPermission(props.user, "processes.read", props.device.id),
 );
-const initialSort = ref<"cpu" | "rss">("cpu");
+const initialSort = ref<"cpu" | "rss">(props.alertHint?.sort ?? "cpu");
+function locateAlert(
+  _id: string,
+  tab: DetailPage,
+  subject?: string,
+  kind?: string,
+) {
+  if (tab === "services" && subject) fromProcess(subject);
+  else if (tab === "processes") inspect(kind === "memory" ? "rss" : "cpu");
+  else emit("navigate", tab);
+}
 function inspect(sort: "cpu" | "rss") {
   processService.value = "";
   initialSort.value = sort;
@@ -150,6 +169,7 @@ const pages = computed(
   () =>
     [
       { id: undefined, label: "概览", visible: true },
+      { id: "alerts", label: "告警", visible: canAlert.value },
       { id: "performance", label: "性能", visible: canRead.value },
       { id: "disks", label: "磁盘", visible: true },
       {
@@ -391,7 +411,22 @@ onBeforeUnmount(() => {
       @consume="locationHint = undefined"
       @install="emit('install')"
     />
+    <AlertCenter
+      v-if="tab === 'alerts' && ready && canAlert"
+      :key="JSON.stringify([user.id, user.permissions, user.device_scope])"
+      :user="user"
+      :device="device.id"
+      :service="serviceRule"
+      @changed="emit('alertChanged')"
+      @consume="serviceRule = ''"
+      @health="emit('health')"
+      @locate="locateAlert"
+    />
     <ServicePanel
+      @monitor="
+        serviceRule = $event;
+        emit('navigate', 'alerts');
+      "
       @files="browse($event, false)"
       v-if="tab === 'services' && ready && canServices"
       :key="device.id"

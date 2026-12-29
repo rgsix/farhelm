@@ -273,6 +273,12 @@ test("counts, inbox, batch and single-alert access use device and source grants;
   assert.equal(list.total, 1);
   const item = list.items[0];
   assert.equal(item.kind, "health");
+  const start = item.opened_at;
+  const window = (t: number) =>
+    "/alerts?history=1&event=opened&from=" + t + "&to=" + (t + 1);
+  assert.equal((await call(window(start))).total, 1);
+  assert.equal((await call(window(start - 1))).total, 0);
+  await call("/alerts?event=recovered&to=1234", undefined, 400);
   const overview = await call("/alerts/overview?range=7d");
   assert.equal(overview.active, 1);
   assert.equal(overview.devices, 1);
