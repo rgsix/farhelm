@@ -19,7 +19,7 @@
 | [0.3.2](roadmap-v0.3.2.md) | 进程快照、按 CPU 和内存排序、受控终止 | 可按名称、用户检索，查看父子关系和关联服务。终止前核对进程身份，区分正常与强制终止 |
 | [0.3.3](roadmap-v0.3.3.md) | [systemd、服务日志、授权操作与复检](services.md) | 查看失败服务和最近日志。显式允许的服务可启停、重启或重新加载。检查服务状态和关联业务探测，无探测时标明未验证 |
 | [0.3.4](roadmap-v0.3.4.md) | [文件浏览、预览、上传、下载](files.md) | 仅访问授权目录，传输不占用控制连接，拒绝越界路径和超限文件 |
-| [0.3.5](roadmap-v0.3.5.md) | 文件编辑、备份恢复、目录权限 | 支持创建、改名、移动、复制和删除确认。编辑前显示差异，保存时检测并发修改，支持恢复 |
+| [0.3.5](roadmap-v0.3.5.md) | [文件编辑、文件操作、权限与恢复](files.md#编辑与保存) | 保存前检查差异和并发修改，覆盖前备份，误删可从回收站恢复。服务操作另行确认 |
 | 0.3.6 | 网卡、监听端口、连接统计与网络诊断 | 从端口定位进程，整合网络记录、探测、EasyTier 路径和 TCP 映射。暂缓网卡、路由和防火墙修改 |
 | 0.3.7 | 站内异常与恢复提醒 | 重复事件合并，保留首次、最近和恢复时间。可追踪 CPU、内存、分区、Agent 离线、服务和业务健康异常 |
 | 0.3.8 | 性能、兼容与稳定性验收 | 记录负载、资源成本、断线恢复、架构兼容和已有功能回归结果，明确未验收项 |
@@ -51,7 +51,7 @@
 | 进程 | `processes.read`、`processes.terminate`、`processes.force_terminate` | 隐藏完整命令参数和环境变量 |
 | 服务 | `services.read`、`services.restart`、`services.manage` | 限定具体服务，避免通过操作台的整机脚本权限扩大授权 |
 | 日志 | `logs.read` | 限定来源、行数、字节数和时长，区分服务日志与既有终端审计 |
-| 文件 | `files.read`、`files.preview`、`files.download`、`files.upload`、`files.write`、`files.delete` | 校验目录、符号链接、文件版本和大小，隔离 Agent 私有状态 |
+| 文件 | `files.read`、`files.preview`、`files.download`、`files.upload`、`files.write`、`files.delete`、`files.permissions`、`files.backup`、`files.restore`、`files.purge` | 校验目录、符号链接、文件版本和大小，隔离 Agent 私有状态 |
 
 在 `/api/v1/devices/:id` 下逐步提供 `system`、`metrics`、`metrics/history`、`processes`、`services`、`services/:unit/logs` 和 `files` 等资源。首版支持只读查询。写操作另行授权。每次扩展同步核对 [协议](../PROTOCOL.md)、契约、OpenAPI、[API Skill](../skills/farhelm-api/SKILL.md) 和升级路径。
 

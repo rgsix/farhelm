@@ -4,6 +4,8 @@ v0.3.3 开发版。打开 **设备详情 → 服务**，或从[进程详情](pro
 
 v0.3.4 起，在 Agent 设备的服务详情中可通过「查看文件」定位单元文件。需要额外的[文件权限与目录授权](files.md#第一次使用)。查看服务或日志的权限不授予读取磁盘内容的权限。
 
+v0.3.5 起，管理员可以在[文件编辑器](files.md#编辑与保存)里关联完整的 systemd 服务名。点服务概况中的「查找关联文件」，只会显示当前账号获准浏览的目录内的关联路径。文件改名或移动后需重新核对绑定。保存文件后可返回服务页，单独申请重载或重启，并检查服务状态和关联的业务探测。
+
 ## 从接口超时查到具体服务
 
 1. 从「性能」打开当前进程。选择目标进程，在详情中点击服务名。也可以直接在服务页搜索名称或描述。「查看关联进程」会带着完整服务名返回进程页，沿用原来的进程权限和实例保护。进程的 cgroup 归属只用于定位。
@@ -103,6 +105,7 @@ orb run -m "$machine" -w /tmp -u root -- sh -ec '
   usermod -aG systemd-journal fleet
   printf farhelm-test-v033 >/tmp/.fh-v033-disposable
 '
+# 如需同时验证配置编辑、扩展 ACL 和空间预留，在该一次性虚拟机安装 acl 并设置 FLEET_TEST_SERVICE_FILES=1
 FLEET_TEST_SYSTEMD_MACHINE="$machine" npm run test:services
 )
 ```
