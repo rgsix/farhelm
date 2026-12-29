@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { assertValid } from "../../../tests/contracts/validate.mjs";
 import { MetricsSession } from "../src/host-metrics.js";
-import { parseSshMetrics, SshMetrics } from "../src/ssh-metrics.js";
+import {
+  networkFields,
+  parseSshMetrics,
+  SshMetrics,
+} from "../src/ssh-metrics.js";
 
 const sample = JSON.parse(
   readFileSync(
@@ -54,6 +59,20 @@ test("metrics are connection-bound, ordered, expire, and malformed samples never
   assert.equal(session.view(47000).metrics, null);
   assert.equal(session.view(1999).status, "stale");
   assertValid("device-host", session.view(47000));
+});
+test("SSH reads full-width network counters and skips loopback with no padding", () => {
+  const input =
+    [
+      "Inter-| Receive | Transmit",
+      "face |bytes packets ...",
+      " lo:12345678 1 2 3 4 5 6 7 8 9",
+      " eth0:98765432109 1 2 3 4 5 6 7 12345678901 9",
+      " eth1:   101 1 2 3 4 5 6 7 203 9",
+    ].join("\n") + "\n";
+  assert.equal(
+    execFileSync("awk", [networkFields], { input, encoding: "utf8" }),
+    "eth0: 98765432109 12345678901\neth1: 101 203\nEND\n",
+  );
 });
 const raw = [
   "host",

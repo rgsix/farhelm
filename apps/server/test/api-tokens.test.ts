@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { WebSocket } from "ws";
 import { buildServer } from "../src/server.js";
+import { SshTargets } from "../src/ssh-target.js";
 import { hash, token } from "../src/util.js";
 import { assertValid } from "../../../tests/contracts/validate.mjs";
 
@@ -121,6 +122,7 @@ test("API tokens: admin management, secret hashing, persistence, expiry, revocat
       { permissions: [] },
       { permissions: ["devices.read", "devices.read"] },
       { permissions: ["tasks.read_all"] },
+      { permissions: ["metrics.read"] },
       { device_scope: ["missing"] },
       { device_scope: ["one", "one"] },
       { expires_at: null },
@@ -1422,6 +1424,83 @@ test("host metrics require explicit current permissions, preserve v1 hello and d
     assert.equal((await read("/devices/one")).body.host, undefined);
   } finally {
     for (const ws of agents) ws.terminate();
+    await f.close();
+  }
+});
+
+test("a token revoked during an SSH observation receives no data, and the collection is audited", async (t) => {
+  const f = await fixture();
+  try {
+    const device = await f.api("POST", "/ssh-devices", {
+      v: 1,
+      name: "fixture",
+      ssh: {
+        host: "127.0.0.1",
+        port: 22,
+        username: "tester",
+        fingerprint: "SHA256:" + "A".repeat(43),
+        auth_method: "password",
+      },
+      ssh_password: token(),
+    });
+    assert.equal(device.status, 200);
+    const id = device.body.device_id;
+    const grant = await f.create({
+      permissions: ["devices.read", "metrics.read"],
+      device_scope: [id],
+    });
+    const target = t.mock.method(
+      SshTargets.prototype,
+      "readSnapshot",
+      async () => {
+        const revoked = await f.api(
+          "POST",
+          "/api-tokens/" + grant.token.id + "/revoke",
+          { v: 1 },
+        );
+        assert.equal(revoked.status, 200);
+        return [
+          "observed-host",
+          "Linux",
+          "6.1",
+          "aarch64",
+          "",
+          "1 0 0 1 0 0 0 0",
+          "4",
+          "END",
+          "1.00",
+          "2 0 0 2 0 0 0 0",
+          "4",
+          "END",
+          "2.00",
+          "0 0 0",
+          "8192 1000 0 0",
+        ].join("\n");
+      },
+    );
+    const result = await f.api(
+      "POST",
+      "/devices/" + id + "/metrics/collect",
+      { v: 1 },
+      grant.secret,
+    );
+    assert.equal(target.mock.callCount(), 1);
+    assert.equal(result.status, 401);
+    assert.equal(result.body.host, undefined);
+    assert.equal(
+      (await f.api("GET", "/devices/" + id + "/system")).body.system.hostname,
+      "observed-host",
+    );
+    const events = (await f.api("GET", "/audit")).body.audit;
+    for (const action of [
+      "device.metrics_requested",
+      "device.metrics_collected",
+    ]) {
+      const event = events.find((e: any) => e.action === action);
+      assertValid("audit", event);
+      assert.ok(!JSON.stringify(event).includes("observed-host"));
+    }
+  } finally {
     await f.close();
   }
 });

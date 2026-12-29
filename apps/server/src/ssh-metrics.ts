@@ -2,6 +2,11 @@ import { validateHost, unavailable, type HostReading } from "./host-metrics.js";
 import { quoteShellArgument } from "./terminal-shell.js";
 import { fail } from "./util.js";
 
+// Linux right-aligns the first counter in a minimum width field, so a
+// sufficiently large RX count can immediately follow the interface colon.
+export const networkFields =
+  'NR>2 {sub(/:/,": "); if ($1!="lo:") print $1,$2,$10} END{print "END"}';
+
 // No caller-provided shell fragments. Only the measurements below leave the
 // remote machine. A second observation provides real deltas on first use.
 export const SSH_METRICS_COMMAND =
@@ -20,7 +25,7 @@ uname -m
 awk -F: '/^(model name|Hardware|Processor)[[:space:]]*:/{name=$2;exit}END{print name}' /proc/cpuinfo
 sample() {
   awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8,$9} /^cpu[0-9]/{n++} END{print n}' /proc/stat
-  awk 'NR>2 && $1!="lo:" {print $1,$2,$10} END{print "END"}' /proc/net/dev
+  awk '${networkFields}' /proc/net/dev
   awk '{print $1}' /proc/uptime
 }
 sample

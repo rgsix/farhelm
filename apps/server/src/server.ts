@@ -1804,14 +1804,16 @@ export async function buildServer(config: ServerConfig) {
       store.audit("device.metrics_failed", user.id, id, null, { reason });
       fail(reason === "METRICS_BUSY" ? 429 : 409, reason);
     }
+    // Record the outcome of the SSH operation even if this reader lost access
+    // during collection. Authorization is checked again before returning data.
+    store.audit("device.metrics_collected", user.id, id, null, {
+      backend: "ssh",
+    });
     apiTokens.revalidate(req);
     const current = hostReader(req);
     const host = deviceViews(current.user, id)[0]?.host;
     if (host?.source !== "ssh" || host.status !== "snapshot")
       fail(409, "DEVICE_CONNECTION_CHANGED");
-    store.audit("device.metrics_collected", user.id, id, null, {
-      backend: "ssh",
-    });
     return { v: 1, device_id: id, host };
   });
   app.post("/api/v1/devices/:id/revoke", async (req) => {
