@@ -218,3 +218,5 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 `GET /api/v1/settings/platform-status?minutes=60` 仅管理员交互登录可用，禁止缓存，每用户每分钟最多 30 次。窗口为 1、5、60 或 1440 分钟。响应见 [platform-status](contracts/v1/platform-status.schema.json)。进程内统计重启归零。只报告路由模板和总量，省略请求参数、身份和内容。
 
 `latest` 为最近约 5 秒采样，启动首轮前为 null。`timeline` 每分钟取 CPU 核数、常驻内存和循环指标峰值，业务帧字节和 HTTP 请求数取总和。路由分位数为近似桶上界，最多取最近 60 个自然分钟，含当前分钟。错误为 5xx，限流另计。文件字节按可用的 Content-Length 累计。空间读取失败为 null。历史库按对象样本计数，`rows` 包括排队和已发送待确认，`unconfirmed` 表示 Worker 退出时结果未知。以上数据不作为任务或审计回执。
+
+普通 Agent 心跳继续按内存接收时间判断在线和超时。上线及版本变化立即持久化，日常的 `last_seen` 约每 30 秒分批写回，正常断开时刷新。异常退出会影响最后在线时间的展示精度。重启后仅凭新的已认证连接显示在线。任务、审计和权限校验不使用该检查点。

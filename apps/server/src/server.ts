@@ -68,6 +68,7 @@ import {
   registerDiagnostics,
   DiagnosticSession,
 } from "./network-diagnostics.js";
+import { HeartbeatCheckpoints } from "./heartbeat-checkpoints.js";
 import { PlatformMonitor } from "./platform-monitor.js";
 import { registerAlertApi } from "./alert-api.js";
 import { ServiceMonitor } from "./service-monitor.js";
@@ -154,6 +155,8 @@ interface Connection {
   tokenHash: string;
   expiresAt: number;
   lastHeartbeat: number;
+  reportedVersion?: string;
+  checkpointAt?: number;
   ready: boolean;
   terminal: boolean;
   tcpForward: boolean;
@@ -226,6 +229,16 @@ export async function buildServer(config: ServerConfig) {
   const db = store.db;
   const rate = new RateLimiter();
   const connections = new Map<string, Connection>();
+  const checkpoints = new HeartbeatCheckpoints(store);
+  const waitingDevices = db.prepare(
+    "SELECT DISTINCT device_id FROM tasks WHERE status IN ('QUEUED','SENT','ACCEPTED','RUNNING','UNKNOWN') AND status<>'UNKNOWN'",
+  );
+  function persistLastBeat(id: string) {
+    // A failed checkpoint remains pending for the next pass. Never interrupt disconnect cleanup.
+    try {
+      checkpoints.flush(Date.now(), id);
+    } catch {}
+  }
   const dropAcks: string[] = [];
   const deviceTtl = integer(config.deviceTokenTtlMs ?? 300000, 1000, 3600000);
   const sessionTtl = integer(config.sessionTtlMs ?? 28800000, 1000, 86400000);
@@ -651,12 +664,11 @@ export async function buildServer(config: ServerConfig) {
     if (!row) fail(404, "DEVICE_NOT_FOUND");
     return row;
   }
+  const validConnection = db.prepare(
+    "SELECT 1 FROM device_tokens t JOIN devices d ON d.id=t.device_id WHERE t.token_hash=? AND t.expires_at>? AND d.revoked_at IS NULL",
+  );
   function live(c: Connection) {
-    const row = db
-      .prepare(
-        "SELECT 1 FROM device_tokens t JOIN devices d ON d.id=t.device_id WHERE t.token_hash=? AND t.expires_at>? AND d.revoked_at IS NULL",
-      )
-      .get(c.tokenHash, Date.now());
+    const row = validConnection.get(c.tokenHash, Date.now());
     return (
       !!row &&
       connections.get(c.deviceId) === c &&
@@ -1015,7 +1027,11 @@ export async function buildServer(config: ServerConfig) {
     store,
     userAuth: (req) => permitted(req, "devices.read"),
     requireScope,
-    requireDevice,
+    requireDevice(id) {
+      const row = requireDevice(id),
+        c = connections.get(id);
+      return c?.ready ? { ...row, last_seen: c.lastHeartbeat } : row;
+    },
     online: (id) => {
       const c = connections.get(id);
       return (
@@ -1867,7 +1883,7 @@ export async function buildServer(config: ServerConfig) {
           : null,
         network_route: route,
         business_healthy: summaries.get(d.id) ?? null,
-        last_seen: d.last_seen,
+        last_seen: online.get(d.id)?.lastHeartbeat ?? d.last_seen,
         revoked_at: d.revoked_at,
         agent_version: d.agent_version,
         ip_addresses:
@@ -2501,6 +2517,7 @@ export async function buildServer(config: ServerConfig) {
     forwarding.tick();
     tcpMappings.permissionsChanged();
     connections.get(id)?.socket.close(4003, "Device revoked");
+    checkpoints.discard(id);
     connections.delete(id);
     return { v: 1, ok: true };
   });
@@ -3494,6 +3511,7 @@ export async function buildServer(config: ServerConfig) {
         old.netSockets?.close();
         old.processes?.close();
       }
+      if (old) persistLastBeat(auth.id);
       connections.set(auth.id, c);
       store.activity.connected++;
       old?.socket.close(4001, "Superseded connection");
@@ -3514,6 +3532,7 @@ export async function buildServer(config: ServerConfig) {
           alerts.guard(() =>
             sources.disconnected(auth.id, Date.now(), upgradeOrMove(auth.id)),
           );
+          persistLastBeat(auth.id);
           connections.delete(auth.id);
         }
       });
@@ -3591,24 +3610,39 @@ export async function buildServer(config: ServerConfig) {
             if (env.type === "agent.heartbeat" && !c.ready)
               fail(400, "HELLO_REQUIRED");
             if (env.type === "agent.heartbeat") store.activity.heartbeats++;
-            store.activity.heartbeat_writes++;
-            store.transaction(() => {
-              if (env.type === "agent.hello") {
-                c.upgrade = upgrades.remember(
-                  c.deviceId,
-                  agentVersion,
-                  b.runtime,
-                  Array.isArray(b.capabilities) &&
-                    b.capabilities.includes("agent.upgrade.v1"),
-                );
-                installations.activate(c.deviceId);
-                caSync.remember(c.deviceId, c.trust, b.trusted_ca_fingerprints);
-              }
-              c.lastHeartbeat = Date.now();
-              db.prepare(
-                "UPDATE devices SET last_seen=?,agent_version=? WHERE id=?",
-              ).run(c.lastHeartbeat, agentVersion, c.deviceId);
-            });
+            const at = Date.now();
+            if (
+              env.type === "agent.hello" ||
+              c.reportedVersion !== agentVersion
+            ) {
+              c.checkpointAt = checkpoints.open(
+                c.deviceId,
+                agentVersion,
+                at,
+                () => {
+                  if (env.type === "agent.hello") {
+                    c.upgrade = upgrades.remember(
+                      c.deviceId,
+                      agentVersion,
+                      b.runtime,
+                      Array.isArray(b.capabilities) &&
+                        b.capabilities.includes("agent.upgrade.v1"),
+                    );
+                    installations.activate(c.deviceId);
+                    caSync.remember(
+                      c.deviceId,
+                      c.trust,
+                      b.trusted_ca_fingerprints,
+                    );
+                  }
+                },
+              );
+              c.reportedVersion = agentVersion;
+            } else {
+              checkpoints.beat(c.deviceId, at, c.checkpointAt!);
+              if (at >= c.checkpointAt!) c.checkpointAt = at + 28000;
+            }
+            c.lastHeartbeat = at;
             if (!c.ready) {
               c.ready = true;
               alerts.guard(() =>
@@ -3920,9 +3954,15 @@ export async function buildServer(config: ServerConfig) {
           );
           forwarding.disconnect(c.deviceId);
           c.socket.close(4003, "Authorization or heartbeat expired");
-          if (connections.get(c.deviceId) === c) connections.delete(c.deviceId);
-        } else if (ticks % 5 === 0) dispatch(c.deviceId);
+          if (connections.get(c.deviceId) === c) {
+            persistLastBeat(c.deviceId);
+            connections.delete(c.deviceId);
+          }
+        }
       }
+      if (ticks % 5 === 0 && connections.size)
+        for (const row of waitingDevices.all()) dispatch(String(row.device_id));
+      checkpoints.flush(now);
       db.prepare("DELETE FROM challenges WHERE expires_at<?").run(now - 60000);
       db.prepare("DELETE FROM device_tokens WHERE expires_at<?").run(now);
       db.prepare("DELETE FROM user_sessions WHERE expires_at<?").run(now);
@@ -3950,7 +3990,11 @@ export async function buildServer(config: ServerConfig) {
     await deviceConnections.close();
     for (const c of connections.values()) c.socket.terminate();
     connections.clear();
-    store.close();
+    try {
+      checkpoints.flush(Infinity);
+    } finally {
+      store.close();
+    }
   });
   const testHooks = config.testMode
     ? {
