@@ -97,6 +97,28 @@ function load(dir = 0) {
     pages.value = next;
   });
 }
+function emptyTrash() {
+  void run(async () => {
+    const pinned = new Map<string, Snapshot>();
+    let offset = 0;
+    do {
+      const page = await post<NonNullable<typeof data.value>>(
+        c.device,
+        "trash",
+        { ...scope(c), path: "", offset },
+      );
+      if (!alive) return;
+      for (const record of page.records) pinned.set(record.id, record);
+      offset += page.records.length;
+      if (offset > 100 || (offset === 100 && page.more))
+        throw Error("回收站超过 100 项，请按页选择清理");
+      if (!page.more) break;
+      if (!page.records.length) throw Error("记录已变化，请重新打开回收站");
+    } while (alive);
+    if (pinned.size) perform("purge", [...pinned.values()]);
+    else throw Error("回收站已清空，请重新打开列表");
+  });
+}
 function perform(op: ChangeVerb, records: Snapshot[]) {
   emit(
     "operate",
@@ -196,6 +218,7 @@ onBeforeUnmount(() => {
         <input
           v-model="filter"
           placeholder="筛选本页路径、操作、人员"
+          @input="selection = []"
           aria-label="筛选本页记录"
         />
         <button
@@ -214,6 +237,16 @@ onBeforeUnmount(() => {
           @click="compare(selection[0]!, selection[1]!)"
         >
           对比所选版本
+        </button>
+        <button
+          v-if="
+            trash && canPurge && shown.length && !filter && !selection.length
+          "
+          class="risk"
+          :disabled="busy"
+          @click="emptyTrash"
+        >
+          清空回收站
         </button>
         <button
           v-if="trash && canRestore && selection.length"
