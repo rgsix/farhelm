@@ -8,6 +8,8 @@
 
 [实时进程巡检](processes.md)需选择「查看设备」和「查看进程」。使用 `processes DEVICE_ID --sort rss --limit 20` 查询当前进程，用 `--ref` 和 `--snapshot` 读取同一快照的父子关系。纯 SSH 设备需手动指定 `--collect-ssh`。进程准备和结束接口不向 Token 开放。
 
+[告警查询](alerts.md#权限和-api)需要 `devices.read`、`alerts.read` 和相应来源的查看权限。用 `alert-overview` 查看概览、`alerts` 检索当前或历史记录、`alert ALERT_ID` 查看详情与时间线。处理、管理和个人通知仅限网页登录后使用。
+
 [网络巡检](network.md#api-与-skill)需选择「查看设备」和「查看网络详情」。可使用 `network`、`listeners`、`connections` 和 `network-history` 查询授权设备。纯 SSH 设备用 `listeners DEVICE_ID --collect-ssh` 显式采集。进程归属和服务名分别需要查看进程和查看服务的权限。Token 不提供完整对端和即时诊断。
 
 [文件巡检](files.md#api-与-skill)需授予「查看设备」和「浏览文件」，读取文本另需「预览文件」。使用 `files DEVICE_ID` 查看获准的目录。Token 还受所有者在每个目录的人员授权约束，文件接口只开放目录、列表、属性和受限文本预览。v0.3.5 的编辑、上传替换、改权、版本、回收站、恢复和服务关联仅供获授权的 HTTPS 网页会话使用。
