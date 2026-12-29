@@ -1,6 +1,6 @@
 # 遥舵 v0.3.6 网卡、监听端口、连接统计与网络诊断
 
-本计划承接 [v0.3 服务器管理](roadmap-v0.3.md)、[资源历史](resource-history.md)、[网络记录](agent-network.md)、[连接路径](network-routes.md)、[业务健康](health-checks.md)和 [TCP 映射](tcp-mappings.md)。以下是版本目标和建议初值，交付范围与实际验证以[更新记录](../CHANGELOG.md)为准。
+本计划承接 [v0.3 服务器管理](roadmap-v0.3.md)、[资源历史](resource-history.md)、[网络记录](agent-network.md)、[连接路径](network-routes.md)、[业务健康](health-checks.md)和 [TCP 映射](tcp-mappings.md)。以下是版本目标和建议初值，交付范围与实际验证见[使用说明](network.md)及[更新记录](../CHANGELOG.md)。
 
 ## 目标与边界
 
