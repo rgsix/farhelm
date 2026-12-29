@@ -201,6 +201,19 @@ export async function verifyChanges({
     with_permissions: true,
   });
   assert.equal((await stat(path)).mode, originalMode);
+  const wide = await prepare({
+    op: "chmod",
+    path,
+    version: (await stat(path)).version,
+    mode: 511,
+  });
+  await call(
+    base + "/operations",
+    { v: 1, id: wide.id, confirmation: wide.confirmation },
+    400,
+    randomUUID(),
+  );
+  assert.equal((await stat(path)).mode, originalMode);
   const { groups } = await call(base + "/storage", scope);
   await run({
     op: "chgrp",

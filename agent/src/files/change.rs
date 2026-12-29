@@ -360,7 +360,9 @@ fn stamp(f: &Value) -> Result<String> {
     Ok(sum(serde_json::to_vec(f)?))
 }
 fn summary(f: &Value) -> Result<Value> {
-    let r = if f["source"].is_object() {
+    let r = if f["record"]["metadata"] == true {
+        &f["record"]
+    } else if f["source"].is_object() {
         &f["source"]
     } else if f["record"].is_object() {
         &f["record"]

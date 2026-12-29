@@ -41,7 +41,6 @@ const props = defineProps<{
   op: ChangeVerb;
   items: Source[];
   folder: string;
-  paste?: boolean;
 }>();
 const emit = defineEmits<{ close: [changed: boolean] }>();
 const { op, c, items, folder } = props,
@@ -108,14 +107,18 @@ const typed = ref(""),
   stopping = ref(false);
 const batchConfirm = computed(() => pending.value.length > 1 && danger);
 function required(r: Row) {
-  return requireName(op, r.pin?.count ?? 1, r.plan?.mode);
+  return requireName(
+    op,
+    r.pin?.count ?? 1,
+    r.plan?.with_permissions ? r.src.record?.mode : r.plan?.mode,
+  );
 }
 const ready = computed(
   () =>
     pending.value.length &&
     (!batchConfirm.value || typed.value === String(pending.value.length)) &&
     pending.value.every(
-      (r) => !required(r) || r.confirm === basename(r.src.path),
+      (r) => !required(r) || r.confirm === basename(r.plan!.path),
     ),
 );
 const diff = ref<{ before: string; after: string }>();
@@ -614,6 +617,10 @@ onBeforeUnmount(() => {
           ><small v-if="op === 'chgrp'">
             GID {{ r.src.entry!.gid }} → {{ gid }}</small
           >
+          <div v-if="r.plan?.with_permissions && r.src.record" class="risk">
+            还原 {{ permission(r.src.record.mode) }} · GID
+            {{ r.src.record.gid }}
+          </div>
           <div v-if="r.target && !r.src.record?.metadata" class="risk">
             替换 {{ diskBytes(r.target.size) }} ·
             {{ formatTime(r.target.modified) }}
@@ -632,7 +639,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <label v-if="phase === 'review' && r.plan && !r.failed && required(r)"
-            >输入名称「{{ basename(r.src.path) }}」确认
+            >输入名称「{{ basename(r.plan.path) }}」确认
             <input v-model="r.confirm" :disabled="busy" aria-label="确认名称"
           /></label>
           <small v-if="r.id"> 任务 {{ r.id }}</small>

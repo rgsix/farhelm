@@ -674,7 +674,8 @@ export function registerChanges(
     if (
       (op === "purge" ||
         (op === "trash" && summary.count > 1) ||
-        plan.mode === 511) &&
+        plan.mode === 511 ||
+        (plan.with_permissions === true && summary.mode === 511)) &&
       b.confirm !== plan.path.split("/").pop()
     )
       fail(400, "FILE_CONFIRM_NAME");
