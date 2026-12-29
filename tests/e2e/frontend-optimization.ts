@@ -150,7 +150,14 @@ try {
     .locator(".device-table tbody tr")
     .filter({ hasText: "生产 Linux" });
   await expect(row).toBeVisible();
-  await expect(row.getByRole("button")).toHaveCount(2);
+  await expect(
+    row.getByRole("button", { name: "查看设备详情：生产 Linux" }),
+  ).toBeVisible();
+  const actions = row.locator(".device-actions");
+  await expect(actions.getByRole("button")).toHaveCount(2);
+  await expect(
+    actions.getByRole("button", { name: "连接终端" }),
+  ).toBeDisabled();
   await page.screenshot({
     path: join(evidence, "devices-desktop.png"),
     fullPage: true,
@@ -181,7 +188,7 @@ try {
   await expect(row.getByRole("button", { name: /^更多操作：/ })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  await page.route("**/api/v1/tasks", (route) =>
+  await page.route("**/api/v1/tasks/summary", (route) =>
     route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -195,7 +202,7 @@ try {
     page.getByRole("menuitem", { name: "接入配置", exact: true }),
   ).toBeEnabled();
   await page.keyboard.press("Escape");
-  await page.unroute("**/api/v1/tasks");
+  await page.unroute("**/api/v1/tasks/summary");
 
   await page.getByRole("button", { name: "任务中心", exact: false }).click();
   await expect(page.locator(".task-link")).toHaveCount(50);
