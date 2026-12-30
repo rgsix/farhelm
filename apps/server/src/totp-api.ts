@@ -339,5 +339,14 @@ export function registerTotp(app: FastifyInstance, d: Dependencies) {
       "DELETE FROM user_totp WHERE enabled=0 AND pending_created_at<=?",
     ).run(now - setupLifetime);
   }
-  return { begin, expire };
+  // Caller holds the same transaction as the privileged operation's audit.
+  function confirmTotp(id: string, code: unknown) {
+    const row = state(id);
+    if (!row?.enabled) return null;
+    if (code === undefined || code === "") return "TOTP_CODE_REQUIRED";
+    if (typeof code !== "string" || !consume(row, code, false))
+      return "INVALID_TOTP_CODE";
+    return null;
+  }
+  return { begin, expire, confirmTotp };
 }

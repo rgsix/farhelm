@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/system-upgrade-check-response.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "current_version": {
+      "$ref": "system-upgrade-response.schema.json#/$defs/version"
+    },
+    "latest_release": {
+      "anyOf": [
+        {
+          "$ref": "system-upgrade-response.schema.json#/$defs/release"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "no_release": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "current_version",
+    "latest_release",
+    "no_release"
+  ],
+  "if": {
+    "properties": {
+      "no_release": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "latest_release": {
+        "type": "null"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "latest_release": {
+        "$ref": "system-upgrade-response.schema.json#/$defs/release"
+      }
+    }
+  }
+}

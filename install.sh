@@ -5,13 +5,14 @@ umask 077
 fail() { printf 'Farhelm: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
-Usage: bash install.sh --upgrade [--ref TAG_OR_BRANCH | --source DIRECTORY] [--agent-binary FILE] [--token-file FILE] [--skip-backup]
+Usage: bash install.sh --upgrade [--ref TAG_OR_BRANCH | --source DIRECTORY] [--agent-binary FILE] [--token-file FILE] [--skip-backup] [--no-web-upgrade]
        bash install.sh --rollback
        bash install.sh [--host DOMAIN_OR_IP] [--web-port 8443] [--agent-port 8444] [--ssh-port 2222]
                        [--web-http] [--ssh-only-http] [--source DIRECTORY] [--ref main]
                        [--token-file FILE] [--manage-local] [--local-device-name NAME]
                        [--local-agent-user USER] [--local-stacks-dir DIR] [--agent-binary FILE]
-                       [--local-agent-docker]
+                       [--local-agent-docker] [--no-web-upgrade]
+--no-web-upgrade disables the systemd path watcher for web console upgrades.
 --manage-local installs a separate non-root Agent. Incompatible with --ssh-only-http.
   --local-device-name NAME  Device label (default: short hostname or local-host)
   --local-agent-user USER   New system account (default: farhelm-agent)
@@ -34,6 +35,7 @@ if [[ ${1:-} == --upgrade || ${1:-} == --rollback ]]; then
 fi
 public_host=""; web_port=8443; agent_port=8444; ssh_port=2222; source_dir=""; ref=main; token_file=""; device_access=agent-ssh; protocol=https
 manage_local=0; local_options=0; local_docker=0; local_user=farhelm-agent; local_name=""; local_stacks=""; agent_binary=""
+web_upgrade=1
 while (($#)); do
   case "$1" in
     --host|--web-port|--agent-port|--ssh-port|--source|--ref|--token-file)
@@ -42,6 +44,7 @@ while (($#)); do
         --host) public_host=$2;; --web-port) web_port=$2;; --agent-port) agent_port=$2;; --ssh-port) ssh_port=$2;;
         --source) source_dir=$2;; --ref) ref=$2;; --token-file) token_file=$2;;
       esac; shift 2;;
+    --no-web-upgrade) web_upgrade=0; shift;;
     --manage-local) manage_local=1; shift;;
     --local-agent-docker) local_options=1; local_docker=1; shift;;
     --local-device-name|--local-agent-user|--local-stacks-dir|--agent-binary)
@@ -89,6 +92,7 @@ if ((EUID != 0)); then
   [[ -z $source_dir ]] || args+=(--source "$source_dir")
   [[ $protocol == https ]] || args+=(--web-http)
   [[ $device_access != ssh-only ]] || args+=(--ssh-only-http)
+  ((web_upgrade)) || args+=(--no-web-upgrade)
   if ((manage_local)); then
     args+=(--manage-local --local-device-name "$local_name" --local-agent-user "$local_user")
     [[ -z $local_stacks ]] || args+=(--local-stacks-dir "$local_stacks")
@@ -333,10 +337,20 @@ runtime_sources=(apps/server apps/web lib)
 (cd "$source_dir"; tar --exclude=node_modules --exclude=dist --exclude=__pycache__ --exclude=.DS_Store --exclude='.env*' -cf - "${runtime_sources[@]}") | (cd "$stage"; tar -xf -)
 cp "$source_dir/deploy/server/bootstrap.mjs" "$source_dir/deploy/server/healthcheck.mjs" "$stage/deploy/server/"
 if ((manage_local)); then cp "$source_dir/deploy/server/enroll-local.mjs" "$stage/deploy/server/"; fi
+upgrade_files=()
 if [[ -f $source_dir/deploy/server/upgrade.sh ]]; then
   mkdir -p "$stage/scripts"
-  cp "$source_dir/deploy/server/upgrade.sh" "$source_dir/deploy/server/upgrade-backup.mjs" "$stage/deploy/server/"
+  upgrade_files=("$source_dir/deploy/server/upgrade-backup.mjs")
+  if [[ -f $source_dir/deploy/server/upgrade-units.sh && -f $source_dir/deploy/server/upgrade-web.mjs ]]; then
+    upgrade_files+=("$source_dir/deploy/server/"{upgrade-web.mjs,upgrade-units.sh})
+  else
+    # A trusted older --source/--ref may only support the manual CLI.
+    web_upgrade=0
+  fi
+  cp "$source_dir/deploy/server/upgrade.sh" "${upgrade_files[@]}" "$stage/deploy/server/"
   cp "$source_dir/scripts/backup.py" "$stage/scripts/"
+else
+  web_upgrade=0
 fi
 chown -R farhelm:"$service_group" "$stage"
 printf 'Building server and web as the farhelm service account...\n'
@@ -365,6 +379,7 @@ FLEET_AGENT_PORT=$agent_port
 FLEET_AGENT_PUBLIC_PORT=$agent_port
 FLEET_DEVICE_ACCESS=$device_access
 FLEET_WEB_ENABLED=1
+FLEET_WEB_UPGRADE_ENABLED=$web_upgrade
 FLEET_WEB_PROTOCOL=$protocol
 FLEET_DATA_DIR=$data
 FLEET_WEB_DIST=$prefix/current/apps/web/dist
@@ -418,8 +433,9 @@ done
 if [[ -f $source_dir/deploy/server/upgrade.sh ]]; then
   # The root entry point must never come from the service-writable build tree.
   [[ -d /usr/local/bin ]] || install -d -m 755 /usr/local/bin
-  install -o root -g root -m 644 "$source_dir/deploy/server/upgrade-backup.mjs" "$prefix/upgrade-backup.mjs"
+  install -o root -g root -m 644 "${upgrade_files[@]}" "$prefix/"
   install -o root -g root -m 755 "$source_dir/deploy/server/upgrade.sh" /usr/local/bin/farhelm-upgrade
+  if ((${#upgrade_files[@]} > 1)); then bash "$prefix/upgrade-units.sh" activate; fi
 fi
 touch "$prefix/installed"
 printf '\nFarhelm installed; boot startup enabled.\nWeb entry: %s://%s:%s\nSSH gateway port: %s\nInitial credentials: sudo cat %s/bootstrap-admin.json\nConfiguration: %s\n' "$protocol" "$public_host" "$web_port" "$ssh_port" "$data" "$config"

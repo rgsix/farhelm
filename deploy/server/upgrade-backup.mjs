@@ -26,7 +26,8 @@ const config = "server.env";
 const pattern = /^pre-upgrade-\d{8}T\d{6}Z-[a-zA-Z0-9]{8}$/;
 const databases = ["fleet.sqlite", "metrics.sqlite"];
 const transient = /^(fleet|metrics)\.sqlite-(wal|shm|journal)$/;
-const reserved = new Set(["backups", "lost+found"]);
+// A rollback must not replay a queued request or restore an in-flight status.
+const reserved = new Set(["backups", "lost+found", "web-upgrade"]);
 const stat = (path) => lstatSync(path, { throwIfNoEntry: false });
 const sha = () => createHash("sha256");
 
@@ -170,7 +171,7 @@ async function restore() {
         moved.push(file);
       }
       for (const file of readdirSync(incoming)) {
-        if (file === manifest || file === config) continue;
+        if (file === manifest || file === config || reserved.has(file)) continue;
         renameSync(join(incoming, file), join(data, file));
         installed.push(file);
       }

@@ -2933,5 +2933,50 @@
     "path": "valid/audit-template.json",
     "schema": "audit.schema.json",
     "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-response.json",
+    "schema": "system-upgrade-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-check.json",
+    "schema": "system-upgrade-check.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-check-response.json",
+    "schema": "system-upgrade-check-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-request.json",
+    "schema": "system-upgrade-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-queued.json",
+    "schema": "system-upgrade-queued.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/system-upgrade-trigger.json",
+    "schema": "system-upgrade-trigger.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/system-upgrade-source.json",
+    "schema": "system-upgrade-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/audit-system-upgrade-requested.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/audit-system-upgrade-denied.json",
+    "schema": "audit.schema.json",
+    "valid": true
   }
 ]

@@ -1,0 +1,11 @@
+{
+  "id": 1,
+  "at": 1798651100000,
+  "actor_id": "admin",
+  "device_id": null,
+  "task_id": null,
+  "action": "system.upgrade_denied",
+  "detail": {
+    "reason": "INVALID_TOTP_CODE"
+  }
+}

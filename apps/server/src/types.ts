@@ -40,6 +40,8 @@ export interface TaskEvent {
 export interface ServerConfig {
   deploymentControl?: import("./deployment-settings.js").DeploymentController;
   dataDir: string;
+  webUpgradeEnabled?: boolean;
+  releaseFetcher?: typeof fetch;
   separateListeners?: boolean;
   agentPort?: number;
   agentPublicPort?: number;

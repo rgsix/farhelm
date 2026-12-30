@@ -52,9 +52,11 @@ Agent 0.2.3 起可在设备「网络记录」中配置多个网络探测地址�
 
 ### 原生 systemd 升级
 
+原生安装默认启用控制台网页更新。管理员用当前密码和已启用的六位动态验证码确认后，只能更新到官方最新且更高的正式版 `vX.Y.Z`。独立的 `farhelm-upgrade.path` 监听请求，服务账号无需 sudo。安装时加 `--no-web-upgrade` 可关闭。已有部署可将 `/etc/farhelm/server.env` 中的 `FLEET_WEB_UPGRADE_ENABLED` 设为 `0`，执行 `sudo systemctl disable --now farhelm-upgrade.path` 并重启 `farhelm`。恢复时设为 `1`，重启 `farhelm` 后执行 `sudo systemctl enable --now farhelm-upgrade.path`。详见[网页更新的限制和恢复步骤](docs/server-deployment.md#网页触发更新)。
+
 在任意目录执行 `sudo farhelm-upgrade`（默认 `main`），也可用 `--ref <标签或分支>` 或 `--source <源码目录>` 指定版本。旧安装还没有这条命令时，在包含升级脚本的新版源码根目录执行 `sudo bash install.sh --upgrade --source .`。普通安装命令仍会保护已有部署。
 
-脚本先构建，再停服备份并切换版本，不改写 `server.env`。新版启动或健康检查失败会自动恢复旧程序和数据。**手动执行 `sudo farhelm-upgrade --rollback` 会丢弃上次升级后的数据变更**。请先结束活跃终端，参阅[备份、回滚和本机 Agent 升级说明](docs/server-deployment.md#原生升级与回滚)。
+脚本先构建，再停服备份并切换版本。首次使用新版升级器会补齐缺失的网页更新开关和监听单元，保留显式禁用及 mask。新版启动或健康检查失败会自动恢复旧程序和数据。**手动执行 `sudo farhelm-upgrade --rollback` 会丢弃上次升级后的数据变更**。请先结束活跃终端，参阅[备份、回滚和本机 Agent 升级说明](docs/server-deployment.md#原生升级与回滚)。
 
 ### 单机开箱纳管
 

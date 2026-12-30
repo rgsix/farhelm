@@ -1,0 +1,13 @@
+{
+  "id": 1,
+  "at": 1798651100000,
+  "actor_id": "admin",
+  "device_id": null,
+  "task_id": null,
+  "action": "system.upgrade_requested",
+  "detail": {
+    "request_id": "65c0af5d-7eb7-40dd-b342-eed25c76fa73",
+    "from_version": "0.3.8",
+    "target_tag": "v0.3.9"
+  }
+}

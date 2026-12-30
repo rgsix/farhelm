@@ -7,18 +7,25 @@ fail() { printf 'Farhelm: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'HELP'
 Usage: sudo farhelm-upgrade [--ref TAG_OR_BRANCH | --source DIRECTORY]
-                            [--agent-binary FILE] [--token-file FILE] [--skip-backup]
+                            [--agent-binary FILE] [--token-file FILE] [--skip-backup] [--no-web-upgrade]
        sudo farhelm-upgrade --rollback
+       farhelm-upgrade --from-web-request  (systemd only)
 Default ref: main. Only use trusted source and Agent releases.
 --skip-backup discards the rescue snapshot AFTER success, disabling manual rollback.
 --rollback restores the previous Server and data, losing changes since the upgrade.
 HELP
 }
 source_dir="" ref="" token_file="" agent_binary="" rollback=0 skip=0
+web=0 disable_web=0
+for arg in "$@"; do
+  if [[ $arg == --from-web-request && $# != 1 ]]; then fail "--from-web-request must be used alone"; fi
+done
 while (($#)); do
   case "$1" in
     --help|-h) usage; exit 0;;
     --rollback) rollback=1; shift;;
+    --from-web-request) web=1; shift;;
+    --no-web-upgrade) disable_web=1; shift;;
     --skip-backup) skip=1; shift;;
     --ref|--source|--token-file|--agent-binary)
       [[ -n ${2:-} && $2 != -* ]] || fail "Missing value for $1"
@@ -30,7 +37,7 @@ while (($#)); do
     *) fail "Unknown option: $1";;
   esac
 done
-if ((rollback)) && [[ -n $source_dir$ref$token_file$agent_binary || $skip == 1 ]]; then fail "--rollback must be used alone"; fi
+if ((rollback)) && [[ -n $source_dir$ref$token_file$agent_binary || $skip == 1 || $disable_web == 1 ]]; then fail "--rollback must be used alone"; fi
 [[ -z $source_dir || -z $ref$token_file ]] || fail "--source conflicts with --ref and --token-file"
 ref=${ref:-main}
 [[ $ref =~ ^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$ && $ref != *..* ]] || fail "Invalid --ref"
@@ -48,32 +55,35 @@ previous=$prefix/previous
 metadata=$prefix/rollback.json
 runtime=$prefix/runtime
 agent=$prefix/agent/farhelm-agent
-helper=$prefix/upgrade-backup.mjs
+helpers=$prefix
 if [[ $0 != "$command_path" && -f $(dirname -- "$0")/upgrade-backup.mjs ]]; then
-  helper=$(dirname -- "$0")/upgrade-backup.mjs
+  helpers=$(dirname -- "$0")
 fi
+helper=$helpers/upgrade-backup.mjs
+web_helper=$helpers/upgrade-web.mjs
+locked=1
 exec 9>/run/lock/farhelm-install.lock
-flock -n 9 || fail "Another Farhelm install or upgrade is running"
-[[ -f $prefix/installed && -f $prefix/installer-owned && -f $config && -d $current && -f $helper ]] || fail "A completed native Farhelm installation is required"
+flock -n 9 || locked=0
+((locked || web)) || fail "Another Farhelm install or upgrade is running"
 [[ $(id -u farhelm) != 0 ]] || fail "farhelm must be unprivileged"
-# Do not accidentally protect a stale database after a custom data relocation.
-if grep -Eq '^[[:space:]]*FLEET_DATA_DIR=' "$config"; then
-  configured=$(sed -n 's/^[[:space:]]*FLEET_DATA_DIR=//p' "$config" | tail -1)
-  [[ $configured == "$data" || $configured == "\"$data\"" || $configured == "'$data'" ]] || fail "Unsupported FLEET_DATA_DIR. Expected $data"
-fi
-case $(uname -m) in
-  x86_64) arch=x64; machine=x86_64;;
-  aarch64|arm64) arch=arm64; machine=aarch64;;
-  *) fail "Unsupported architecture";;
-esac
+[[ -d $prefix ]] || fail "A native Farhelm installation is required"
 work=$(mktemp -d "$prefix/.upgrade.XXXXXXXX")
 chmod 711 "$work"
 build=$work/build
 node=$runtime/bin/node
 state=preparing
 name="" digest="" replace_runtime=0
+request_id="" requested_at="" target="" version="" backup_dir=""
+web_error="无法验证网页升级请求"
 as_farhelm() {
-  runuser -u farhelm -- env -i HOME="$work" PATH=/usr/bin:/bin FLEET_DATA_DIR="$data" "$@"
+  runuser -u farhelm -- env -i HOME="$work" PATH=/usr/bin:/bin FLEET_DATA_DIR="$data" "$@" 9>&-
+}
+web_status() {
+  ((web)) || return 0
+  as_farhelm "$node" "$web_helper" status "$1" "$request_id" "$version" "$target" "$requested_at" "$backup_dir" "${2:-}"
+}
+installed_version() {
+  as_farhelm "$node" -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1])).version' "$1/apps/server/package.json"
 }
 snapshot() {
   as_farhelm "$node" "$backup_helper" "$1" "$data" "$name" "$digest"
@@ -140,15 +150,25 @@ cleanup() {
   trap - EXIT
   trap '' INT TERM HUP
   set +e
-  local recovered=0
+  local recovered=0 outcome=failed
   case $state in
     stopped) resume_original || recovered=1;;
-    candidate) restore_server || recovered=1;;
+    candidate)
+      if restore_server; then outcome=rolled_back; web_error="新版启动或健康检查失败，已恢复原版本和数据"
+      else recovered=1; fi;;
     restoring) recovered=1;;
     agent)
       printf 'Agent failed. Restoring previous binary. See journalctl -u farhelm-agent\n' >&2
       mv -f "$agent.previous" "$agent" && restart_agent || recovered=1;;
   esac
+  if ((web)); then
+    if ((recovered)); then web_error="自动恢复未完成，请检查服务日志和离线备份"; fi
+    if ((result == 0)); then outcome=succeeded; web_error=""; fi
+    if ! web_status "$outcome" "$web_error"; then
+      printf 'Cannot persist final upgrade status.\n' >&2
+      result=1
+    fi
+  fi
   if ((result != 0)); then printf 'Operation failed. Check journalctl -u farhelm\n' >&2; fi
   if ((recovered)); then
     printf 'Recovery incomplete. Inspect %s and %s/backups/%s before retrying.\n' "$work" "$data" "$name" >&2
@@ -159,6 +179,40 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
+if ((web)); then
+  unset GH_TOKEN GITHUB_TOKEN
+  # Atomically detach the name before any parsing, lock/config rejection or
+  # network access. Only the service UID touches paths under the data directory.
+  # The shell owns the 0600 snapshot. The parser receives just its stdin.
+  as_farhelm "$node" "$web_helper" take > "$work/request.json" || fail "Unsafe or unreadable upgrade request"
+  version=$(installed_version "$current")
+  record=$(as_farhelm "$node" "$web_helper" validate "$version" < "$work/request.json")
+  read -r request_id target requested_at reason <<< "$record"
+  [[ $request_id =~ ^[a-zA-Z0-9-]{8,64}$ && $requested_at =~ ^[0-9]{1,16}$ ]] || fail "Invalid request"
+  if ((!locked)); then web_error="另一个安装或升级正在进行"; fail "Install lock busy"; fi
+  if [[ ! -f $config || $(sed -n 's/^[[:space:]]*FLEET_WEB_UPGRADE_ENABLED[[:space:]]*=//p' "$config" | tail -1) != 1 ]]; then
+    web_error="网页升级已禁用"; fail "Web upgrade disabled"
+  fi
+  case $reason in
+    expired) web_error="请求已过期或时间戳无效"; fail "Expired request";;
+    older) web_error="目标版本必须高于当前版本"; fail "Release is not newer";;
+    ok) ;;
+    *) fail "Invalid web request";;
+  esac
+  [[ $target =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag"
+  web_status validating
+fi
+[[ -f $prefix/installed && -f $prefix/installer-owned && -f $config && -d $current && -f $helper ]] || fail "A completed native Farhelm installation is required"
+# Do not accidentally protect a stale database after a custom data relocation.
+if grep -Eq '^[[:space:]]*FLEET_DATA_DIR=' "$config"; then
+  configured=$(sed -n 's/^[[:space:]]*FLEET_DATA_DIR=//p' "$config" | tail -1)
+  [[ $configured == "$data" || $configured == "\"$data\"" || $configured == "'$data'" ]] || fail "Unsupported FLEET_DATA_DIR. Expected $data"
+fi
+case $(uname -m) in
+  x86_64) arch=x64; machine=x86_64;;
+  aarch64|arm64) arch=arm64; machine=aarch64;;
+  *) fail "Unsupported architecture";;
+esac
 backup_helper=$work/backup.mjs
 install -m 644 "$helper" "$backup_helper"
 if ((rollback)); then
@@ -183,6 +237,20 @@ fetch() {
   as_farhelm curl -q --fail --silent --show-error --location --retry 3 --connect-timeout 20 --max-time 600 --proto '=https' --proto-redir '=https' "$@"
 }
 install -m 755 "$0" "$work/updater"
+install -m 644 "$web_helper" "$helpers/upgrade-units.sh" "$work/"
+if ((web)); then
+  web_error="无法确认目标是官方最新正式版，请稍后重新检查"
+  # Do not trust the API cache, the request, redirect targets or a local ref.
+  for endpoint in "tags/$target" latest; do
+    as_farhelm curl -q --fail --silent --show-error --proto '=https' --max-time 10 --max-filesize 2097152 \
+      -H 'Accept: application/vnd.github+json' -A farhelm-server \
+      "https://api.github.com/repos/rgsix/farhelm/releases/$endpoint" |
+      as_farhelm "$node" "$web_helper" release "$target" || fail "Official release verification failed"
+  done
+  ref=refs/tags/$target
+  web_error="下载或解压正式版失败"
+  web_status downloading
+fi
 install -d -m 700 -o farhelm "$build"
 auth=${GH_TOKEN:-${GITHUB_TOKEN:-}}
 unset GH_TOKEN GITHUB_TOKEN
@@ -213,6 +281,7 @@ fi
 # and its matching helper available in the release as well.
 as_farhelm install -m 755 "$work/updater" "$build/deploy/server/upgrade.sh"
 as_farhelm install -m 644 "$backup_helper" "$build/deploy/server/upgrade-backup.mjs"
+as_farhelm install -m 644 "$work/upgrade-web.mjs" "$work/upgrade-units.sh" "$build/deploy/server/"
 node_version=24.21.0
 runtime_ok() {
   as_farhelm "$1/bin/node" -e '
@@ -256,6 +325,12 @@ elif [[ -n $agent_binary ]]; then
   fail "--agent-binary requires an existing --manage-local Agent"
 fi
 
+if ((web)); then
+  web_error="下载包版本与正式版标签不一致"
+  [[ v$(installed_version "$build") == "$target" ]] || fail "Release version mismatch"
+  web_status building
+  web_error="构建新版失败，原服务保持运行"
+fi
 printf 'Building Server and Web as farhelm...\n'
 # shellcheck disable=SC2016
 as_farhelm env PATH="${node%/*}:/usr/bin:/bin" HOME="$build" npm_config_cache="$build/.npm-cache" bash -c '
@@ -273,17 +348,27 @@ as_farhelm env PATH="${node%/*}:/usr/bin:/bin" HOME="$build" npm_config_cache="$
 ' _ "$build"
 chown -hR root:root "$build"
 chmod -R a+rX,go-w "$build"
-version=$(as_farhelm "$node" -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1])).version' "$current/apps/server/package.json")
+if ((web)); then
+  [[ v$(installed_version "$build") == "$target" && $(installed_version "$current") == "$version" ]] || fail "Version changed during build"
+else
+  version=$(installed_version "$current")
+fi
 [[ $version =~ ^[a-zA-Z0-9.+_-]+$ ]] || fail "Invalid installed version"
 previous_digest=$(entry_digest "$current")
 [[ $previous_digest =~ ^[a-f0-9]{64}$ ]] || fail "Cannot verify the previous Server"
 if ((skip)); then printf 'Temporary backup only. Manual rollback will be unavailable.\n' >&2; fi
 name=pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-${work##*.}
+web_error="停服或离线备份失败"
+web_status backing_up
 printf 'Stopping Server for offline backup %s...\n' "$name"
 state=stopped
 systemctl stop farhelm.service
 digest=$(snapshot save < "$config")
 [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail "Backup failed"
+backup_dir=$name
+web_error="切换版本或重启服务失败"
+web_status restarting
+if ((!web)); then bash "$work/upgrade-units.sh" configure "$disable_web"; fi
 printf '{"previous_backup_dir":"%s/backups/%s","previous_version":"%s","upgraded_at":"%s","manifest_sha256":"%s","replace_runtime":%s,"previous_entry_sha256":"%s"}\n' \
   "$data" "$name" "$version" "$(date -u +%FT%TZ)" "$digest" "$replace_runtime" "$previous_digest" > "$work/rollback.json"
 if [[ -d $previous ]]; then mv "$previous" "$work/older"; fi
@@ -299,16 +384,21 @@ mv -f "$work/rollback.json" "$metadata"
 state=candidate
 start_server || fail "New Server failed to start or pass health checks. Rolling back."
 state=complete
-[[ -d /usr/local/bin ]] || install -d -m 755 /usr/local/bin
-mv -f "$backup_helper" "$prefix/upgrade-backup.mjs"
-backup_helper=$prefix/upgrade-backup.mjs
-install -m 755 -o root -g root "$work/updater" "$command_path.new"
-mv -f "$command_path.new" "$command_path"
+if ((!web)); then
+  # Only an explicit CLI upgrade may replace the root entry point and units.
+  [[ -d /usr/local/bin ]] || install -d -m 755 /usr/local/bin
+  mv -f "$backup_helper" "$prefix/upgrade-backup.mjs"
+  backup_helper=$prefix/upgrade-backup.mjs
+  mv -f "$work/upgrade-web.mjs" "$work/upgrade-units.sh" "$prefix/"
+  install -m 755 -o root -g root "$work/updater" "$command_path.new"
+  mv -f "$command_path.new" "$command_path"
+  bash "$prefix/upgrade-units.sh" activate
+fi
 if ((skip)); then
   rm -f "$metadata"
   snapshot discard
 else
-  snapshot prune
+  snapshot prune || printf 'Warning: could not prune older backups.\n' >&2
   printf 'Server healthy. Previous version: %s. Backup: %s/backups/%s\n' "$version" "$data" "$name"
 fi
 if [[ -f $work/agent ]]; then

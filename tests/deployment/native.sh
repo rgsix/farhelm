@@ -11,14 +11,19 @@ cleanup() {
 trap cleanup EXIT
 cd "$root"
 docker build -t "$image" -f tests/deployment/Dockerfile.systemd tests/deployment
-docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
-  --mount "type=bind,source=$root,target=/source,readonly" \
-  -p 127.0.0.1::8443 -p 127.0.0.1::8444 -p 127.0.0.1::2222 "$image" >/dev/null
-for ((attempt=0; attempt<60; attempt++)); do
-  if docker exec "$name" systemctl list-units >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-docker exec -e LANG=C.UTF-8 "$name" shellcheck /source/install.sh /source/deploy/server/upgrade.sh
+start_container() {
+  docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
+    --mount "type=bind,source=$root,target=/source,readonly" \
+    -p 127.0.0.1::8443 -p 127.0.0.1::8444 -p 127.0.0.1::2222 "$image" >/dev/null
+  for ((attempt=0; attempt<60; attempt++)); do
+    # Wait for boot-time tmpfiles cleanup before install.sh stages files in /tmp.
+    if docker exec "$name" systemctl is-active --quiet multi-user.target 2>/dev/null; then return; fi
+    sleep 1
+  done
+  return 1
+}
+start_container
+docker exec -e LANG=C.UTF-8 "$name" shellcheck /source/install.sh /source/deploy/server/upgrade.sh /source/deploy/server/upgrade-units.sh /source/tests/deployment/web-upgrade-native.sh
 docker exec "$name" bash /source/install.sh --source /source --host 127.0.0.1
 FARHELM_TEST_NATIVE_CONTAINER="$name" node tests/deployment/compose.mjs
 before=$(docker exec "$name" systemctl show farhelm --property=MainPID --value)
@@ -59,3 +64,8 @@ if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='failed_migration'").get(
 VERIFY
 echo "PASS: native Server upgrade, manual rollback and automatic migration rollback"
 UPGRADE
+docker exec "$name" bash /source/tests/deployment/web-upgrade-native.sh enabled
+docker rm -f "$name" >/dev/null
+start_container
+docker exec "$name" bash /source/install.sh --source /source --host 127.0.0.1 --no-web-upgrade
+docker exec "$name" bash /source/tests/deployment/web-upgrade-native.sh disabled

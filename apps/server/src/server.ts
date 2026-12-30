@@ -1,4 +1,5 @@
 import { registerTotp } from "./totp-api.js";
+import { registerServerUpgrade } from "./server-upgrade.js";
 import {
   AgentScriptIo,
   SshScriptIo,
@@ -1362,6 +1363,15 @@ export async function buildServer(config: ServerConfig) {
     availableStorage,
     changed: accessChanged,
     issueSession,
+  });
+  registerServerUpgrade(app, {
+    store,
+    admin,
+    rate,
+    availableStorage,
+    confirmTotp: totp.confirmTotp,
+    webUpgradeEnabled: config.webUpgradeEnabled,
+    releaseFetcher: config.releaseFetcher,
   });
   app.post("/api/v1/login", async (req) => {
     const b = object(req.body);

@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "job": {
+    "v": 1,
+    "request_id": "65c0af5d-7eb7-40dd-b342-eed25c76fa73",
+    "state": "queued",
+    "from_version": "0.3.8",
+    "target_tag": "v0.3.9",
+    "target_version": "0.3.9",
+    "to_version": null,
+    "backup_dir": null,
+    "error": null,
+    "requested_at": 1798651100000,
+    "updated_at": 1798651100000,
+    "finished_at": null
+  }
+}

@@ -56,6 +56,20 @@ The following routes require an interactive session, use `Cache-Control: no-stor
 
 TOTP uses [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) with a 160-bit secret, SHA-1, six digits and 30-second steps. The provisioning URI uses issuer `Farhelm` and unpadded Base32. The server permits one adjacent step on each side and accepts only steps newer than the last accepted step, including activation. Verification and session issuance commit atomically. The credential is encrypted with the existing credentials key and user-bound associated data. Keep that key with secured deployment backups. Each set of eight recovery codes is shown only at issuance. Only salted keyed hashes are stored. Audit events include `user.login_mfa_required`, `user.login`, `user.login_failed`, `user.totp_status`, `user.totp_setup`, `user.totp_enabled`, `user.totp_disabled`, `user.totp_recovery_rotated`, `user.totp_reset` and `user.totp_failed`. Successful verification may record method `totp` or `recovery_code`. Audits exclude credentials, codes and challenge tokens.
 
+### 控制台更新
+
+以下三个接口仅限管理员，均不向 API Token 开放。所有时间均为 Unix 毫秒整数。响应遵循 [system-upgrade-response](contracts/v1/system-upgrade-response.schema.json) 及同目录的 `system-upgrade-*` 契约。
+
+- `GET /api/v1/system/upgrade` 返回 `{v:1,current_version,deployment_mode,web_upgrade_enabled,latest_release,job,watcher_stale}`。版本来自 Server 包，部署类型为 `native-systemd` 或 `other`。仅在显式启用且数据目录可写时允许提交。查询仅读取缓存和最近一次状态，未检查或无正式版时 `latest_release=null`，状态文件缺失或损坏时 `job=null`。排队超过 45 秒仍未接单时 `watcher_stale=true`。
+- `POST /api/v1/system/upgrade/check` 接收 `{v:1}`，实时检查 GitHub `rgsix/farhelm` 的 Latest Release，返回 `{v:1,current_version,latest_release,no_release}`。正式版包含 `tag, version, name, published_at, html_url, notes, checked_at, update_available`，其中 `notes` 最多 8192 字符，按纯文本展示。404、草稿、预发布或非正式标签返回 200、`latest_release=null` 和 `no_release=true`。上游错误或 10 秒超时返回 502 `RELEASE_CHECK_FAILED`。
+- `POST /api/v1/system/upgrade` 接收 `{v:1,target_tag,password,totp_code?}`，返回 200 和 `{v:1,job}`。仅接受交互登录，必须验证当前密码。已启用 2FA 时还需从未使用过的六位 TOTP，与登录共用防重放记录，不接受恢复码。目标必须是严格高于本机版本的最新正式版 `vX.Y.Z`，各段为无前导零的十进制整数。缓存缺失或超过 10 分钟时重新检查。每名管理员每分钟最多检查 6 次、提交 5 次，超限返回 429 `RATE_LIMIT`。
+
+密码错误返回 401 `INVALID_CREDENTIALS`，缺少验证码返回 400 `TOTP_CODE_REQUIRED`，错误或重放返回 401 `INVALID_TOTP_CODE`。非法标签返回 400 `INVALID_UPGRADE_TARGET`。409 包括 `WEB_UPGRADE_DISABLED`、`UPGRADE_ALREADY_IN_PROGRESS`、`UPGRADE_NOT_NEWER` 和 `UPGRADE_TARGET_MISMATCH`。二次验证失败记录 `system.upgrade_denied` 和 `reason`。提交前持久化 `system.upgrade_requested` 与 `request_id, from_version, target_tag`，不记录密码、验证码或令牌。审计写入失败返回 503 `AUDIT_STORAGE_FAILURE`，无法发布文件返回 503 `UPGRADE_STORAGE_FAILURE`。
+
+提交成功表示已排队。在数据目录的 `web-upgrade/` 内先原子写入 `status.json`，再发布 [request.json](contracts/v1/system-upgrade-trigger.schema.json)，只含 `request_id,target_tag,requested_at,requested_by`。触发器先消费文件，再独立核验开关、时效、版本和官方发布信息。排队超过 5 分钟可重新提交。执行中的状态超过 2 小时无更新可重试，实际执行仍受系统安装锁保护。
+
+任务含 `v, request_id, state, from_version, target_tag, target_version, to_version, backup_dir, error, requested_at, updated_at, finished_at`。正常顺序为 `queued → validating → downloading → building → backing_up → restarting → succeeded`。任一阶段失败为 `failed`，新版启动失败且旧版和数据恢复健康为 `rolled_back`。仅成功时 `to_version` 非空，仅终态有 `finished_at`。备份完成后 `backup_dir` 为目录名。受损请求的失败状态允许无法识别的版本和标签为空。短暂停服期间客户端应恢复轮询并核对请求 ID。
+
 ### Devices and tasks
 
 GET /api/v1/me -> user. GET /api/v1/devices -> {devices:[{id,name,control_online,private_data_reachable:null,business_healthy:boolean|null,last_seen,revoked_at,agent_version}]}. Business health is aggregated only from fresh enabled Agent-local probes; offline, expired, unsupported and unconfigured states remain null.

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/system-upgrade-queued.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "job": {
+      "$ref": "system-upgrade-response.schema.json#/$defs/job",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": true,
+        "request_id": true,
+        "state": {
+          "const": "queued"
+        },
+        "from_version": true,
+        "target_tag": true,
+        "target_version": true,
+        "to_version": true,
+        "backup_dir": true,
+        "error": true,
+        "requested_at": true,
+        "updated_at": true,
+        "finished_at": true
+      }
+    }
+  },
+  "required": [
+    "v",
+    "job"
+  ]
+}

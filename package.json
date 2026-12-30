@@ -9,6 +9,7 @@
     "dev:web": "bash scripts/dev-web.sh",
     "dev:tls:renew": "node scripts/dev-tls.mjs renew",
     "test:tls": "node --test tests/e2e/tls-renewal.test.mjs",
+    "test:contracts": "npm --prefix tests/contracts test",
     "test:tls:browser": "node tests/e2e/tls-renewal-browser.mjs",
     "dev:agent:container": "bash scripts/dev-agent-container.sh",
     "test:e2e": "node --import ./apps/server/node_modules/tsx/dist/loader.mjs --test tests/e2e/farhelm.test.ts",

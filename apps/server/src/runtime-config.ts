@@ -89,6 +89,7 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env) {
     webEnabled,
     webProtocol,
     dataDir: resolve(env.FLEET_DATA_DIR ?? "./data"),
+    webUpgradeEnabled: env.FLEET_WEB_UPGRADE_ENABLED === "1",
     adminUsername: env.FLEET_ADMIN_USER,
     adminPassword: env.FLEET_ADMIN_PASSWORD,
     testMode,

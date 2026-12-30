@@ -140,7 +140,13 @@ try {
     sshPort = Number(
       (await docker(["port", native, "2222/tcp"])).split(":").at(-1),
     );
-    await docker(["network", "create", network]);
+    const subnet = process.env.FARHELM_TEST_NATIVE_SUBNET;
+    await docker([
+      "network",
+      "create",
+      ...(subnet ? ["--subnet", subnet] : []),
+      network,
+    ]);
     await docker(["network", "connect", network, native]);
   } else {
     await compose("up", "-d", "--build", "--wait", "--wait-timeout", "90");

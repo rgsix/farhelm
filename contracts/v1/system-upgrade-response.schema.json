@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/system-upgrade-response.schema.json",
+  "$defs": {
+    "tag": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "$ref": "system-upgrade-response.schema.json#/$defs/tag"
+        },
+        "version": {
+          "$ref": "system-upgrade-response.schema.json#/$defs/version"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "published_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "html_url": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^https://github\\.com/rgsix/farhelm/releases/tag/v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "checked_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "update_available": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tag",
+        "version",
+        "name",
+        "published_at",
+        "html_url",
+        "notes",
+        "checked_at",
+        "update_available"
+      ]
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9-]{8,64}$"
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "validating",
+            "downloading",
+            "building",
+            "backing_up",
+            "restarting",
+            "succeeded",
+            "rolled_back",
+            "failed"
+          ]
+        },
+        "from_version": {
+          "anyOf": [
+            {
+              "$ref": "system-upgrade-response.schema.json#/$defs/version"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_tag": {
+          "anyOf": [
+            {
+              "$ref": "system-upgrade-response.schema.json#/$defs/tag"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_version": {
+          "anyOf": [
+            {
+              "$ref": "system-upgrade-response.schema.json#/$defs/version"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_version": {
+          "anyOf": [
+            {
+              "$ref": "system-upgrade-response.schema.json#/$defs/version"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backup_dir": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 256
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requested_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "request_id",
+        "state",
+        "from_version",
+        "target_tag",
+        "target_version",
+        "to_version",
+        "backup_dir",
+        "error",
+        "requested_at",
+        "updated_at",
+        "finished_at"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "queued",
+                  "validating",
+                  "downloading",
+                  "building",
+                  "backing_up",
+                  "restarting"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "finished_at": {
+                "type": "null"
+              },
+              "error": {
+                "type": "null"
+              },
+              "to_version": {
+                "type": "null"
+              },
+              "from_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              },
+              "target_tag": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/tag"
+              },
+              "target_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "succeeded"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "finished_at": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              },
+              "error": {
+                "type": "null"
+              },
+              "to_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              },
+              "from_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              },
+              "target_tag": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/tag"
+              },
+              "target_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "rolled_back",
+                  "failed"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "finished_at": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              },
+              "error": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to_version": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "rolled_back"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "from_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              },
+              "target_tag": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/tag"
+              },
+              "target_version": {
+                "$ref": "system-upgrade-response.schema.json#/$defs/version"
+              },
+              "backup_dir": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "current_version": {
+      "$ref": "system-upgrade-response.schema.json#/$defs/version"
+    },
+    "latest_release": {
+      "anyOf": [
+        {
+          "$ref": "system-upgrade-response.schema.json#/$defs/release"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deployment_mode": {
+      "enum": [
+        "native-systemd",
+        "other"
+      ]
+    },
+    "web_upgrade_enabled": {
+      "type": "boolean"
+    },
+    "job": {
+      "anyOf": [
+        {
+          "$ref": "system-upgrade-response.schema.json#/$defs/job"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "watcher_stale": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "current_version",
+    "latest_release",
+    "deployment_mode",
+    "web_upgrade_enabled",
+    "job",
+    "watcher_stale"
+  ]
+}

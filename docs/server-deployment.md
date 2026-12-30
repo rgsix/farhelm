@@ -70,12 +70,34 @@ sudo farhelm-upgrade --agent-binary ./farhelm-agent-linux-x86_64
 
 1. 升级器以 `farhelm` 账号在 `/opt/farhelm/.upgrade.*` 下载、检查 Node.js 24 并构建 Server 和 Web。需要更换运行时时先核对官方 SHA-256。下载、校验或构建失败会清理暂存目录，运行中的服务不受影响。
 2. 构建成功后停止 `farhelm.service`。随带的 Node.js 使用 SQLite 备份接口保存主库和存在的历史库，复制设备身份、账号、2FA、密钥、证书、录制等数据及 `server.env` 副本，生成 `backup-manifest.json`。无需安装 Python。备份失败会重新启动原服务。
-3. 新程序切换到 `/opt/farhelm/current`，原程序保留在 `previous`。新版启动失败或 30 秒内未通过健康检查时，自动停服，校验并恢复升级前快照和程序，重启旧版并复查健康。命令仍返回失败，可用 `sudo journalctl -u farhelm` 排查。升级与回滚均不会改写 `/etc/farhelm/server.env`。
+3. 新程序切换到 `/opt/farhelm/current`，原程序保留在 `previous`。新版启动失败或 30 秒内未通过健康检查时，自动停服，校验并恢复升级前快照和程序，重启旧版并复查健康。命令仍返回失败，可用 `sudo journalctl -u farhelm` 排查。命令行升级可补齐或显式关闭网页更新开关，保留其他环境配置。回滚不覆盖当前 `/etc/farhelm/server.env`。
 4. 如果通过 `--manage-local` 安装了本机 Agent，可显式传 `--agent-binary`。使用 `--source` 时也会查找源码根目录或 `.dev/agent-dist/` 中的 `farhelm-agent-linux-x86_64`、`farhelm-agent-linux-aarch64` 以及 `agent/target/release/farhelm-agent`，只使用匹配架构的 Linux 文件。Server 健康后才会替换并重启本机 Agent。Agent 启动失败会恢复旧二进制并重启，Server 保持新版。没有匹配文件则维持 Agent 运行，可稍后在网页「Agent 升级」推送。
 
 快照保存在 `/var/lib/farhelm/backups/pre-upgrade-<UTC时间>-<随机后缀>`，目录为 `farhelm` 所有、权限 0700，默认保留最近五份。备份含敏感信息，请另做受控的异机备份。可选的 `--skip-backup` 仍会创建用于失败恢复的临时快照，成功后删除该快照，**此后无法手动回滚本次升级**。
 
 **手动回滚只支持上一版 Server，会丢弃上次升级以来的新增数据和设置**。如需保留这些变更，请先单独[备份](runbooks/recovery.md)。执行 `sudo farhelm-upgrade --rollback` 或 `sudo bash install.sh --rollback`。脚本在停服前检查 `previous` 和 `/opt/farhelm/rollback.json` 指向的配套快照，校验清单和各文件 SHA-256，恢复后验证服务健康。手动回滚不会降级本机 Agent。
+
+### 网页触发更新
+
+原生安装默认写入 `FLEET_WEB_UPGRADE_ENABLED=1`，并启用 `farhelm-upgrade.path`。首次安装或命令行升级时加 `--no-web-upgrade` 会写入 `0`，保留单元文件并关闭监听。Compose 和普通开发环境默认只可检查版本。使用受信任的 HTTPS 管理入口提交更新，先结束活跃终端并保留异机备份。
+
+已有机器使用本版 `farhelm-upgrade` 或 `install.sh --upgrade` 时会自动补齐缺失的开关和单元。升级器尊重显式的 `0` 和管理员对任一单元的 mask。**若机器上仍是未提供 `--from-web-request` 的旧升级器**，请从可信的新版源码目录运行一次 `sudo bash install.sh --upgrade --source .`，旧命令只会重新安装自身。网页升级不会用下载包里的脚本替换 root 入口。
+
+管理员须交互登录并再次输入当前密码。启用 2FA 后还要输入新的六位动态验证码，不能用恢复码或 API Token。网页只接受 `rgsix/farhelm` 最新且高于已安装版本的正式 Release 标签 `vX.Y.Z`，不支持分支、预发布、指定 URL、本地路径、跳过备份或更新 Agent。需要从主机访问 GitHub API、源码下载服务和 npm 仓库。私有源或自定义版本仍可由主机管理员使用命令行升级。
+
+服务端先写审计，再以 `farhelm` 身份把状态和请求依次发布到 `/var/lib/farhelm/web-upgrade/`。目录权限为 0700，文件权限为 0600。root 管理的 `farhelm-upgrade.path` 发现 `request.json` 后，独立启动一次性服务 `farhelm-upgrade.service`，只执行固定的 `/usr/local/bin/farhelm-upgrade --from-web-request`。服务账号没有 sudo，`farhelm.service` 保留原沙箱。能以该账号在数据目录写文件的进程也能发出触发请求，请保护该账号和数据目录。升级器会独立校验文件属主、类型、尺寸、字段和时间，复核 GitHub 指定标签与最新正式版，并校验包内版本。解析、下载、构建、备份和状态写入均由非 root 账号执行。
+
+检查任务可用以下命令。排队超过 45 秒时先检查监听器。请求超过 5 分钟失效，可重新提交。构建后服务会短暂中断，启动失败时自动恢复。快照不包含 `web-upgrade/`，以免恢复旧请求。若状态为 `failed` 且提示恢复未完成，先检查日志和备份，切勿连续重试。
+
+```bash
+sudo systemctl status farhelm-upgrade.path farhelm-upgrade.service
+sudo journalctl -u farhelm-upgrade.service -u farhelm.service -n 100
+sudo cat /var/lib/farhelm/web-upgrade/status.json
+```
+
+**关闭**时先确认没有正在执行的升级，执行 `sudo systemctl disable --now farhelm-upgrade.path`，用 `sudoedit /etc/farhelm/server.env` 将开关设为 `FLEET_WEB_UPGRADE_ENABLED=0`，再执行 `sudo systemctl restart farhelm`。关闭监听不会中断已经启动的升级。
+
+**恢复**前检查是否有未处理请求。仅在确实要恢复时解除管理员设置的 mask，并确认两个单元文件存在。若缺失，从可信源码执行上面的命令行升级。将开关设为 `FLEET_WEB_UPGRADE_ENABLED=1`，执行 `sudo systemctl restart farhelm` 和 `sudo systemctl enable --now farhelm-upgrade.path`。监听器会立即处理已有请求。
 
 ### 单机开箱纳管
 
@@ -203,13 +225,15 @@ v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页
 
 ## 验证
 
-`npm run test:server:upgrade` 检查升级、备份校验、失败恢复和本机 Agent 替换。
+`npm run test:server:upgrade` 检查升级、备份校验、失败恢复、本机 Agent 替换，以及网页更新的开关迁移、文件安全和版本限制。
 
 `npm run test:server:backup` 检查备份后重新初始化入口、HTTPS 启动、账号与历史录制、原 CA 签发能力及失败清理。`npm run test:server:bootstrap` 检查首次初始化、初始密码策略、CA 与账号持久化、HTTP 无证书启动、异常目录保护和中断恢复。`npm run test:server:compose` 使用隔离 Compose 项目和真实 sshd 检查网页/API、SSH 入口、终端录制及容器重建后的持久化；会清理测试项目和临时卷，不接触默认部署。
 
 `npm run test:server:bootstrap` 也会验证本机纳管的令牌、私有证书、Ed25519 注册、在线状态和参数校验。
 
 原生安装可用 `npm run test:server:native` 在一次性 Debian systemd 容器中复现：下载 Node、非 root 构建、实际安装、重启自启、连接录制、重复安装不重启及缓存清理。该测试容器为运行 systemd 使用 privileged，仅用于隔离测试，正式 Compose 不使用 privileged。测试依赖本机 Node 24+、项目 npm 依赖和 `farhelm-sshd-test:local` 测试镜像（可从 `tests/e2e/ssh-target/Dockerfile` 构建）。
+
+该测试还会在升级服务的挂载命名空间内用本地 Release 替身验证自动触发、构建、离线备份及故障回滚，再用新容器验证 `--no-web-upgrade`。测试仍需从网络下载 Node 和 npm 依赖。Docker 默认地址池耗尽时，可设置 `FARHELM_TEST_NATIVE_SUBNET` 为一个未占用的私有 CIDR，仅用于本次测试的临时网络。
 
 如需同时验证真实 Agent，可在上述集成测试命令前设置 `FARHELM_TEST_AGENT_BIN=/绝对路径/farhelm-agent-linux-aarch64`（或与 Docker 主机架构匹配的 x86_64 包）。直接复用发布包，不重建 Rust 缓存。
 

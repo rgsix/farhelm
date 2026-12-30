@@ -20,6 +20,94 @@ const read = (name) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
 const base = "https://fleet.local/contracts/v1/";
 const fixtures = read("fixtures/manifest.json");
 
+test("system upgrades accept only stable targets and bounded job states", () => {
+  const sample = (name) =>
+    read("fixtures/valid/system-upgrade-" + name + ".json");
+  for (const kind of ["request", "trigger"]) {
+    const check = getValidator("system-upgrade-" + kind);
+    for (const target_tag of [
+      "main",
+      "v1.2.3-beta",
+      "1.2.3",
+      "v01.2.3",
+      "--skip-backup",
+      "v1.2.3/..",
+      "https://example.org",
+    ]) {
+      assert.equal(check({ ...sample(kind), target_tag }), false);
+    }
+    for (const key of ["source", "url", "agent_binary", "skip_backup"]) {
+      assert.equal(check({ ...sample(kind), [key]: true }), false);
+    }
+  }
+  const response = sample("response");
+  const { job } = response;
+  const finished_at = job.updated_at + 5;
+  for (const state of [
+    "validating",
+    "downloading",
+    "building",
+    "backing_up",
+    "restarting",
+  ]) {
+    assertValid("system-upgrade-response", {
+      ...response,
+      job: { ...job, state },
+    });
+  }
+  for (const state of ["failed", "rolled_back", "succeeded"]) {
+    const terminal = {
+      ...job,
+      state,
+      finished_at,
+      updated_at: finished_at,
+      to_version: state === "succeeded" ? job.target_version : null,
+      backup_dir: state === "failed" ? null : "pre-upgrade-test",
+      error: state === "succeeded" ? null : "升级失败",
+    };
+    assertValid("system-upgrade-response", { ...response, job: terminal });
+    assert.equal(
+      validate("system-upgrade-queued", { v: 1, job: terminal }),
+      false,
+    );
+    assert.equal(
+      validate("system-upgrade-response", {
+        ...response,
+        job: { ...terminal, finished_at: null },
+      }),
+      false,
+    );
+  }
+  assertValid("system-upgrade-check-response", {
+    v: 1,
+    current_version: response.current_version,
+    latest_release: null,
+    no_release: true,
+  });
+  assert.equal(
+    validate("system-upgrade-check-response", {
+      ...sample("check-response"),
+      no_release: true,
+    }),
+    false,
+  );
+  assert.equal(
+    validate("system-upgrade-request", {
+      ...sample("request"),
+      totp_code: "ABCD-EFGH",
+    }),
+    false,
+  );
+  const audit = read("fixtures/valid/audit-system-upgrade-requested.json");
+  assert.equal(
+    validate("audit", {
+      ...audit,
+      detail: { ...audit.detail, password: "never" },
+    }),
+    false,
+  );
+});
+
 for (const fixture of fixtures) {
   test(`${fixture.valid ? "accept" : "reject"} ${fixture.path}`, () => {
     const data = read("fixtures/" + fixture.path);
