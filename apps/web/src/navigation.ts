@@ -23,6 +23,7 @@ export const detailPages = [
   "network-records",
   "processes",
   "services",
+  "docker",
   "files",
   "workbench",
   "activity",

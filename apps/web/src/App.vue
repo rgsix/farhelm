@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { fileTaskLabel } from "./files";
 import { resetFiles } from "./file-queue";
+import { dockerTitle, dockerOutcome } from "./docker";
 import { actionLabels } from "./services";
 import {
   computed,
@@ -2136,17 +2137,19 @@ onBeforeUnmount(() => {
                                 ? fileTaskLabel(task.action) +
                                   " · " +
                                   formatBytes(task.size)
-                                : task.action === "service.control"
-                                  ? actionLabels[task.operation] +
-                                    " · " +
-                                    task.unit
-                                  : task.action === "process.signal"
-                                    ? (task.signal === "Term"
-                                        ? "请求结束"
-                                        : "强制结束") +
-                                      " · PID " +
-                                      task.pid
-                                    : task.argv.join(" ")
+                                : task.action === "docker.container"
+                                  ? dockerTitle(task)
+                                  : task.action === "service.control"
+                                    ? actionLabels[task.operation] +
+                                      " · " +
+                                      task.unit
+                                    : task.action === "process.signal"
+                                      ? (task.signal === "Term"
+                                          ? "请求结束"
+                                          : "强制结束") +
+                                        " · PID " +
+                                        task.pid
+                                      : task.argv.join(" ")
                             }}</strong
                             ><small class="mono">{{ task.task_id }}</small>
                           </button>
@@ -2162,7 +2165,19 @@ onBeforeUnmount(() => {
                           /></small>
                         </td>
                         <td>
-                          <StatusBadge :status="task.status" /><small
+                          <StatusBadge :status="task.status" />
+                          <small
+                            v-if="
+                              task.action === 'docker.container' && task.result
+                            "
+                            class="block muted"
+                            >{{
+                              task.status === "UNKNOWN"
+                                ? "请核对容器状态"
+                                : dockerOutcome(task)
+                            }}</small
+                          >
+                          <small
                             v-if="
                               task.cancel_requested &&
                               !terminalStates.has(task.status)

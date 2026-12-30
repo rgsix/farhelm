@@ -111,6 +111,13 @@ function browse(path: string, mount: boolean) {
   locationHint.value = { path, mount };
   emit("navigate", "files");
 }
+const DockerPanel = defineAsyncComponent(() => import("./DockerPanel.vue"));
+const canDocker = computed(
+  () =>
+    !props.device.revoked_at &&
+    hasPermission(props.user, "devices.read", props.device.id) &&
+    hasPermission(props.user, "docker.read", props.device.id),
+);
 const ServicePanel = defineAsyncComponent(() => import("./ServicePanel.vue"));
 const canServices = computed(
   () =>
@@ -231,6 +238,13 @@ const pages = computed(
         icon: "services" as IconName,
         group: "runtime",
         visible: canServices.value,
+      },
+      {
+        id: "docker",
+        label: "Docker",
+        icon: "container" as IconName,
+        group: "runtime",
+        visible: canDocker.value,
       },
       {
         id: "files",
@@ -569,6 +583,14 @@ onBeforeUnmount(() => {
         @processes="fromService"
         @task="emit('task', $event)"
         @audit="emit('audit', $event)"
+      />
+      <DockerPanel
+        v-if="tab === 'docker' && ready && canDocker"
+        :key="JSON.stringify([user.id, device.id, device.connection_kind])"
+        :device="device"
+        :user="user"
+        @task="emit('task', $event)"
+        @files="browse($event, false)"
       />
       <ProcessPanel
         v-if="tab === 'processes' && ready && canInspect"

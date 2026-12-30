@@ -325,6 +325,7 @@ export class ApiClient {
       throw new ApiError(
         `${hints[response.status] ?? `API 请求失败 (${response.status})`}${reason ? `：${reason.slice(0, 240)}` : ""}`,
         response.status,
+        reason || undefined,
       );
     }
     return response;

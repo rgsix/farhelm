@@ -40,6 +40,7 @@ export function hasPermission(
           permission !== "network.manage") ||
         permission.startsWith("alerts.") ||
         permission.startsWith("files.") ||
+        permission.startsWith("docker.") ||
         permission.startsWith("services.") ||
         permission === "logs.read" ||
         permission.startsWith("processes.") ||

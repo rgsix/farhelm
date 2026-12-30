@@ -787,7 +787,11 @@ onBeforeUnmount(() => {
                     @change="permissionChanged"
                   /><span
                     >{{ permission.label
-                    }}<small>{{ permission.description }}</small></span
+                    }}<small>{{ permission.description }}</small>
+                    <small v-if="permission.id === 'docker.manage'"
+                      >进入工作区需「查看
+                      Docker」，查看回执需「查看本人任务」。</small
+                    ></span
                   ></label
                 >
               </fieldset>

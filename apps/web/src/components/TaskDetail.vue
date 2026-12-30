@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dockerTitle, dockerOutcome } from "../docker";
 import { fileTaskLabel } from "../files";
 import { computed, ref, watch } from "vue";
 import type { Task, User } from "../api/types";
@@ -138,6 +139,26 @@ async function readOutput(stream: "stdout" | "stderr") {
       <dd v-if="task.status === 'UNKNOWN'">
         操作可能已生效。请检查目标目录和原任务回执，避免重复提交。
       </dd>
+    </dl>
+    <dl v-else-if="task.action === 'docker.container'" class="detail-grid">
+      <dt>Docker 操作</dt>
+      <dd>{{ dockerTitle(task) }}</dd>
+      <dt>容器 ID</dt>
+      <dd class="mono">{{ task.container_id }}</dd>
+      <dt>设备</dt>
+      <dd>{{ task.device_name || task.device_id }}</dd>
+      <dt>操作人</dt>
+      <dd>{{ task.actor_username || task.actor_id }}</dd>
+      <dt>任务 ID</dt>
+      <dd class="mono">{{ task.task_id }}</dd>
+      <dt>提交时间</dt>
+      <dd>{{ formatTime(task.created_at) }}</dd>
+      <dt>操作结果</dt>
+      <dd :class="{ 'text-danger': task.status === 'UNKNOWN' }">
+        {{ dockerOutcome(task) }}
+      </dd>
+      <dt>结束时间</dt>
+      <dd>{{ formatTime(task.result?.finished_at) }}</dd>
     </dl>
     <dl v-else-if="task.action === 'service.control'" class="detail-grid">
       <dt>服务操作</dt>

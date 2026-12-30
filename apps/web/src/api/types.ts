@@ -271,6 +271,18 @@ export type Task = {
         | null;
     }
   | {
+      action: "docker.container";
+      container_id: string;
+      operation: import("../docker").DockerOperation;
+      force?: boolean;
+      result:
+        | (Pick<
+            TaskResult,
+            "status" | "started_at" | "finished_at" | "audit_complete"
+          > & { docker_result: keyof typeof import("../docker").dockerResults })
+        | null;
+    }
+  | {
       action: "service.control";
       unit: string;
       operation: import("../services").Action;
@@ -428,6 +440,8 @@ export type Permission =
   | "files.backup"
   | "files.restore"
   | "files.purge"
+  | "docker.read"
+  | "docker.manage"
   | "services.read"
   | "services.restart"
   | "services.manage"

@@ -1,6 +1,7 @@
 import type { AuditEntry } from "./api/types";
 import { actionLabels, serviceResults, type Action } from "./services";
 import { outcomeLabels, type ProcessOutcome } from "./processes";
+import { dockerOperations, dockerKinds, dockerResults } from "./docker";
 import { formatTime, statusLabels } from "./model";
 
 export const auditActionLabels: Record<string, string> = {
@@ -52,6 +53,9 @@ export const auditActionLabels: Record<string, string> = {
   "file.denied": "文件访问被拒绝",
   "file.transfer": "文件传输",
   "file.read": "访问目录或文件",
+  "docker.read": "查看 Docker",
+  "docker.requested": "提交 Docker 容器操作",
+  "docker.unconfirmed": "Docker 容器操作结果未确认",
   "service.requested": "提交服务操作",
   "service.unconfirmed": "服务操作结果未确认",
   "service.logs": "读取服务日志",
@@ -217,6 +221,10 @@ const labels: Record<string, string> = {
   permissions: "权限",
   description: "说明",
   operation: "操作",
+  container_id: "容器 ID",
+  kind: "类型",
+  force: "强制删除",
+  docker_result: "Docker 操作结果",
   group_id: "设备组 ID",
   changed_count: "变更数量",
   server_url: "平台地址",
@@ -316,6 +324,8 @@ const values: Record<string, string> = {
   acme: "公共 CA",
   manual: "手动配置",
   "devices.read": "查看设备",
+  "docker.read": "查看 Docker",
+  "docker.manage": "管理 Docker",
   "services.read": "查看服务",
   "services.restart": "重启服务",
   "services.manage": "管理服务",
@@ -399,6 +409,19 @@ function format(key: string, value: unknown): string {
       : value
     : String(value);
 }
+function dockerField(entry: AuditEntry, key: string, value: unknown) {
+  const labels: Record<string, string> | undefined =
+    key === "docker_result"
+      ? dockerResults
+      : entry.action === "docker.read" && key === "kind"
+        ? dockerKinds
+        : entry.action === "docker.requested" && key === "operation"
+          ? dockerOperations
+          : undefined;
+  if (labels && typeof value === "string" && Object.hasOwn(labels, value))
+    return labels[value];
+  return format(key, value);
+}
 export function auditFields(entry: AuditEntry) {
   const detail = object(entry.detail);
   const fields: { label: string; value: string }[] = [];
@@ -407,7 +430,7 @@ export function auditFields(entry: AuditEntry) {
       if (key === "changes" || key === "payload") continue;
       fields.push({
         label: (labels[key] ?? key) + suffix,
-        value: format(key, value),
+        value: dockerField(entry, key, value),
       });
     }
   };
@@ -419,6 +442,19 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (entry.action === "docker.read")
+    return [dockerField(entry, "kind", detail.kind), detail.container_id]
+      .filter(Boolean)
+      .join(" · ");
+  if (entry.action === "docker.requested")
+    return (
+      (detail.force ? "强制" : "") +
+      dockerField(entry, "operation", detail.operation) +
+      "容器 · " +
+      detail.container_id
+    );
+  if (typeof payload.docker_result === "string")
+    return dockerField(entry, "docker_result", payload.docker_result);
   if (entry.action.startsWith("file.")) {
     const labels: Record<string, string> = {
       list: "查看目录",
@@ -515,6 +551,7 @@ export function auditSummary(entry: AuditEntry): string {
   );
 }
 export function auditOutcome(entry: AuditEntry): string {
+  if (entry.action === "docker.unconfirmed") return "结果不确定";
   if (entry.action === "api_token.request") {
     const code = Number(object(entry.detail).status_code);
     return code >= 400 ? `失败 / 拒绝（${code}）` : `成功（${code}）`;
