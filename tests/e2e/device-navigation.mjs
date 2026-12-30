@@ -152,7 +152,10 @@ try {
   await expect
     .poll(() => requests.filter((p) => p === "/devices/one").length)
     .toBe(1);
-  assert.deepEqual(requests, ["/me", "/devices/one"]);
+  // The global bell can poll once during this ten-second detail refresh.
+  const detailRequests = requests.filter((path) => path !== "/notifications");
+  assert.ok(requests.length - detailRequests.length <= 1);
+  assert.deepEqual(detailRequests, ["/me", "/devices/one"]);
   await page.getByRole("button", { name: "健康检查", exact: true }).click();
   await expect(
     page.getByRole("dialog", { name: "健康检查：一号服务器" }),
@@ -244,7 +247,7 @@ try {
         passed: true,
         checks: [
           "overview polls counts including tasks older than the last 500, without task payloads",
-          "detail timer fetches only me and selected device",
+          "detail timer fetches only me and selected device alongside the global notification poll",
           "health and network shortcuts",
           "back/forward across devices",
           "reload restores detail without full list",
