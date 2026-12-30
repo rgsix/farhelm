@@ -24,7 +24,7 @@ const host = "127.0.0.1";
 if (process.send && process.argv[2] === "server") {
   const [options] = await once(process, "message");
   const service = await buildServer(options);
-  if (options.deviceTokenTtlMs) {
+  if (options.deviceTokenTtlMs || process.argv[3] === "fleet") {
     // Count real HTTPS attempts only. The injected requests merely fill this
     // disposable instance's loopback challenge budget, without issuing keys.
     let limited = 0,
@@ -74,11 +74,14 @@ async function run() {
     process.env.FLEET_AGENT_BIN || "agent/target/release/farhelm-agent",
   );
   const selection = process.argv[2] ?? "all";
-  assert.ok(["network", "restart", "renewal", "all"].includes(selection));
+  assert.ok(
+    ["network", "restart", "renewal", "fleet", "all"].includes(selection),
+  );
   const root = mkdtempSync(join(tmpdir(), "fh-recovery-")),
     tls = join(root, "tls"),
     dataDir = join(root, "data");
   const password = randomUUID(),
+    agents = new Set(),
     pairs = new Set(),
     terminals = [];
   let stopped = false,
@@ -171,7 +174,7 @@ async function run() {
     });
   }
   async function startServer() {
-    server = fork(new URL(import.meta.url), ["server"], {
+    server = fork(new URL(import.meta.url), ["server", selection], {
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     const listening = once(server, "message", {
@@ -190,20 +193,21 @@ async function run() {
       await call("/login", { username: "admin", password }, "POST", null)
     ).access_token;
   }
-  function startAgent(ticket) {
+  function startAgent(ticket, name = "recovery") {
     agent = spawn(binary, [], {
       stdio: "ignore",
       env: {
         PATH: process.env.PATH,
         HOME: root,
         TOKIO_WORKER_THREADS: "2",
-        FLEET_DEVICE_NAME: "recovery",
-        FLEET_STATE_DIR: join(root, "state"),
+        FLEET_DEVICE_NAME: name,
+        FLEET_STATE_DIR: join(root, "state-" + name),
         FLEET_SERVER_URL: "https://" + host + ":" + relay.address().port,
         FLEET_CA_CERT: join(tls, "ca.crt"),
         ...(ticket ? { FLEET_ENROLLMENT_TOKEN: ticket } : {}),
       },
     });
+    agents.add(agent);
   }
   async function stop(child, signal) {
     if (!child || child.exitCode !== null || child.signalCode) return;
@@ -309,14 +313,106 @@ async function run() {
     };
   }
 
-  async function renewal(ticket) {
-    async function sample(action = "stats") {
-      const response = once(server, "message", {
-        signal: AbortSignal.timeout(5000),
+  async function sample(action = "stats") {
+    const response = once(server, "message", {
+      signal: AbortSignal.timeout(5000),
+    });
+    server.send(action);
+    return (await response)[0];
+  }
+  async function fleet(first) {
+    const count = 50;
+    const onlineIds = async () =>
+      (await call("/devices?limit=50")).devices
+        .filter((d) => d.control_online && d.terminal_available)
+        .map((d) => d.id)
+        .sort();
+    let expected;
+    await step("enroll-50", async () => {
+      for (let n = 0; n < count; n++) {
+        if (n) await sleep(1700);
+        const ticket = n
+          ? (await call("/enrollment-tokens", { v: 1, ttl_seconds: 600 }))
+              .enrollment_token
+          : first;
+        startAgent(ticket, "fleet-" + n);
+      }
+      expected = await until(
+        async () => {
+          const ids = await onlineIds();
+          return ids.length === count && ids;
+        },
+        120000,
+        500,
+      );
+      assert.equal(new Set(expected).size, count);
+      device_id = expected[0];
+      const snapshot = await sample();
+      assert.equal(snapshot.connected, count);
+      assert.equal(snapshot.disconnected, 0);
+      return snapshot;
+    });
+    // Keep initial enrollment traffic out of the reconnect budget.
+    await sleep(61000);
+    const s = await terminal();
+    const confirm = await command(3);
+    await step("simultaneous-cut", async () => {
+      cut();
+      const at = performance.now();
+      await sleep(10000);
+      assert.equal((await onlineIds()).length, 0);
+      const down = await sample();
+      assert.equal(down.disconnected, count);
+      const begin = performance.now();
+      stopped = false;
+      const ids = await until(
+        async () => {
+          const live = await onlineIds();
+          return live.length === count && live;
+        },
+        90000,
+        250,
+      );
+      assert.deepEqual(ids, expected);
+      const recovery_ms = Math.round(performance.now() - begin);
+      s.input("printf '\\136AFTER\\136%s\\136\\n' \"$$\"\r");
+      await until(() => s.text.includes("^AFTER^" + s.pid + "^"));
+      s.input("exit\r");
+      await until(() => s.closed);
+      assert.equal(s.closed.audit_complete, true);
+      return {
+        outage_ms: Math.round(begin - at),
+        recovery_ms,
+        same_devices: ids.length,
+        same_shell: true,
+        ...(await confirm("SUCCEEDED")),
+      };
+    });
+    await step("past-first-token-expiry", async () => {
+      const start = Date.now();
+      await sleep(310000);
+      assert.deepEqual(await onlineIds(), expected);
+      const snapshot = await sample();
+      assert.equal(snapshot.connected, 2 * count);
+      assert.equal(snapshot.disconnected, count);
+      assert.ok(snapshot.authenticated >= 3 * count);
+      const history = new DatabaseSync(join(dataDir, "metrics.sqlite"), {
+        readOnly: true,
       });
-      server.send(action);
-      return (await response)[0];
-    }
+      try {
+        const resumed_samples = history
+          .prepare(
+            "SELECT count(DISTINCT device) n FROM samples WHERE kind='host' AND grain=15000 AND at>=?",
+          )
+          .get(start).n;
+        assert.equal(resumed_samples, count);
+        return { ...snapshot, resumed_samples };
+      } finally {
+        history.close();
+      }
+    });
+  }
+  async function renewal(ticket) {
     await step("cold-auth-throttled", async () => {
       await sample("fill");
       const start = performance.now();
@@ -460,7 +556,8 @@ async function run() {
       v: 1,
       ttl_seconds: 600,
     });
-    if (selection === "renewal") await renewal(enrollment_token);
+    if (selection === "fleet") await fleet(enrollment_token);
+    else if (selection === "renewal") await renewal(enrollment_token);
     else {
       startAgent(enrollment_token);
       await online();
@@ -477,13 +574,15 @@ async function run() {
     cut();
     relay.close();
     for (const s of terminals) s.ws.terminate();
-    for (const child of [agent, server]) {
-      try {
-        await stop(child, "SIGTERM");
-      } catch {
-        child?.kill("SIGKILL");
-      }
-    }
+    await Promise.all(
+      [...agents, server].map(async (child) => {
+        try {
+          await stop(child, "SIGTERM");
+        } catch {
+          child?.kill("SIGKILL");
+        }
+      }),
+    );
     rmSync(root, { recursive: true, force: true });
   }
 }

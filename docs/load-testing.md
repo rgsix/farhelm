@@ -58,6 +58,7 @@ npm run test:load:reconnect -- --count=50 --warmup=15 --duration=90
 npm run test:load:reconnect -- --count=500 --warmup=15 --duration=600
 npm run test:load:recovery
 npm run test:load:recovery -- renewal
+npm run test:load:recovery -- fleet
 npm run test:load:pressure
 npm run test:load:web -- --background
 ```
@@ -65,6 +66,7 @@ npm run test:load:web -- --background
 - `reconnect` 使用协议模拟器，强制关闭全部 WSS，停 10 秒后允许同一出口的全部连接同时重试。`recovery_ms` 是到全部连接重新协商采样的耗时，`recovery_limited` 只统计这段时间。恢复后继续测量，检查掉线、续期、应收和实际送达样本。
 - `recovery` 使用真实 Linux Release Agent、临时 TLS 服务和回环 TCP 中继。分别切断 10 秒、连续抖动四次、断开超过 60 秒，检查保留的 shell PID、审计原因与释放。重启 Agent，强制终止其 Worker，正常和强制终止服务端。通过同一个幂等键、任务号、终态和文件落盘次数核对结果。可传 `network` 或 `restart` 分开执行。
 - `renewal` 使用单独的 80 秒测试凭据，通过本实例内部请求占满认证窗口。核对初次受限后的接入、续期受限期间的任务和原凭据到期后的连通性。正常凭据仍为 300 秒。
+- `fleet` 逐台注册 50 个非 root Linux Agent，等首次注册限流窗口结束，再用同一中继中断全部控制连接 10 秒。核对 50 个原设备 ID、1 个保留终端、运行中任务及审计。重新连齐后再观察 310 秒，覆盖默认凭据到期点，核对认证、断开次数及每台的恢复采样。
 - `pressure` 要求非 root 隔离 Linux 容器，启动时额外挂载 `--tmpfs /pressure:rw,size=256m,mode=1777`。仅允许空的 192–320 MiB 专用 tmpfs，切勿指向数据盘。使用真实 SQLite 写锁、Worker 终止、预留空间、触发器拒写及主库只读，验证过载响应、审计和告警事务回滚、明确的丢弃与未确认计数及故障解除后的恢复。
 - `web -- --background` 需要 Playwright 对应版本的完整 Chromium。使用独立临时配置，在真实空白标签页前置后检查原页 `document.hidden`，每分钟复核，30 分钟统计后台 API 请求。回到前台要求 5 秒内取得新的运行状态。证书仅用于临时回环服务。
 
