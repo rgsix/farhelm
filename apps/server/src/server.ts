@@ -201,6 +201,10 @@ const readPem = (x: string | Buffer) =>
     : x.includes("-----BEGIN ")
       ? Buffer.from(x)
       : readFileSync(x);
+function terminalReady(c: Connection | undefined) {
+  return !!c?.terminal && (!c.terminalResumeId || c.terminalResumeReady);
+}
+
 export async function buildServer(config: ServerConfig) {
   let { deviceAccess, webEnabled, webProtocol, agentEnabled, localAdmin, tls } =
     deployment(config);
@@ -1145,10 +1149,7 @@ export async function buildServer(config: ServerConfig) {
       )
         return undefined;
       return {
-        terminal:
-          c.terminal &&
-          networkRoutes.allowed(id) &&
-          (!c.terminalResumeId || c.terminalResumeReady),
+        terminal: terminalReady(c) && networkRoutes.allowed(id),
         resumeId: c.terminalResumeId,
         configurableDuration: c.configurableTerminalDuration,
         sudo: c.sudo,
@@ -1870,7 +1871,7 @@ export async function buildServer(config: ServerConfig) {
         ? null
         : terminalBackend(
             d.connection_kind,
-            !!online.get(d.id)?.terminal && route.agent_applied,
+            terminalReady(agent) && route.agent_applied,
             hasSsh && sshRouteAvailable(route.policy),
           );
       return {

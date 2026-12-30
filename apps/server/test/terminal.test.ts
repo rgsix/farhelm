@@ -45,7 +45,7 @@ function client(
   }
   return { ws, messages, send, wait };
 }
-async function fixture(configurableDuration = false) {
+async function fixture(configurableDuration = false, resumable = false) {
   const s = await buildServer({
     dataDir: mkdtempSync(join(root, "data-")),
     tlsCert: join(root, "tls/server.crt"),
@@ -89,6 +89,11 @@ async function fixture(configurableDuration = false) {
   const agent = client(wsUrl + "/agent/ws", {
     headers: {
       authorization: "Bearer " + access,
+      ...(resumable
+        ? {
+            "x-farhelm-terminal-resume": "11111111-1111-4111-8111-111111111111",
+          }
+        : {}),
       ...(configurableDuration
         ? { "x-farhelm-terminal-duration": "configurable-v1" }
         : {}),
@@ -155,6 +160,30 @@ async function fixture(configurableDuration = false) {
     close,
   };
 }
+
+test("device views wait for the terminal resume list before advertising PTY access", async () => {
+  const f = await fixture(false, true);
+  try {
+    const view = async () =>
+      (await f.api("GET", "/api/v1/devices", undefined, f.admin)).body
+        .devices[0];
+    await f.agent.wait("agent.terminal.resume.ready");
+    const pending = await view();
+    assert.equal(pending.control_online, true);
+    assert.equal(pending.terminal_available, false);
+    assert.equal(pending.terminal_backend, null);
+    assert.equal((await f.create()).status, 409);
+    f.agent.send("terminal.resume.list", { session_ids: [] });
+    for (let i = 0; i < 100 && !(await view()).terminal_available; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    const ready = await view();
+    assert.equal(ready.terminal_available, true);
+    assert.equal(ready.terminal_backend, "agent");
+    assert.equal((await f.create()).status, 200);
+  } finally {
+    await f.close();
+  }
+});
 
 test("graceful shutdown reports an interrupted terminal before closing browser sockets", async () => {
   const f = await fixture();

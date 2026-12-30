@@ -9,6 +9,7 @@ All HTTPS/WSS; timestamps Unix milliseconds integers. JSON UTF-8, snake_case. Al
 - Agent 建连遇到 429 时优先采用有效的秒数提示并加入不足一秒的随机延迟，缺失或无效时沿用连接退避。限流不会触发重新注册。已连接的 Agent 续期遇到 429 时，若旧凭据剩余超过 5 秒，可在原连接上间隔 2–5 秒重试。此策略不会延长凭据有效期，不影响撤权和断开检查。
 - POST /api/agent/auth {v:1,challenge_id,signature} -> {v:1,device_id,access_token,expires_at}. Auth challenge may use public_key without device_id to recover ID after enrollment response loss; registered key is unique. Access token opaque random, server persists hash + device + expiry + scope, default 5 minutes.
 - WSS /agent/ws Authorization Bearer device access token. agent.hello {agent_version}; agent.heartbeat {agent_version}. Server expires/ revokes token and closes connection; newest connection owns sends. Heartbeat every 2 seconds dev / configured production.
+- 声明 `x-farhelm-terminal-resume` 的 Agent 在收到 `agent.terminal.resume.ready` 后上送 `terminal.resume.list`。服务端校验清单前，设备可以显示 `control_online=true`，Agent 终端尚不可用。清单通过后再按现有路由和能力判断 `terminal_available`。未声明续接能力的 Agent 保留原有行为。
 - `agent.hello` 可携带 `capabilities:["terminal.pty.v1"]`；未声明能力的 Agent 不开放终端。Agent 在凭据到期前通过同一身份的 HTTPS 挑战取得新 token，以 `agent.reauth {access_token}` 在原 WSS 上换绑；验证设备一致、scope、有效期和撤销状态。凭据不写日志或 URL。
 
 ## Interactive terminal
