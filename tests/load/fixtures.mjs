@@ -6,7 +6,7 @@ import { MetricHistory } from "../../apps/server/dist/metric-history.js";
 import { defaultRule } from "../../apps/server/dist/alert-rules.js";
 
 // Generate rollup records directly. This tests reading and indexing, not ingestion.
-async function history(ctx, ids) {
+export async function seedHistory(ctx, ids) {
   const { report: r, dataDir } = ctx,
     dense = ctx.options.dense === 1;
   const space = statfsSync(dataDir);
@@ -224,7 +224,7 @@ export async function prepare(ctx) {
     ctx.record();
   }
   if (r.scenario === "alerts" || ctx.options.dense) incidents(ctx, ids);
-  if (r.scenario !== "smoke" || ctx.options.dense) await history(ctx, ids);
+  if (r.scenario !== "smoke" || ctx.options.dense) await seedHistory(ctx, ids);
   if (r.scenario === "matrix") {
     // A fresh IP may log in 20 times per minute including setup.
     ctx.readers = [];
