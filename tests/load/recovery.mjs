@@ -24,6 +24,36 @@ const host = "127.0.0.1";
 if (process.send && process.argv[2] === "server") {
   const [options] = await once(process, "message");
   const service = await buildServer(options);
+  if (options.deviceTokenTtlMs) {
+    // Count real HTTPS attempts only. The injected requests merely fill this
+    // disposable instance's loopback challenge budget, without issuing keys.
+    let limited = 0,
+      authenticated = 0;
+    service.app.server.on("request", (req, res) => {
+      res.on("finish", () => {
+        if (req.url === "/api/agent/challenge" && res.statusCode === 429) {
+          limited++;
+        }
+        if (req.url === "/api/agent/auth" && res.statusCode === 200)
+          authenticated++;
+      });
+    });
+    process.on("message", async (action) => {
+      if (action === "fill") {
+        for (let i = 0; i < 60; i++) {
+          const res = await service.app.inject({
+            method: "POST",
+            url: "/api/agent/challenge",
+            remoteAddress: "127.0.0.1",
+            payload: { v: 1, purpose: "auth" },
+          });
+          assert.equal(res.statusCode, 400);
+        }
+      }
+      const { connected, disconnected } = service.store.activity;
+      process.send({ limited, authenticated, connected, disconnected });
+    });
+  }
   await service.app.listen({ host, port: 0 });
   process.on("SIGTERM", async () => {
     await service.close();
@@ -44,7 +74,7 @@ async function run() {
     process.env.FLEET_AGENT_BIN || "agent/target/release/farhelm-agent",
   );
   const selection = process.argv[2] ?? "all";
-  assert.ok(["network", "restart", "all"].includes(selection));
+  assert.ok(["network", "restart", "renewal", "all"].includes(selection));
   const root = mkdtempSync(join(tmpdir(), "fh-recovery-")),
     tls = join(root, "tls"),
     dataDir = join(root, "data");
@@ -153,6 +183,7 @@ async function run() {
       tlsKey: join(tls, "server.key"),
       adminUsername: "admin",
       adminPassword: password,
+      ...(selection === "renewal" ? { deviceTokenTtlMs: 80000 } : {}),
     });
     [port] = await listening;
     token = (
@@ -275,6 +306,53 @@ async function run() {
     };
   }
 
+  async function renewal(ticket) {
+    async function sample(action = "stats") {
+      const response = once(server, "message", {
+        signal: AbortSignal.timeout(5000),
+      });
+      server.send(action);
+      return (await response)[0];
+    }
+    await step("cold-auth-throttled", async () => {
+      await sample("fill");
+      const start = performance.now();
+      startAgent(ticket);
+      await online();
+      const snapshot = await sample();
+      assert.equal(snapshot.limited, 1);
+      // The 30-second window had just opened. Falling through to enrollment
+      // or retrying at the default backoff would violate one of these checks.
+      assert.ok(performance.now() - start >= 28000);
+      assert.equal(snapshot.authenticated, 1);
+      assert.equal(snapshot.connected, 1);
+      return snapshot;
+    });
+    await step("live-renewal-throttled", async () => {
+      // Let the previous IP windows reset. Cover the first renewal at
+      // +50 s, then stay online beyond the original +80 s expiry.
+      await sleep(36000);
+      const before = await sample("fill");
+      await until(
+        async () => (await sample()).limited > before.limited,
+        21000,
+        200,
+      );
+      const inFlight = await (await command(0))("SUCCEEDED");
+      await sleep(33000);
+      await online();
+      const after = await sample();
+      assert.ok(after.authenticated > before.authenticated);
+      assert.equal(after.connected, 1);
+      assert.equal(after.disconnected, 0);
+      return {
+        ...after,
+        renewal_429: after.limited - before.limited,
+        token_ttl_ms: 80000,
+        in_flight: inFlight,
+      };
+    });
+  }
   async function network() {
     const s = await terminal();
     let resumes = 0;
@@ -379,10 +457,13 @@ async function run() {
       v: 1,
       ttl_seconds: 600,
     });
-    startAgent(enrollment_token);
-    await online();
-    if (selection !== "restart") await network();
-    if (selection !== "network") await restart();
+    if (selection === "renewal") await renewal(enrollment_token);
+    else {
+      startAgent(enrollment_token);
+      await online();
+      if (selection !== "restart") await network();
+      if (selection !== "network") await restart();
+    }
     await step("fresh-task", async () => (await command(0))("SUCCEEDED"));
     report.state = "completed";
   } catch (e) {
