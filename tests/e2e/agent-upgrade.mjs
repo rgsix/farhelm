@@ -7,23 +7,20 @@ import {
   writeFileSync,
   readFileSync,
   copyFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { architectures, trialPackage, upgradeHost } from "./upgrade-host.mjs";
 import { createServer } from "node:net";
 import { buildServer } from "../../apps/server/dist/server.js";
 import { assertValid } from "../contracts/validate.mjs";
 const root = resolve(import.meta.dirname, "../.."),
   temp = mkdtempSync(join(tmpdir(), "farhelm-upgrade-")),
-  out = join(root, ".test-output"),
+  out = process.env.FLEET_UPGRADE_REPORT_DIR ?? join(root, ".test-output"),
   dist = join(temp, "dist"),
   tls = join(temp, "tls");
-mkdirSync(dist);
-mkdirSync(out, { recursive: true });
-execFileSync("bash", [join(root, "deploy/dev/generate-tls.sh"), tls], {
-  stdio: "ignore",
-});
 const baseline =
     process.env.FLEET_AGENT_BASELINE_DIST_DIR ?? join(out, "upgrade-baseline"),
   target = process.env.FLEET_AGENT_DIST_DIR ?? join(root, ".dev/agent-dist");
@@ -35,29 +32,11 @@ function publish(from) {
         join(dist, `farhelm-agent-linux-${arch}${ext}`),
       );
 }
-publish(baseline);
-const containers = [],
+const hosts = [],
   errors = [],
   steps = [];
+const failure = process.env.FLEET_TEST_TRIAL_FAILURE ?? "crash";
 let server, vite, browser;
-const runtimeImage = (arch) =>
-  process.env[`FLEET_UPGRADE_IMAGE_${arch.toUpperCase()}`] ??
-  "farhelm-agent-build:" + arch;
-async function run(command, args) {
-  return new Promise((resolve, reject) => {
-    const c = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    c.stdout.on("data", (d) => (output += d));
-    c.stderr.on("data", (d) => (output += d));
-    c.on("error", reject);
-    c.on("exit", (code) => resolve({ code, output }));
-  });
-}
-async function docker(args) {
-  const r = await run("docker", args);
-  assert.equal(r.code, 0, r.output);
-  return r.output;
-}
 async function until(fn, label, ms = 45000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -74,10 +53,17 @@ async function port() {
   return p;
 }
 try {
+  assert.ok(["crash", "timeout"].includes(failure));
+  mkdirSync(dist);
+  mkdirSync(out, { recursive: true });
+  execFileSync("bash", [join(root, "deploy/dev/generate-tls.sh"), tls], {
+    stdio: "ignore",
+  });
+  publish(baseline);
   const apiPort = await port(),
     webPort = await port(),
     origin = `http://127.0.0.1:${webPort}`,
-    password = "isolated-upgrade-test-password1";
+    password = randomUUID();
   server = await buildServer({
     dataDir: join(temp, "server"),
     tlsCert: join(tls, "server.crt"),
@@ -99,58 +85,44 @@ try {
       payload: { username: "admin", password },
     })
   ).json();
-  async function api(method, path, payload) {
+  async function api(method, path, payload, extra = {}) {
     const r = await server.app.inject({
       method,
       url: "/api/v1" + path,
       payload,
-      headers: { authorization: "Bearer " + login.access_token },
+      headers: { authorization: "Bearer " + login.access_token, ...extra },
     });
     assert.equal(r.statusCode, 200, r.body);
     return r.json();
   }
   const snapshot = async () =>
     assertValid("agent-upgrades-response", await api("GET", "/agent-upgrades"));
-  for (const [i, arch] of ["arm64", "amd64"].entries()) {
-    const name = `farhelm-upgrade-e2e-${process.pid}-${arch}`;
-    containers.push(name);
-    await docker([
-      "run",
-      "--rm",
-      "--init",
-      "-d",
-      "--platform",
-      "linux/" + arch,
-      "--name",
-      name,
-      "--mount",
-      `type=bind,source=${temp},target=/fixture,readonly`,
-      "--user",
-      "0",
-      "--entrypoint",
-      "bash",
-      runtimeImage(arch),
-      "-c",
-      "sleep infinity",
-    ]);
-    const install = await api("POST", "/agent-installations", {
+  async function install(arch, name, fresh = false) {
+    const host = await upgradeHost(arch, fresh);
+    hosts.push(host);
+    const installation = await api("POST", "/agent-installations", {
       v: 1,
-      name: i === 0 ? "升级 ARM64" : "升级 x86_64",
+      name,
       run_user: "farhelm",
-      start_mode: "background",
+      start_mode: host.mode,
       allow_sudo: false,
     });
-    writeFileSync(join(temp, `install-${arch}.sh`), install.command, {
-      mode: 0o600,
-    });
-    const installed = await docker([
-      "exec",
-      name,
-      "bash",
-      `/fixture/install-${arch}.sh`,
-    ]);
-    assert.ok(installed.includes("设备已注册并在线"));
+    const response = await host.exec(
+      // OrbStack may inject a proxy. The test API is local to the host.
+      [
+        "env",
+        "NO_PROXY=host.docker.internal",
+        "no_proxy=host.docker.internal",
+        "bash",
+        "-s",
+      ],
+      installation.command + "\n",
+    );
+    assert.ok(response.includes("设备已注册并在线"));
+    return host;
   }
+  const armHost = await install("arm64", "升级 ARM64");
+  const amdHost = await install("amd64", "升级 x86_64");
   await until(
     async () =>
       (await snapshot()).devices.length === 2 &&
@@ -160,20 +132,41 @@ try {
   const initial = await snapshot(),
     arm = initial.devices.find((d) => d.arch === "aarch64"),
     amd = initial.devices.find((d) => d.arch === "x86_64");
-  const fingerprints = [];
-  for (const name of containers)
-    fingerprints.push(
-      await docker([
-        "exec",
-        name,
-        "sha256sum",
-        "/usr/local/bin/farhelm-agent",
-        "/var/lib/farhelm-agent/identity.key",
-        "/etc/farhelm-agent/agent.env",
-      ]),
+  const fleet = [
+    { host: armHost, device: arm },
+    { host: amdHost, device: amd },
+  ];
+  const fingerprint = (host) =>
+    host.exec([
+      "sha256sum",
+      "/usr/local/bin/farhelm-agent",
+      "/var/lib/farhelm-agent/identity.key",
+      "/etc/farhelm-agent/agent.env",
+    ]);
+  for (const row of fleet) {
+    const { host, device } = row;
+    const manifest = JSON.parse(
+      readFileSync(
+        join(
+          baseline,
+          "farhelm-agent-linux-" + architectures[host.arch] + ".json",
+        ),
+      ),
     );
+    assert.equal(device.version, manifest.version);
+    assert.equal(device.sha256, manifest.sha256);
+    row.commands = 0;
+    row.initial = await fingerprint(host);
+    row.uid = await host.exec(["id", "-u", "farhelm"]);
+    assert.ok(Number(row.uid) > 0);
+    row.os = await host.exec([
+      "sh",
+      "-ec",
+      '. /etc/os-release; echo "$PRETTY_NAME"',
+    ]);
+  }
   // Keep the AMD64 machine offline at submission; its cached capability permits queueing.
-  await docker(["exec", containers[1], "pkill", "-TERM", "-u", "farhelm"]);
+  await amdHost.stop();
   await until(
     async () =>
       !(await snapshot()).devices.find((d) => d.device_id === amd.device_id)
@@ -281,7 +274,12 @@ try {
     join(target, "farhelm-agent-linux-x86_64"),
   );
   assert.equal(armTarget.version, amdTarget.version);
-  assert.notEqual(armTarget.sha256, arm.sha256);
+  fleet[0].target = armTarget;
+  fleet[1].target = amdTarget;
+  for (const { device, target } of fleet) {
+    assert.equal(device.arch, target.arch);
+    assert.notEqual(device.sha256, target.sha256);
+  }
   const catalog = assertValid(
     "agent-releases-response",
     await api("GET", "/agent-releases"),
@@ -360,12 +358,7 @@ try {
   await terminal.locator(".xterm-helper-textarea").focus();
   await terminalPage.keyboard.type("printf '__UPGRADE_%s__\\n' ALIVE; exit\r");
   await terminal.getByText("会话已结束", { exact: true }).waitFor();
-  await docker([
-    "exec",
-    "-d",
-    containers[1],
-    "/usr/local/libexec/farhelm-agent-background",
-  ]);
+  await amdHost.start();
   await until(
     async () => {
       const s = await snapshot();
@@ -414,20 +407,30 @@ try {
       .join("")
       .includes("__UPGRADE_ALIVE__"),
   );
-  for (const [i, name] of containers.entries()) {
-    assert.equal(
-      await docker([
-        "exec",
-        name,
-        "sha256sum",
-        "/usr/local/bin/farhelm-agent",
-        "/var/lib/farhelm-agent/identity.key",
-        "/etc/farhelm-agent/agent.env",
-      ]),
-      fingerprints[i],
+  async function verifyConfirmed(row) {
+    const { host, device, target } = row;
+    await until(
+      async () => {
+        const d = (await snapshot()).devices.find(
+          (d) => d.device_id === device.device_id,
+        );
+        row.observed = d;
+        return (
+          d?.online &&
+          d.supported &&
+          d.arch === device.arch &&
+          d.version === target.version &&
+          d.sha256 === target.sha256
+        );
+      },
+      host.arch + " confirmed Worker",
+      90000,
     );
-    const processes = await docker(["exec", name, "ps", "-eo", "uid,args"]);
-    const workers = processes
+    assert.ok(
+      (await fingerprint(host)) === row.initial,
+      "identity, base binary or configuration changed",
+    );
+    const workers = (await host.exec(["ps", "-ww", "-eo", "uid,args"]))
       .split("\n")
       .filter(
         (line) =>
@@ -435,154 +438,174 @@ try {
           line.includes("--worker"),
       );
     assert.equal(workers.length, 1);
-    assert.notEqual(workers[0].trim().split(/\s+/)[0], "0");
+    assert.equal(workers[0].trim().split(/\s+/)[0], row.uid);
+    assert.ok(workers[0].includes("/releases/" + target.sha256));
+    if (host.mode === "systemd") {
+      assert.equal(
+        await host.exec(["systemctl", "is-active", "farhelm-agent.service"]),
+        "active",
+      );
+    }
+  }
+  async function verifyCommand(row) {
+    const { task_id } = await api(
+      "POST",
+      "/commands",
+      {
+        v: 1,
+        device_id: row.device.device_id,
+        argv: [
+          "/bin/sh",
+          "-ec",
+          'test "$(id -un)" = farhelm && test "$(id -u)" -ne 0',
+        ],
+        cwd: "/tmp",
+        timeout_ms: 5000,
+        max_output_bytes: 1024,
+        ttl_seconds: 60,
+      },
+      { "idempotency-key": randomUUID() },
+    );
+    await until(async () => {
+      const t = await api("GET", "/tasks/" + task_id);
+      if (["QUEUED", "SENT", "RUNNING", "ACCEPTED"].includes(t.status))
+        return false;
+      assert.equal(t.status, "SUCCEEDED");
+      return true;
+    }, "non-root task on " + row.host.arch);
+    row.commands++;
+  }
+  async function restart(row, reboot = false) {
+    await row.host.stop();
+    await until(
+      async () =>
+        !(await snapshot()).devices.find(
+          (d) => d.device_id === row.device.device_id,
+        ).online,
+      "Agent offline",
+    );
+    await row.host.start(reboot);
+    await verifyConfirmed(row);
+    await verifyCommand(row);
+  }
+  for (const row of fleet) {
+    await verifyConfirmed(row);
+    await restart(row);
   }
   steps.push(
-    "Real ARM64 and AMD64 Agents upgraded from a distinct baseline via one frontend batch; offline Agent queued; active PTY drained and recording preserved; new sessions/commands blocked; UID, identity, config and base binary preserved",
+    "One batch upgraded both architectures. The offline target queued, the live PTY drained with its recording, new sessions and commands were blocked, and both Workers survived supervisor restarts.",
   );
-  await docker(["exec", containers[0], "pkill", "-TERM", "-u", "farhelm"]);
-  await until(
-    async () =>
-      !(await snapshot()).devices.find((d) => d.device_id === arm.device_id)
-        .online,
-    "upgraded worker stopped",
-  );
-  await docker([
-    "exec",
-    "-d",
-    containers[0],
-    "/usr/local/libexec/farhelm-agent-background",
-  ]);
-  await until(async () => {
-    const s = await snapshot(),
-      d = s.devices.find((d) => d.device_id === arm.device_id);
-    return (
-      d.online &&
-      d.sha256 === s.releases.find((r) => r.arch === "aarch64").sha256
+  for (const row of fleet) {
+    const name = "上传包安装验证 " + row.host.arch;
+    await install(row.host.arch, name, true);
+    await until(
+      async () =>
+        (await snapshot()).devices.some(
+          (d) =>
+            d.name === name &&
+            d.online &&
+            d.arch === row.device.arch &&
+            d.sha256 === row.target.sha256,
+        ),
+      "fresh installation on " + row.host.arch,
     );
-  }, "durable release selection after restart");
-  const fresh = `farhelm-upload-install-e2e-${process.pid}`;
-  containers.push(fresh);
-  await docker([
-    "run",
-    "--rm",
-    "--init",
-    "-d",
-    "--platform",
-    "linux/arm64",
-    "--name",
-    fresh,
-    "--mount",
-    `type=bind,source=${temp},target=/fixture,readonly`,
-    "--user",
-    "0",
-    "--entrypoint",
-    "bash",
-    runtimeImage("arm64"),
-    "-c",
-    "sleep infinity",
-  ]);
-  const freshInstall = await api("POST", "/agent-installations", {
-    v: 1,
-    name: "上传包安装验证",
-    run_user: "farhelm",
-    start_mode: "background",
-    allow_sudo: false,
-  });
-  writeFileSync(join(temp, "fresh.sh"), freshInstall.command, { mode: 0o600 });
-  await docker(["exec", fresh, "bash", "/fixture/fresh.sh"]);
-  await until(
-    async () =>
-      (await snapshot()).devices.some(
-        (d) =>
-          d.name === "上传包安装验证" &&
-          d.sha256 === armTarget.sha256 &&
-          d.online,
-      ),
-    "fresh install from uploaded package",
-  );
-  steps.push(
-    "Browser uploaded both architecture packages and manifests; selected a retained version; disabling a release preserved an already queued offline upgrade; fresh installation used the uploaded package",
-  );
-  // A valid static ELF with matching build metadata but a worker that crashes must roll back.
-  const targetVersion = JSON.parse(
-    readFileSync(join(target, "farhelm-agent-linux-aarch64.json"), "utf8"),
-  ).version;
-  const versionParts = targetVersion.split(".").map(Number);
-  const brokenVersion = `${versionParts[0]}.${versionParts[1]}.${versionParts[2] + 1}`;
-  writeFileSync(
-    join(temp, "broken.rs"),
-    `fn main(){if std::env::args().any(|a|a=="--build-info"){println!("{{\\\"version\\\":\\\"${brokenVersion}\\\",\\\"arch\\\":\\\"aarch64\\\",\\\"upgrade_protocol\\\":1}}");}else{std::process::exit(42);}}`,
-  );
-  if (process.env.FLEET_TEST_BROKEN_AGENT_BIN) {
-    copyFileSync(
-      process.env.FLEET_TEST_BROKEN_AGENT_BIN,
-      join(temp, "broken-agent"),
-    );
-  } else {
-    await docker([
-      "exec",
-      containers[0],
-      "rustc",
-      "--target",
-      "aarch64-unknown-linux-musl",
-      "/fixture/broken.rs",
-      "-O",
-      "-o",
-      "/tmp/broken-agent",
-    ]);
-    await docker([
-      "cp",
-      containers[0] + ":/tmp/broken-agent",
-      join(temp, "broken-agent"),
-    ]);
   }
-  const bytes = readFileSync(join(temp, "broken-agent")),
-    brokenHash = createHash("sha256").update(bytes).digest("hex");
-  writeFileSync(
-    join(temp, "broken-agent.json"),
-    JSON.stringify({
-      arch: "aarch64",
-      version: brokenVersion,
-      upgrade_protocol: 1,
-      size: bytes.length,
-      sha256: brokenHash,
-    }),
+  steps.push(
+    "Disabling a release preserved its queued upgrade. Fresh installations used the uploaded packages for both architectures.",
   );
-  await upgradePage
-    .getByRole("button", { name: "刷新升级状态", exact: true })
-    .click();
-  await uploadFromBrowser(join(temp, "broken-agent"));
+
+  const versionParts = armTarget.version.split(".").map(Number);
+  versionParts[2]++;
+  const trialVersion = versionParts.join(".");
+  for (const row of fleet) {
+    row.trial = await uploadFromBrowser(
+      await trialPackage(temp, row.host.arch, trialVersion, failure),
+    );
+  }
   await upgradePage
     .getByLabel("目标版本", { exact: true })
-    .selectOption(brokenVersion);
-  await upgradePage.getByLabel("选择 升级 ARM64", { exact: true }).check();
+    .selectOption(trialVersion);
+  for (const { device } of fleet)
+    await upgradePage
+      .getByLabel("选择 " + device.name, { exact: true })
+      .check();
   await upgradePage
     .getByRole("button", { name: "升级所选设备", exact: true })
     .click();
   await until(
     async () => {
       const s = await snapshot();
-      return (
-        s.jobs.some(
+      return fleet.every((row) => {
+        const job = s.jobs.find(
           (j) =>
-            j.sha256 === brokenHash &&
-            j.status === "FAILED" &&
-            j.reason === "TRIAL_FAILED",
-        ) && s.devices.find((d) => d.device_id === arm.device_id).online
-      );
+            j.device_id === row.device.device_id &&
+            j.sha256 === row.trial.sha256,
+        );
+        if (!job || !["FAILED", "SUCCEEDED"].includes(job.status)) return false;
+        assert.equal(job.status, "FAILED");
+        assert.equal(job.reason, "TRIAL_FAILED");
+        row.failed = job;
+        return true;
+      });
     },
-    "failed trial rolls back",
-    90000,
+    failure + " trial on both architectures",
+    failure === "timeout" ? 180000 : 90000,
   );
-  const rolledBack = (await snapshot()).devices.find(
-    (d) => d.device_id === arm.device_id,
+  for (const row of fleet) {
+    await verifyConfirmed(row);
+    await verifyCommand(row);
+    await restart(row, true);
+  }
+  const { audit } = assertValid(
+    "audit-response",
+    await api("GET", "/audit?action=agent.upgrade_status&limit=100"),
   );
-  assert.equal(
-    rolledBack.sha256,
-    JSON.parse(readFileSync(join(target, "farhelm-agent-linux-aarch64.json")))
-      .sha256,
-  );
+  const jobs = (await snapshot()).jobs;
+  assert.equal(jobs.length, 4);
+  for (const row of fleet) {
+    assert.equal(row.commands, 3);
+    const events = audit.filter(
+      (e) =>
+        e.device_id === row.device.device_id &&
+        e.detail.upgrade_id === row.failed.id,
+    );
+    const restarting = events.find((e) => e.detail.status === "RESTARTING");
+    const failed = events.find((e) => e.detail.status === "FAILED");
+    assert.ok(restarting && failed && failed.detail.reason === "TRIAL_FAILED");
+    row.trialMs = failed.at - restarting.at;
+    assert.ok(row.trialMs >= 0);
+    assert.equal(
+      row.trialMs >= 60_000,
+      failure === "timeout",
+      "unexpected trial duration for " + failure + " on " + row.host.arch,
+    );
+    const own = jobs.filter((j) => j.device_id === row.device.device_id);
+    assert.equal(own.length, 2);
+    assert.ok(
+      audit.some(
+        (e) =>
+          e.detail.status === "SUCCEEDED" &&
+          e.device_id === row.device.device_id &&
+          own.some(
+            (j) =>
+              j.id === e.detail.upgrade_id && j.sha256 === row.target.sha256,
+          ),
+      ),
+    );
+    assert.ok(
+      own.some(
+        (j) => j.sha256 === row.target.sha256 && j.status === "SUCCEEDED",
+      ),
+    );
+    assert.ok(
+      own.some(
+        (j) =>
+          j.sha256 === row.trial.sha256 &&
+          j.status === "FAILED" &&
+          j.reason === "TRIAL_FAILED",
+      ),
+    );
+  }
   await upgradePage
     .getByRole("button", { name: "刷新升级状态", exact: true })
     .click();
@@ -607,7 +630,9 @@ try {
   assertValid("audit-response", await api("GET", "/audit"));
   assert.deepEqual(errors, []);
   steps.push(
-    "Successful release survived a supervisor restart; deliberately crashing new release rolled back to the previous build and reported failure; desktop/mobile frontend and audit contracts verified",
+    "Both trials rolled back after " +
+      failure +
+      ". Confirmed versions, original device IDs, UID, identity, config, base binary and command execution survived a second restart. Desktop, mobile and audit checks passed.",
   );
   writeFileSync(
     join(out, "agent-upgrade-e2e.json"),
@@ -615,8 +640,34 @@ try {
       {
         ok: true,
         steps,
-        limitation:
-          "Docker background service lifecycle tested; real-host systemd boot not tested.",
+        failure,
+        trial_version: trialVersion,
+        hosts: fleet.map(
+          ({
+            host,
+            os,
+            device,
+            target,
+            failed,
+            trialMs,
+            observed,
+            commands,
+          }) => ({
+            arch: device.arch,
+            os,
+            mode: host.mode,
+            from: device.version,
+            to: target.version,
+            sha256: target.sha256,
+            trial_status: failed.status,
+            reason: failed.reason,
+            submitted_to_failure_ms: failed.updated_at - failed.created_at,
+            restarting_to_failure_ms: trialMs,
+            after_restart: observed.version,
+            non_root_tasks: commands,
+            rebooted_after_rollback: host.mode === "systemd",
+          }),
+        ),
       },
       null,
       2,
@@ -624,28 +675,19 @@ try {
   );
   console.log("PASS", steps.join("\n"));
 } catch (error) {
-  for (const name of containers) {
-    const logs = await run("docker", [
-      "exec",
-      name,
-      "cat",
-      "/var/log/farhelm-agent.log",
-    ]);
-    writeFileSync(join(out, name + ".log"), logs.output);
-  }
   if (server)
-    writeFileSync(
-      join(out, "agent-upgrade-failed-jobs.json"),
-      JSON.stringify(
-        server.store.db.prepare("SELECT * FROM agent_upgrades").all(),
-        null,
-        2,
-      ),
+    console.error(
+      server.store.db
+        .prepare("SELECT arch,version,status,reason FROM agent_upgrades")
+        .all(),
     );
   throw error;
 } finally {
   await browser?.close();
   vite?.kill("SIGTERM");
-  for (const name of containers) await run("docker", ["rm", "-f", name]);
+  const cleanup = await Promise.allSettled(hosts.map((h) => h.close()));
   await server?.close();
+  rmSync(temp, { recursive: true, force: true });
+  for (const result of cleanup)
+    if (result.status === "rejected") throw result.reason;
 }
