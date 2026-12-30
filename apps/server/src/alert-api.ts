@@ -332,11 +332,30 @@ export function registerAlertApi(
           events +
           " AND x.event IN ('opened','recovered') AND x.event=? AND x.at<?",
       );
+      // Sum whole hours once, then count only the two partial edges of
+      // each rolling day from the unchanged event timestamps.
+      const hour = 3600000;
+      const whole = db.prepare(
+        "SELECT SUM(x.events) n FROM alert_activity_hours x WHERE " +
+          activity.sql +
+          " AND x.hour>=? AND x.hour<? AND x.event=?",
+      );
       for (const bucket of buckets) {
+        const start = bucket.at,
+          end = start + step;
+        const first = Math.ceil(start / hour),
+          last = Math.floor(end / hour);
         for (const event of ["opened", "recovered"] as const) {
-          bucket[event] = Number(
-            count.get(...activity.args, bucket.at, event, bucket.at + step)?.n,
-          );
+          const exact = (l: number, h: number) =>
+            l < h ? Number(count.get(...activity.args, l, event, h)?.n) : 0;
+          bucket[event] =
+            first >= last
+              ? exact(start, end)
+              : exact(start, first * hour) +
+                Number(
+                  whole.get(...activity.args, first, last, event)?.n ?? 0,
+                ) +
+                exact(last * hour, end);
         }
       }
     } else
@@ -418,12 +437,23 @@ export function registerAlertApi(
       " FROM alert_notifications n JOIN alert_events e ON e.id=n.id JOIN alerts a ON a.id=e.alert_id JOIN devices d ON d.id=a.device_id LEFT JOIN alert_notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE " +
       sql;
     const activity = activityScope(u);
-    const stats = db
-      .prepare(
-        "SELECT COUNT(*) total,COALESCE(MAX(x.id),0) cursor FROM alert_activity x WHERE x.notified=1 AND " +
-          activity.sql,
-      )
-      .get(...activity.args)!;
+    const stats = activity.global
+      ? db
+          .prepare(
+            // One reverse index lookup per permitted kind, even when a user's
+            // most recent visible notification is far behind the global cursor.
+            "SELECT COALESCE(SUM(x.notifications),0) total," +
+              "COALESCE((SELECT MAX((SELECT id FROM alert_activity WHERE notified=1 AND kind=k.value ORDER BY id DESC LIMIT 1)) FROM json_each(?) k),0) cursor " +
+              "FROM alert_activity_hours x WHERE " +
+              activity.sql,
+          )
+          .get(...activity.args, ...activity.args)!
+      : db
+          .prepare(
+            "SELECT COUNT(*) total,COALESCE(MAX(x.id),0) cursor FROM alert_activity x WHERE x.notified=1 AND " +
+              activity.sql,
+          )
+          .get(...activity.args)!;
     const seen = db
       .prepare(
         "SELECT COUNT(*) n FROM alert_notification_reads r JOIN alert_activity x ON x.id=r.notification_id WHERE r.user_id=? AND x.notified=1 AND " +

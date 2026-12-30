@@ -526,7 +526,7 @@ test("upgrading a pre-index database backfills events once and tracks notificati
   for (let i = 10; i <= 340; i += 15) cpu(engine, i, 95);
   const id = engine.active()[0]!.id;
   store.db.exec(
-    "DROP TRIGGER alert_activity_add;DROP TRIGGER alert_activity_notify;DROP TRIGGER alert_activity_expire;DROP TABLE alert_activity;DELETE FROM meta WHERE key='alert_activity_v1'",
+    "DROP TABLE alert_activity_hours;DELETE FROM meta WHERE key='alert_activity_hours_v1';DROP TRIGGER alert_activity_add;DROP TRIGGER alert_activity_notify;DROP TRIGGER alert_activity_expire;DROP TABLE alert_activity;DELETE FROM meta WHERE key='alert_activity_v1'",
   );
   for (let i = 0; i < 2; i++) {
     store.close();
@@ -539,13 +539,29 @@ test("upgrading a pre-index database backfills events once and tracks notificati
         .get()?.n,
       1,
     );
+    assert.equal(
+      store.db
+        .prepare("SELECT SUM(notifications) n FROM alert_activity_hours")
+        .get()?.n,
+      1,
+    );
   }
   store.db.exec("DELETE FROM alert_notifications");
+  assert.equal(
+    store.db
+      .prepare("SELECT SUM(notifications) n FROM alert_activity_hours")
+      .get()?.n,
+    0,
+  );
   assert.equal(
     store.db.prepare("SELECT notified FROM alert_activity").get()?.notified,
     0,
   );
   store.db.prepare("DELETE FROM alerts WHERE id=?").run(id);
+  assert.equal(
+    store.db.prepare("SELECT count(*) n FROM alert_activity_hours").get()?.n,
+    0,
+  );
   assert.equal(
     store.db.prepare("SELECT count(*) n FROM alert_activity").get()?.n,
     0,
@@ -580,4 +596,61 @@ test("global event counts follow live kind grants, revocations and visibility ch
   use(admin);
   e.store.db.exec("DELETE FROM devices WHERE id='one'");
   await counts(0);
+});
+
+test("full hours and both partial edges agree with the scoped timeline and inbox", async (t) => {
+  const { e, call, admin, use } = apiSetup(t);
+  const hour = 3600000,
+    day = 24 * hour;
+  const now = Math.floor(Date.now() / hour) * hour + 1589000;
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const db = e.store.db;
+  const id = e.active().find((a) => a.kind === "health")!.id;
+  db.exec("DELETE FROM alert_events");
+  const insert = db.prepare(
+    "INSERT INTO alert_events(alert_id,at,event,note,severity) VALUES(?,?,?,'','warning')",
+  );
+  const notify = db.prepare(
+    "INSERT INTO alert_notifications(id,at) VALUES(?,?)",
+  );
+  const from = now - 7 * day;
+  const whole = Math.ceil(from / hour) * hour;
+  for (const at of [
+    from - 1,
+    from,
+    whole - 1,
+    whole,
+    whole + 1,
+    whole + 11 * hour,
+    whole + 22 * hour,
+    whole + 23 * hour,
+    from + day - 1,
+    from + day,
+    now - 1,
+  ]) {
+    for (const event of ["opened", "recovered"]) {
+      const row = insert.run(id, at, event);
+      notify.run(row.lastInsertRowid, at);
+    }
+  }
+  for (const end of [now, Math.ceil(now / hour) * hour]) {
+    t.mock.timers.setTime(end);
+    for (const range of ["24h", "7d", "30d"]) {
+      const route = "/alerts/overview?range=" + range;
+      use(admin);
+      const global = (await call(route)).buckets;
+      const inbox = await call("/notifications");
+      use({ ...admin, device_scope: ["one"] });
+      assert.deepEqual(global, (await call(route)).buckets);
+      assert.deepEqual(inbox, await call("/notifications"));
+      if (end === now && range === "7d") {
+        assert.equal(global[0].opened, 8);
+        assert.equal(global[1].recovered, 1);
+        assert.equal(global[6].opened, 1);
+      }
+    }
+    db.exec(
+      "DELETE FROM alert_notifications WHERE id=(SELECT MAX(id) FROM alert_notifications)",
+    );
+  }
 });
