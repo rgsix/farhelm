@@ -549,6 +549,9 @@ export async function buildServer(config: ServerConfig) {
     { parseAs: "buffer", bodyLimit: MAX_OBJECT },
     (_req, body, done) => done(null, body),
   );
+  // Persist the shutdown reason before the WebSocket plugin closes clients.
+  // Socket close handlers would otherwise attribute it to the browser.
+  app.addHook("preClose", async () => terminals.close());
   await app.register(websocket, {
     options: { maxPayload: MAX_FRAME, perMessageDeflate: false },
   });

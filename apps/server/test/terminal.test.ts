@@ -156,6 +156,19 @@ async function fixture(configurableDuration = false) {
   };
 }
 
+test("graceful shutdown reports an interrupted terminal before closing browser sockets", async () => {
+  const f = await fixture();
+  try {
+    const { browser } = await f.open();
+    await f.app.close();
+    const closed = await browser.wait("terminal.closed");
+    assert.equal(closed.reason, "SERVER_SHUTDOWN");
+    assert.equal(closed.audit_complete, false);
+  } finally {
+    await f.close();
+  }
+});
+
 test("terminal command recorder shares durable output transaction, strips metadata and never saves password input", async () => {
   const f = await fixture();
   try {
