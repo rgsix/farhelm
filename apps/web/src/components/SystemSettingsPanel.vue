@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, ApiError } from "../api/client";
 import { formatTime } from "../model";
 import AgentAddressSyncPanel from "./AgentAddressSyncPanel.vue";
+import HelpNote from "./ui/HelpNote.vue";
 
 type Settings = {
   v: 1;
@@ -206,11 +207,6 @@ onBeforeUnmount(() => {
           </button>
           <span class="field-hint">{{ suggestedAddress }}</span>
         </div>
-        <p class="field-hint">
-          自动使用当前网页的主机名和独立 Agent HTTPS
-          端口。请确保目标设备能访问该端口；有端口映射或反向代理时填写实际对外地址。
-          添加 Agent 时自动带入此地址和对应 CA，网页切换 HTTP 不会改动它。
-        </p>
         <p
           v-if="normalizedUrl && normalizedUrl !== serverUrl.trim()"
           class="field-hint"
@@ -221,10 +217,17 @@ onBeforeUnmount(() => {
           当前网页使用 HTTP，Agent 仍连接上方独立 HTTPS
           地址；无需为了管理网页安装浏览器证书。
         </p>
-        <div class="notice settings-scope">
-          保存后立即用于新生成的安装命令，并自动同步到支持此功能的
-          Agent，无需重启平台。安装时自定义入口的设备保留自己的地址。启用网络策略的设备由下方「平台网络策略」管理运行入口。已生成的安装命令保留原地址。
-        </div>
+        <HelpNote summary="查看地址同步范围与说明">
+          <p>
+            自动使用当前网页的主机名和独立 Agent HTTPS
+            端口。请确保目标设备能访问该端口；有端口映射或反向代理时填写实际对外地址。
+            添加 Agent 时自动带入此地址和对应 CA，网页切换 HTTP 不会改动它。
+          </p>
+          <p>
+            保存后立即用于新生成的安装命令，并自动同步到支持此功能的
+            Agent，无需重启平台。安装时自定义入口的设备保留自己的地址。启用网络策略的设备由下方「平台网络策略」管理运行入口。已生成的安装命令保留原地址。
+          </p>
+        </HelpNote>
         <p class="field-hint">
           此设置保存后会随平台数据持久化。{{
             settings.updated_at

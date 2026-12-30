@@ -8,6 +8,9 @@ import {
 } from "vue";
 import DeviceWorkbench from "./DeviceWorkbench.vue";
 import HostResources from "./HostResources.vue";
+import AppIcon, { type IconName } from "./ui/AppIcon.vue";
+import AppTabs from "./ui/AppTabs.vue";
+import HelpNote from "./ui/HelpNote.vue";
 import { api } from "../api/client";
 import type { Device, DeviceDisk, User } from "../api/types";
 import { formatTime, hasPermission } from "../model";
@@ -178,23 +181,69 @@ function inspect(sort: "cpu" | "rss") {
 const pages = computed(
   () =>
     [
-      { id: undefined, label: "概览", visible: true },
-      { id: "alerts", label: "告警", visible: canAlert.value },
-      { id: "performance", label: "性能", visible: canRead.value },
-      { id: "disks", label: "磁盘", visible: true },
+      {
+        id: undefined,
+        label: "概览",
+        icon: "overview" as IconName,
+        group: "overview",
+        visible: true,
+      },
+      {
+        id: "alerts",
+        label: "告警",
+        icon: "alerts" as IconName,
+        group: "overview",
+        visible: canAlert.value,
+      },
+      {
+        id: "performance",
+        label: "性能",
+        icon: "performance" as IconName,
+        group: "system",
+        visible: canRead.value,
+      },
+      {
+        id: "disks",
+        label: "磁盘",
+        icon: "disks" as IconName,
+        group: "system",
+        visible: true,
+      },
       {
         id: "network",
         label: "网络",
+        icon: "network" as IconName,
+        group: "system",
         visible:
           !props.device.revoked_at &&
           hasPermission(props.user, "devices.read", props.device.id),
       },
-      { id: "processes", label: "进程", visible: canInspect.value },
-      { id: "services", label: "服务", visible: canServices.value },
-      { id: "files", label: "文件", visible: canFiles.value },
+      {
+        id: "processes",
+        label: "进程",
+        icon: "processes" as IconName,
+        group: "system",
+        visible: canInspect.value,
+      },
+      {
+        id: "services",
+        label: "服务",
+        icon: "services" as IconName,
+        group: "runtime",
+        visible: canServices.value,
+      },
+      {
+        id: "files",
+        label: "文件",
+        icon: "files" as IconName,
+        group: "ops",
+        visible: canFiles.value,
+      },
       {
         id: "workbench",
         label: "操作台",
+        icon: "workbench" as IconName,
+        group: "ops",
         visible:
           !props.device.revoked_at &&
           (canManageScripts.value ||
@@ -203,9 +252,40 @@ const pages = computed(
       {
         id: "activity",
         label: "活动",
+        icon: "activity" as IconName,
+        group: "ops",
         visible: hasPermission(props.user, "recordings.read"),
       },
     ] as const,
+);
+const pageGroups = computed(() => {
+  const groups = [
+    { id: "overview", label: "概览与健康" },
+    { id: "system", label: "资源与系统" },
+    { id: "runtime", label: "运行与应用" },
+    { id: "ops", label: "操作与记录" },
+  ] as const;
+  return groups
+    .map((group) => ({
+      ...group,
+      items: pages.value.filter(
+        (page) => page.group === group.id && page.visible,
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+});
+const diskSubTabs = [
+  { id: "disks", label: "容量与 inode" },
+  { id: "disk-io", label: "磁盘 I/O" },
+] as const;
+const canWorkbench = computed(
+  () =>
+    !props.device.revoked_at &&
+    (hasPermission(props.user, "scripts.run", props.device.id) ||
+      canManageScripts.value),
+);
+const canActivity = computed(() =>
+  hasPermission(props.user, "recordings.read"),
 );
 const disk = ref<DeviceDisk>();
 const interval = ref(24);
@@ -344,504 +424,659 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section class="device-detail" aria-label="设备详情">
-    <div class="detail-navigation">
-      <button class="button secondary" @click="emit('close')">
-        ← 返回设备列表
-      </button>
-      <button class="button secondary" @click="copyLink">复制设备链接</button>
-      <slot name="switcher" />
-    </div>
-    <p v-if="linkNotice" class="notice neutral" role="status">
-      {{ linkNotice }}
-    </p>
-    <header class="detail-heading">
-      <div>
-        <p class="eyebrow">设备详情</p>
-        <h2>{{ device.name }}</h2>
-        <p class="muted mono">{{ device.id }}</p>
-      </div>
-      <span class="status-badge">{{
-        device.revoked_at
-          ? "访问已撤销"
-          : device.connection_kind === "ssh"
-            ? "SSH 按需连接"
-            : device.control_online
-              ? "Agent 在线"
-              : "Agent 离线"
-      }}</span>
-    </header>
-    <div v-if="$slots.actions" class="detail-actions" aria-label="设备快捷操作">
-      <slot name="actions" />
-    </div>
-    <nav class="detail-tabs" aria-label="设备页面">
-      <template v-for="page in pages" :key="page.label"
-        ><button
-          v-if="page.visible"
-          :aria-current="activeTab === page.id ? 'page' : undefined"
-          @click="emit('navigate', page.id)"
+  <section class="device-detail-shell" aria-label="设备详情">
+    <aside class="detail-sidebar panel">
+      <div class="detail-sidebar-top">
+        <button
+          class="button secondary small detail-back-btn"
+          @click="emit('close')"
         >
-          {{ page.label }}
-        </button></template
-      >
-    </nav>
-    <p
-      v-if="
-        (blockView && !canRead) ||
-        !pages.some((p) => p.id === activeTab && p.visible)
-      "
-      class="notice warning"
-    >
-      当前设备或账号不支持查看此页面。
-    </p>
-    <HostResources
-      v-if="
-        (!tab ||
-          tab === 'performance' ||
-          (device.host?.source === 'ssh' &&
-            (activeTab === 'disks' || tab === 'interfaces'))) &&
-        ready &&
-        device.host &&
-        !device.revoked_at &&
-        hasPermission(user, 'devices.read', device.id) &&
-        hasPermission(user, 'metrics.read', device.id)
-      "
-      :key="device.id + device.host.source"
-      :device-id="device.id"
-      :host="device.host"
-      @changed="emit('changed')"
-    />
-    <p
-      v-if="ready && canRead && device.metric_storage === 'degraded'"
-      class="notice warning"
-    >
-      历史存储受限，部分样本可能缺失。
-    </p>
-    <FilePanel
-      @service="fromProcess"
-      v-if="tab === 'files' && ready && canFiles"
-      :key="device.id"
-      :user="user"
-      :device="device"
-      :start="locationHint"
-      @consume="locationHint = undefined"
-      @install="emit('install')"
-    />
-    <AlertCenter
-      v-if="tab === 'alerts' && ready && canAlert"
-      :key="JSON.stringify([user.id, user.permissions, user.device_scope])"
-      :user="user"
-      :device="device.id"
-      :service="serviceRule"
-      @changed="emit('alertChanged')"
-      @consume="serviceRule = ''"
-      @health="emit('health')"
-      @locate="locateAlert"
-    />
-    <ServicePanel
-      @monitor="
-        serviceRule = $event;
-        emit('navigate', 'alerts');
-      "
-      @files="browse($event, false)"
-      v-if="tab === 'services' && ready && canServices"
-      :key="device.id"
-      :device="device"
-      :user="user"
-      v-model:unit="serviceUnit"
-      v-model:filters="serviceFilters"
-      @processes="fromService"
-      @task="emit('task', $event)"
-      @audit="emit('audit', $event)"
-    />
-    <ProcessPanel
-      v-if="tab === 'processes' && ready && canInspect"
-      :key="device.id"
-      :device="device"
-      :user="user"
-      :initial-owner="owner"
-      :initial-sort="initialSort"
-      :initial-service="processService"
-      @service="fromProcess"
-      @performance="emit('navigate', 'performance')"
-    />
-    <template v-if="tab === 'performance' && ready && canRead">
-      <div v-if="canInspect" class="detail-actions">
-        <button class="button secondary small" @click="inspect('cpu')">
-          查看当前进程 · 按 CPU
+          ← 返回设备列表
         </button>
-        <button class="button secondary small" @click="inspect('rss')">
-          查看当前进程 · 按内存
-        </button>
-        <span class="muted">当前进程仅反映采集时刻，无法回溯历史峰值。</span>
+        <div class="detail-switcher-slot">
+          <slot name="switcher" />
+        </div>
       </div>
-      <p v-if="device.connection_kind === 'ssh'" class="notice neutral">
-        纯 SSH 设备只在手动采集时读取资源，单次快照不会拼接为连续曲线。
-      </p>
-      <ResourceHistory
-        v-else
-        v-model="period"
-        kind="host"
-        :device="device.id"
-        :offline="device.host?.status !== 'current'"
-        :swap-disabled="device.host?.metrics?.swap_total_bytes === 0"
-      />
-    </template>
-    <DeviceWorkbench
-      v-if="
-        (!tab || tab === 'workbench') &&
-        !device.revoked_at &&
-        (hasPermission(user, 'scripts.run', device.id) || canManageScripts)
-      "
-      :key="canManageScripts ? 'manage' : 'run'"
-      :device="device"
-      :user="user"
-    />
-    <div
-      v-if="ready && canRead && activeTab === 'disks'"
-      class="detail-tabs"
-      aria-label="磁盘指标"
-    >
-      <button
-        :aria-current="!blockView ? 'page' : undefined"
-        @click="emit('navigate', 'disks')"
-      >
-        容量与 inode
-      </button>
-      <button
-        :aria-current="blockView ? 'page' : undefined"
-        @click="emit('navigate', 'disk-io')"
-      >
-        磁盘 I/O
-      </button>
-    </div>
-    <div v-if="!tab || tab === 'disks'" class="detail-grid">
-      <section class="panel disk-card" aria-label="磁盘总占用">
-        <header class="panel-heading">
-          <div>
-            <h3>磁盘总占用</h3>
-            <p class="field-hint">汇总本地持久文件系统</p>
-          </div>
+      <nav class="detail-subnav" aria-label="设备页面">
+        <div
+          v-for="group in pageGroups"
+          :key="group.id"
+          class="detail-subnav-group"
+        >
+          <div class="detail-subnav-label">{{ group.label }}</div>
           <button
-            class="button secondary small"
-            :disabled="busy || !!device.revoked_at"
-            @click="collect(true)"
+            v-for="page in group.items"
+            :key="page.label"
+            type="button"
+            class="detail-subnav-item"
+            :aria-current="activeTab === page.id ? 'page' : undefined"
+            @click="emit('navigate', page.id)"
           >
-            {{ busy ? "读取中…" : "刷新磁盘" }}
+            <AppIcon :name="page.icon" :size="15" />
+            <span>{{ page.label }}</span>
           </button>
-        </header>
-        <p v-if="error" role="alert" class="notice danger">{{ error }}</p>
-        <p v-if="notice" class="notice neutral" role="status">{{ notice }}</p>
-        <p v-if="disk?.last_error" class="notice warning" role="alert">
-          {{ reasons[disk.last_error] ?? "采集失败，请稍后再试。"
-          }}{{ disk.usage ? "下方保留上次成功结果。" : "" }}
-        </p>
-        <template v-if="disk?.usage">
-          <div class="disk-headline">
-            <strong
-              >{{ diskPercent(disk.usage.used_bytes, disk.usage.total_bytes)
-              }}<small>%</small></strong
-            ><span>已用</span>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="device-detail">
+      <header class="detail-header-card panel">
+        <div class="detail-heading-main">
+          <div class="detail-title-row">
+            <h2>{{ device.name }}</h2>
+            <span
+              class="detail-status-pill"
+              :class="
+                device.revoked_at
+                  ? 'is-danger'
+                  : device.connection_kind === 'ssh'
+                    ? 'is-neutral'
+                    : device.control_online
+                      ? 'is-ok'
+                      : 'is-danger'
+              "
+            >
+              <span class="dot" aria-hidden="true"></span>
+              {{
+                device.revoked_at
+                  ? "访问已撤销"
+                  : device.connection_kind === "ssh"
+                    ? "SSH 按需连接"
+                    : device.control_online
+                      ? "Agent 在线"
+                      : "Agent 离线"
+              }}
+            </span>
           </div>
-          <meter
-            :value="disk.usage.used_bytes"
-            :max="disk.usage.total_bytes"
-            :high="disk.usage.total_bytes * 0.85"
-            :optimum="0"
-            aria-label="磁盘已用比例"
-          />
-          <dl class="disk-totals">
-            <div>
-              <dt>总容量</dt>
-              <dd>{{ diskBytes(disk.usage.total_bytes) }}</dd>
-            </div>
-            <div>
-              <dt>已用</dt>
-              <dd>{{ diskBytes(disk.usage.used_bytes) }}</dd>
-            </div>
-            <div>
-              <dt>可用</dt>
-              <dd>{{ diskBytes(disk.usage.available_bytes) }}</dd>
-            </div>
-          </dl>
-          <p class="muted small">
-            {{ disk.usage.filesystem_count }} 个文件系统 · 最近采集
-            {{ formatTime(disk.checked_at)
-            }}<span v-if="disk.stale"> · 数据可能已过期</span>
-          </p>
-        </template>
-        <p v-else class="disk-empty">
-          {{ busy ? "正在获取服务器磁盘信息…" : "暂无磁盘数据" }}
-        </p>
-        <p class="field-hint">
-          不包含内存盘、网络盘、重复挂载和未挂载磁盘；容器部署以容器可见的文件系统为准。可用空间不含系统保留空间。
-        </p>
-        <p class="field-hint">
-          打开详情时复用 5
-          分钟内的采集结果。点击「刷新磁盘」可立即重新采集，多人同时刷新会共用一次采集。
-        </p>
-      </section>
-      <div class="detail-side">
-        <section class="panel detail-card">
-          <h3>接入信息</h3>
-          <dl>
-            <dt>接入方式</dt>
-            <dd>
-              {{
-                device.connection_kind === "ssh"
-                  ? "SSH"
-                  : device.ssh_configured
-                    ? "Agent / 备用 SSH"
-                    : "Agent"
-              }}
-            </dd>
-            <dt>Agent 版本</dt>
-            <dd>{{ device.agent_version ?? "—" }}</dd>
-            <dt>IP 地址</dt>
-            <dd>
-              <template v-if="addresses.length">
-                <ul
-                  :id="`device-addresses-${device.id}`"
-                  class="address-list mono"
-                  aria-label="设备 IP 地址"
-                  :class="{ expanded: addressesExpanded }"
-                  :tabindex="
-                    addressesExpanded && addresses.length > addressPreviewLimit
-                      ? 0
-                      : undefined
-                  "
-                >
-                  <li v-for="(address, index) in visibleAddresses" :key="index">
-                    {{ address }}
-                  </li>
-                </ul>
-                <button
-                  v-if="addresses.length > addressPreviewLimit"
-                  type="button"
-                  class="text-button address-toggle"
-                  :aria-expanded="addressesExpanded"
-                  :aria-controls="`device-addresses-${device.id}`"
-                  @click="addressesExpanded = !addressesExpanded"
-                >
-                  {{
-                    addressesExpanded
-                      ? "收起地址"
-                      : `查看全部 ${addresses.length} 个地址`
-                  }}
-                </button>
-              </template>
-              <template v-else>尚未上报</template>
-            </dd>
-            <dt>设备组</dt>
-            <dd>
-              {{
-                device.device_groups?.map((g) => g.name).join("、") || "未分组"
-              }}
-            </dd>
-          </dl>
-        </section>
-        <section v-if="disk" class="panel detail-card">
-          <h3>定时采集</h3>
-          <template v-if="user.role === 'admin' && !device.revoked_at"
-            ><label for="disk-interval">采集间隔</label>
-            <div class="schedule-controls">
-              <select
-                id="disk-interval"
-                v-model.number="interval"
-                :disabled="busy"
-              >
-                <option
-                  v-for="hours in [24, 12, 8, 2, 1]"
-                  :key="hours"
-                  :value="hours"
-                >
-                  每 {{ hours }} 小时
-                </option>
-                <template v-if="supportsShort || disk.interval_hours < 1"
-                  ><option
-                    v-for="minutes in [30, 15]"
-                    :key="minutes"
-                    :value="minutes / 60"
-                    :disabled="!supportsShort"
-                  >
-                    每 {{ minutes }} 分钟
-                  </option></template
-                ></select
-              ><button
-                class="button secondary"
-                :disabled="busy || interval === disk.interval_hours"
-                @click="saveSchedule"
-              >
-                保存
-              </button>
-            </div></template
+          <p class="muted mono small">{{ device.id }}</p>
+        </div>
+        <div class="detail-actions" aria-label="设备快捷操作">
+          <button class="button secondary small" @click="copyLink">
+            <AppIcon name="copy" :size="14" />
+            复制设备链接
+          </button>
+          <slot name="actions" />
+        </div>
+      </header>
+      <p v-if="linkNotice" class="notice neutral" role="status">
+        {{ linkNotice }}
+      </p>
+      <p
+        v-if="
+          (blockView && !canRead) ||
+          !pages.some((p) => p.id === activeTab && p.visible)
+        "
+        class="notice warning"
+      >
+        当前设备或账号不支持查看此页面。
+      </p>
+      <HostResources
+        v-if="
+          (!tab ||
+            tab === 'performance' ||
+            (device.host?.source === 'ssh' &&
+              (activeTab === 'disks' || tab === 'interfaces'))) &&
+          ready &&
+          device.host &&
+          !device.revoked_at &&
+          hasPermission(user, 'devices.read', device.id) &&
+          hasPermission(user, 'metrics.read', device.id)
+        "
+        :key="device.id + device.host.source"
+        :device-id="device.id"
+        :host="device.host"
+        @changed="emit('changed')"
+      />
+      <p
+        v-if="ready && canRead && device.metric_storage === 'degraded'"
+        class="notice warning"
+      >
+        历史存储受限，部分样本可能缺失。
+      </p>
+      <FilePanel
+        @service="fromProcess"
+        v-if="tab === 'files' && ready && canFiles"
+        :key="device.id"
+        :user="user"
+        :device="device"
+        :start="locationHint"
+        @consume="locationHint = undefined"
+        @install="emit('install')"
+      />
+      <AlertCenter
+        v-if="tab === 'alerts' && ready && canAlert"
+        :key="JSON.stringify([user.id, user.permissions, user.device_scope])"
+        :user="user"
+        :device="device.id"
+        :service="serviceRule"
+        @changed="emit('alertChanged')"
+        @consume="serviceRule = ''"
+        @health="emit('health')"
+        @locate="locateAlert"
+      />
+      <ServicePanel
+        @monitor="
+          serviceRule = $event;
+          emit('navigate', 'alerts');
+        "
+        @files="browse($event, false)"
+        v-if="tab === 'services' && ready && canServices"
+        :key="device.id"
+        :device="device"
+        :user="user"
+        v-model:unit="serviceUnit"
+        v-model:filters="serviceFilters"
+        @processes="fromService"
+        @task="emit('task', $event)"
+        @audit="emit('audit', $event)"
+      />
+      <ProcessPanel
+        v-if="tab === 'processes' && ready && canInspect"
+        :key="device.id"
+        :device="device"
+        :user="user"
+        :initial-owner="owner"
+        :initial-sort="initialSort"
+        :initial-service="processService"
+        @service="fromProcess"
+        @performance="emit('navigate', 'performance')"
+      />
+      <template v-if="tab === 'performance' && ready && canRead">
+        <div v-if="canInspect" class="detail-actions">
+          <button class="button secondary small" @click="inspect('cpu')">
+            查看当前进程 · 按 CPU
+          </button>
+          <button class="button secondary small" @click="inspect('rss')">
+            查看当前进程 · 按内存
+          </button>
+          <span class="muted small"
+            >当前进程仅反映采集时刻，无法回溯历史峰值。</span
           >
-          <p v-else>
-            每
-            {{
-              disk.interval_hours < 1
-                ? disk.interval_hours * 60 + " 分钟"
-                : disk.interval_hours + " 小时"
-            }}采集一次
+        </div>
+        <p v-if="device.connection_kind === 'ssh'" class="notice neutral">
+          纯 SSH 设备只在手动采集时读取资源，单次快照不会拼接为连续曲线。
+        </p>
+        <ResourceHistory
+          v-else
+          v-model="period"
+          kind="host"
+          :device="device.id"
+          :offline="device.host?.status !== 'current'"
+          :swap-disabled="device.host?.metrics?.swap_total_bytes === 0"
+        />
+      </template>
+      <DeviceWorkbench
+        v-if="tab === 'workbench' && canWorkbench"
+        :key="canManageScripts ? 'manage' : 'run'"
+        :device="device"
+        :user="user"
+      />
+      <slot v-if="tab === 'activity'" name="activity" />
+      <AppTabs
+        v-if="ready && canRead && activeTab === 'disks'"
+        :items="diskSubTabs"
+        :model-value="blockView ? 'disk-io' : 'disks'"
+        label="磁盘指标"
+        variant="segmented"
+        @update:model-value="emit('navigate', $event as DetailPage)"
+      />
+      <div v-if="!tab || tab === 'disks'" class="detail-grid">
+        <section class="panel disk-card" aria-label="磁盘总占用">
+          <header class="panel-heading">
+            <div>
+              <h3>磁盘总占用</h3>
+              <p class="field-hint">汇总本地持久文件系统</p>
+            </div>
+            <button
+              class="button secondary small"
+              :disabled="busy || !!device.revoked_at"
+              @click="collect(true)"
+            >
+              {{ busy ? "读取中…" : "刷新磁盘" }}
+            </button>
+          </header>
+          <p v-if="error" role="alert" class="notice danger">{{ error }}</p>
+          <p v-if="notice" class="notice neutral" role="status">{{ notice }}</p>
+          <p v-if="disk?.last_error" class="notice warning" role="alert">
+            {{ reasons[disk.last_error] ?? "采集失败，请稍后再试。"
+            }}{{ disk.usage ? "下方保留上次成功结果。" : "" }}
           </p>
-          <p class="field-hint">
-            下次计划：{{
-              formatTime(disk.next_collection_at)
-            }}。设备不可用时保留旧结果。
+          <template v-if="disk?.usage">
+            <div class="disk-headline">
+              <strong
+                >{{ diskPercent(disk.usage.used_bytes, disk.usage.total_bytes)
+                }}<small>%</small></strong
+              ><span class="muted">已用</span>
+            </div>
+            <meter
+              :value="disk.usage.used_bytes"
+              :max="disk.usage.total_bytes"
+              :high="disk.usage.total_bytes * 0.85"
+              :optimum="0"
+              aria-label="磁盘已用比例"
+            />
+            <dl class="disk-totals">
+              <div>
+                <dt>总容量</dt>
+                <dd>{{ diskBytes(disk.usage.total_bytes) }}</dd>
+              </div>
+              <div>
+                <dt>已用</dt>
+                <dd>{{ diskBytes(disk.usage.used_bytes) }}</dd>
+              </div>
+              <div>
+                <dt>可用</dt>
+                <dd>{{ diskBytes(disk.usage.available_bytes) }}</dd>
+              </div>
+            </dl>
+            <p class="muted small disk-meta">
+              {{ disk.usage.filesystem_count }} 个文件系统 · 最近采集
+              {{ formatTime(disk.checked_at)
+              }}<span v-if="disk.stale"> · 数据可能已过期</span>
+            </p>
+          </template>
+          <p v-else class="disk-empty">
+            {{ busy ? "正在获取服务器磁盘信息…" : "暂无磁盘数据" }}
           </p>
+          <HelpNote summary="磁盘统计范围与缓存说明">
+            <p>
+              不包含内存盘、网络盘、重复挂载和未挂载磁盘；容器部署以容器可见的文件系统为准。可用空间不含系统保留空间。
+            </p>
+            <p>
+              打开详情时复用 5
+              分钟内的采集结果。点击「刷新磁盘」可立即重新采集，多人同时刷新会共用一次采集。
+            </p>
+          </HelpNote>
         </section>
+        <div class="detail-side">
+          <section class="panel detail-card">
+            <h3>接入信息</h3>
+            <dl class="detail-kv">
+              <dt>接入方式</dt>
+              <dd>
+                {{
+                  device.connection_kind === "ssh"
+                    ? "SSH"
+                    : device.ssh_configured
+                      ? "Agent / 备用 SSH"
+                      : "Agent"
+                }}
+              </dd>
+              <dt>Agent 版本</dt>
+              <dd>{{ device.agent_version ?? "—" }}</dd>
+              <dt>IP 地址</dt>
+              <dd>
+                <template v-if="addresses.length">
+                  <ul
+                    :id="`device-addresses-${device.id}`"
+                    class="address-list mono"
+                    aria-label="设备 IP 地址"
+                    :class="{ expanded: addressesExpanded }"
+                    :tabindex="
+                      addressesExpanded &&
+                      addresses.length > addressPreviewLimit
+                        ? 0
+                        : undefined
+                    "
+                  >
+                    <li
+                      v-for="(address, index) in visibleAddresses"
+                      :key="index"
+                    >
+                      {{ address }}
+                    </li>
+                  </ul>
+                  <button
+                    v-if="addresses.length > addressPreviewLimit"
+                    type="button"
+                    class="text-button address-toggle"
+                    :aria-expanded="addressesExpanded"
+                    :aria-controls="`device-addresses-${device.id}`"
+                    @click="addressesExpanded = !addressesExpanded"
+                  >
+                    {{
+                      addressesExpanded
+                        ? "收起地址"
+                        : `查看全部 ${addresses.length} 个地址`
+                    }}
+                  </button>
+                </template>
+                <template v-else>尚未上报</template>
+              </dd>
+              <dt>设备组</dt>
+              <dd>
+                {{
+                  device.device_groups?.map((g) => g.name).join("、") ||
+                  "未分组"
+                }}
+              </dd>
+            </dl>
+          </section>
+          <section v-if="disk" class="panel detail-card">
+            <h3>定时采集</h3>
+            <template v-if="user.role === 'admin' && !device.revoked_at"
+              ><label for="disk-interval">采集间隔</label>
+              <div class="schedule-controls">
+                <select
+                  id="disk-interval"
+                  v-model.number="interval"
+                  :disabled="busy"
+                >
+                  <option
+                    v-for="hours in [24, 12, 8, 2, 1]"
+                    :key="hours"
+                    :value="hours"
+                  >
+                    每 {{ hours }} 小时
+                  </option>
+                  <template v-if="supportsShort || disk.interval_hours < 1"
+                    ><option
+                      v-for="minutes in [30, 15]"
+                      :key="minutes"
+                      :value="minutes / 60"
+                      :disabled="!supportsShort"
+                    >
+                      每 {{ minutes }} 分钟
+                    </option></template
+                  ></select
+                ><button
+                  class="button secondary small"
+                  :disabled="busy || interval === disk.interval_hours"
+                  @click="saveSchedule"
+                >
+                  保存
+                </button>
+              </div></template
+            >
+            <p v-else class="small">
+              每
+              {{
+                disk.interval_hours < 1
+                  ? disk.interval_hours * 60 + " 分钟"
+                  : disk.interval_hours + " 小时"
+              }}采集一次
+            </p>
+            <p class="field-hint">
+              下次计划：{{
+                formatTime(disk.next_collection_at)
+              }}。设备不可用时保留旧结果。
+            </p>
+          </section>
+          <section
+            v-if="!tab && (canWorkbench || canActivity || canFiles)"
+            class="panel detail-card quick-links-card"
+          >
+            <h3>常用工作区</h3>
+            <div class="quick-links">
+              <button
+                v-if="canWorkbench"
+                type="button"
+                class="quick-link-row"
+                @click="emit('navigate', 'workbench')"
+              >
+                <AppIcon name="workbench" :size="15" />
+                <span>设备操作台</span>
+                <AppIcon name="chevron-right" :size="14" class="muted" />
+              </button>
+              <button
+                v-if="canFiles"
+                type="button"
+                class="quick-link-row"
+                @click="emit('navigate', 'files')"
+              >
+                <AppIcon name="files" :size="15" />
+                <span>文件管理</span>
+                <AppIcon name="chevron-right" :size="14" class="muted" />
+              </button>
+              <button
+                v-if="canActivity"
+                type="button"
+                class="quick-link-row"
+                @click="emit('navigate', 'activity')"
+              >
+                <AppIcon name="activity" :size="15" />
+                <span>终端命令与活动</span>
+                <AppIcon name="chevron-right" :size="14" class="muted" />
+              </button>
+            </div>
+          </section>
+        </div>
       </div>
+      <MountInventory
+        :initial="alertObject"
+        v-if="ready && canRead && tab === 'disks'"
+        v-model="mountPeriod"
+        :device="device.id"
+        :checked="disk?.checked_at"
+        :files="canFiles && device.connection_kind !== 'ssh'"
+        @files="browse($event, true)"
+        @short="supportsShort = $event"
+      />
+      <NetworkPanel
+        :initial="alertObject"
+        v-if="
+          ready &&
+          networkView &&
+          tab &&
+          !device.revoked_at &&
+          hasPermission(user, 'devices.read', device.id)
+        "
+        :key="device.id + JSON.stringify(user.permissions)"
+        :device="device"
+        :user="user"
+        :tab="tab"
+        v-model="period"
+        @navigate="emit('navigate', $event)"
+        @service="fromProcess"
+        @process="openOwner"
+        @health="emit('health')"
+      />
+      <ResourceInventory
+        v-if="ready && canRead && blockView"
+        :key="tab"
+        :device="device"
+        :kind="blockView ? 'disks' : 'interfaces'"
+        v-model="period"
+      />
     </div>
-    <MountInventory
-      :initial="alertObject"
-      v-if="ready && canRead && tab === 'disks'"
-      v-model="mountPeriod"
-      :device="device.id"
-      :checked="disk?.checked_at"
-      :files="canFiles && device.connection_kind !== 'ssh'"
-      @files="browse($event, true)"
-      @short="supportsShort = $event"
-    />
-    <NetworkPanel
-      :initial="alertObject"
-      v-if="
-        ready &&
-        networkView &&
-        tab &&
-        !device.revoked_at &&
-        hasPermission(user, 'devices.read', device.id)
-      "
-      :key="device.id + JSON.stringify(user.permissions)"
-      :device="device"
-      :user="user"
-      :tab="tab"
-      v-model="period"
-      @navigate="emit('navigate', $event)"
-      @service="fromProcess"
-      @process="openOwner"
-      @health="emit('health')"
-    />
-    <ResourceInventory
-      v-if="ready && canRead && blockView"
-      :key="tab"
-      :device="device"
-      :kind="blockView ? 'disks' : 'interfaces'"
-      v-model="period"
-    />
   </section>
 </template>
 <style scoped>
-.detail-tabs {
+.device-detail-shell {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.detail-sidebar {
+  position: sticky;
+  top: calc(var(--topbar-height, 56px) + 16px);
+  padding: 12px;
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - var(--topbar-height, 56px) - 32px);
+  overflow-y: auto;
+}
+.detail-sidebar-top {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
-.detail-tabs button {
-  padding: 10px 15px;
-  border: none;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-  color: #516373;
+.detail-back-btn {
+  width: 100%;
+  justify-content: flex-start;
 }
-.detail-tabs button[aria-current],
-.detail-tabs button:hover {
-  color: var(--teal);
-  border-bottom-color: var(--teal);
+.detail-switcher-slot :deep(.device-picker) {
+  width: 100%;
+  margin-left: 0;
+}
+.detail-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.detail-subnav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.detail-subnav-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 8px 4px;
+  letter-spacing: 0.04em;
+}
+.detail-subnav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+}
+.detail-subnav-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.detail-subnav-item[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
 }
 .device-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 16px;
+  min-width: 0;
 }
-.device-detail > button {
-  justify-self: start;
+.detail-header-card {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  flex-wrap: wrap;
 }
-.detail-navigation,
+.detail-heading-main {
+  min-width: 0;
+}
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.detail-title-row h2 {
+  font-size: var(--text-lg);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+.detail-status-pill.is-ok {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+.detail-status-pill.is-ok .dot {
+  color: var(--ok-dot);
+}
+.detail-status-pill.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-.detail-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.detail-heading h2 {
-  font-size: 28px;
-  margin: 4px 0 8px;
-  overflow-wrap: anywhere;
-}
-.detail-heading p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.eyebrow {
-  color: var(--muted);
-  font-size: 12px;
+  gap: 8px;
 }
 .detail-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 16px;
   align-items: start;
 }
 .disk-card,
 .detail-card {
-  padding: 24px;
+  padding: 20px;
   min-width: 0;
 }
 .disk-card .panel-heading {
   padding: 0;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 .disk-headline {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  margin: 26px 0 12px;
+  gap: 10px;
+  margin: 12px 0 10px;
 }
 .disk-headline strong {
-  font-size: 52px;
+  font-size: 38px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
 }
 .disk-headline small {
-  font-size: 22px;
-  margin-left: 3px;
+  font-size: 18px;
+  margin-left: 2px;
 }
 meter {
   display: block;
   width: 100%;
-  height: 16px;
-  accent-color: #267a68;
+  height: 12px;
+  accent-color: var(--accent);
 }
 .disk-totals {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin: 26px 0;
+  gap: 12px;
+  margin: 18px 0 14px;
 }
 dt {
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
 }
 dd {
-  margin: 6px 0 18px;
+  margin: 4px 0 14px;
   overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.detail-kv dd:last-of-type {
+  margin-bottom: 0;
 }
 .disk-totals dd {
-  font-size: 22px;
+  font-size: var(--text-md);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0;
+}
+.disk-meta {
+  margin-bottom: 14px;
 }
 .detail-side {
   display: grid;
   min-width: 0;
-  gap: 20px;
+  gap: 16px;
 }
 .address-list {
   display: grid;
@@ -850,6 +1085,7 @@ dd {
   padding: 0;
   list-style: none;
   grid-template-columns: minmax(0, 1fr);
+  font-size: var(--text-xs);
 }
 .address-list.expanded {
   max-height: 10rem;
@@ -859,12 +1095,13 @@ dd {
   margin-top: 6px;
 }
 .detail-card h3 {
-  margin: 0 0 20px;
+  margin: 0 0 14px;
 }
 .schedule-controls {
   display: flex;
   gap: 8px;
-  margin: 10px 0;
+  margin: 8px 0;
+  align-items: center;
 }
 .schedule-controls select {
   margin-top: 0;
@@ -872,8 +1109,69 @@ dd {
   flex: 1;
 }
 .disk-empty {
-  padding: 36px 0;
-  color: var(--muted);
+  padding: 24px 0;
+  color: var(--text-muted);
+}
+.quick-links {
+  display: grid;
+  gap: 6px;
+}
+.quick-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+}
+.quick-link-row span {
+  flex: 1;
+}
+.quick-link-row:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 1024px) {
+  .device-detail-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .detail-sidebar-top {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .detail-back-btn {
+    width: auto;
+  }
+  .detail-subnav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .detail-subnav-group {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .detail-subnav-label {
+    display: none;
+  }
+  .detail-subnav-item {
+    width: auto;
+    padding: 6px 10px;
+  }
 }
 @media (max-width: 800px) {
   .detail-grid {
@@ -882,18 +1180,15 @@ dd {
 }
 @media (max-width: 480px) {
   .disk-card,
-  .detail-card {
-    padding: 18px;
+  .detail-card,
+  .detail-header-card {
+    padding: 16px;
   }
   .disk-totals {
     gap: 8px;
   }
   .disk-totals dd {
-    font-size: 16px;
-  }
-  .detail-heading {
-    align-items: start;
-    flex-direction: column;
+    font-size: 14px;
   }
 }
 </style>

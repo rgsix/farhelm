@@ -131,6 +131,25 @@ const passwordOpen = ref(false);
 const view = ref<View>(initialRoute?.view ?? "devices");
 const sidebarCollapsed = ref(false);
 const mobileNavOpen = ref(false);
+const activeSettingSection = ref("status");
+const settingSections = computed(() => [
+  { id: "status", label: "平台运行状态", visible: true },
+  {
+    id: "deployment",
+    label: "部署与运行方式",
+    visible: !!user.value?.runtime,
+  },
+  { id: "agent", label: "Agent 接入设置", visible: agentEnabled.value },
+  { id: "limits", label: "连接与会话限制", visible: true },
+  { id: "network", label: "平台网络策略", visible: true },
+  { id: "certificates", label: "HTTPS 证书", visible: httpsEnabled.value },
+]);
+function jumpToSettingSection(id: string) {
+  activeSettingSection.value = id;
+  document
+    .getElementById(`settings-section-${id}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 const effectiveSidebarCollapsed = computed(
   () =>
     sidebarCollapsed.value ||
@@ -1436,30 +1455,58 @@ onBeforeUnmount(() => {
           :device-id="authorizationDevice"
           @clear-device="authorizationDevice = undefined"
         />
-        <PlatformStatusPanel
+        <div
           v-if="view === 'settings' && user.role === 'admin'"
-          :key="user.id"
-        />
-        <DeploymentPanel
-          v-if="view === 'settings' && user.role === 'admin' && user.runtime"
-          :runtime="user.runtime"
-          @saved="refresh"
-        />
-        <SystemSettingsPanel
-          v-if="view === 'settings' && user.role === 'admin' && agentEnabled"
-          @saved="refresh"
-        />
-        <ConnectionLimitsPanel
-          v-if="view === 'settings' && user.role === 'admin'"
-        />
-        <NetworkSettingsPanel
-          v-if="view === 'settings' && user.role === 'admin'"
-          @saved="refresh"
-        />
-        <CertificateSettingsPanel
-          v-if="view === 'settings' && user.role === 'admin' && httpsEnabled"
-          :agent-enabled="agentEnabled"
-        />
+          class="settings-layout"
+        >
+          <aside class="settings-nav panel" aria-label="系统设置目录">
+            <div class="settings-nav-label">设置分类</div>
+            <button
+              v-for="section in settingSections.filter((s) => s.visible)"
+              :key="section.id"
+              type="button"
+              class="settings-nav-item"
+              :aria-current="
+                activeSettingSection === section.id ? 'location' : undefined
+              "
+              @click="jumpToSettingSection(section.id)"
+            >
+              {{ section.label }}
+            </button>
+          </aside>
+          <div class="settings-sections">
+            <div id="settings-section-status" class="settings-section-anchor">
+              <PlatformStatusPanel :key="user.id" />
+            </div>
+            <div
+              v-if="user.runtime"
+              id="settings-section-deployment"
+              class="settings-section-anchor"
+            >
+              <DeploymentPanel :runtime="user.runtime" @saved="refresh" />
+            </div>
+            <div
+              v-if="agentEnabled"
+              id="settings-section-agent"
+              class="settings-section-anchor"
+            >
+              <SystemSettingsPanel @saved="refresh" />
+            </div>
+            <div id="settings-section-limits" class="settings-section-anchor">
+              <ConnectionLimitsPanel />
+            </div>
+            <div id="settings-section-network" class="settings-section-anchor">
+              <NetworkSettingsPanel @saved="refresh" />
+            </div>
+            <div
+              v-if="httpsEnabled"
+              id="settings-section-certificates"
+              class="settings-section-anchor"
+            >
+              <CertificateSettingsPanel :agent-enabled="agentEnabled" />
+            </div>
+          </div>
+        </div>
         <AgentUpgradePanel
           v-if="view === 'upgrades' && user.role === 'admin'"
         />
@@ -1530,7 +1577,7 @@ onBeforeUnmount(() => {
             />
             <button
               v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
-              class="button secondary"
+              class="button secondary small"
               :disabled="!currentReady || !!healthTarget"
               @click="handleDeviceAction('health', detailDevice)"
             >
@@ -1538,40 +1585,37 @@ onBeforeUnmount(() => {
             </button>
             <button
               v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
-              class="button secondary"
+              class="button secondary small"
               :disabled="!currentReady || !!networkTarget"
               @click="handleDeviceAction('network', detailDevice)"
             >
               网络记录
             </button>
           </template>
+          <template #activity>
+            <DeviceCommandHistory
+              v-if="hasPermission(user, 'recordings.read')"
+              :key="detailDevice.id + authorizationKey"
+              :device-id="detailDevice.id"
+              :device-name="detailDevice.name"
+              :jump-key="
+                commandHistoryJump.id === detailDevice.id
+                  ? commandHistoryJump.seq
+                  : 0
+              "
+              @replay="
+                (session, seq) => {
+                  terminalTarget = {
+                    id: detailDevice!.id,
+                    name: detailDevice!.name,
+                    recording: session,
+                    recordingStartSeq: seq,
+                  };
+                }
+              "
+            />
+          </template>
         </DeviceDetail>
-        <DeviceCommandHistory
-          v-if="
-            view === 'devices' &&
-            detailDevice &&
-            (!detailTab || detailTab === 'activity') &&
-            hasPermission(user, 'recordings.read')
-          "
-          :key="detailDevice.id + authorizationKey"
-          :device-id="detailDevice.id"
-          :device-name="detailDevice.name"
-          :jump-key="
-            commandHistoryJump.id === detailDevice.id
-              ? commandHistoryJump.seq
-              : 0
-          "
-          @replay="
-            (session, seq) => {
-              terminalTarget = {
-                id: detailDevice!.id,
-                name: detailDevice!.name,
-                recording: session,
-                recordingStartSeq: seq,
-              };
-            }
-          "
-        />
         <div
           v-if="
             navigation.length &&
@@ -2555,6 +2599,79 @@ onBeforeUnmount(() => {
   gap: 16px;
   justify-items: start;
   padding: 24px;
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.settings-nav {
+  position: sticky;
+  top: calc(var(--topbar-height, 56px) + 16px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 8px 8px;
+  letter-spacing: 0.04em;
+}
+.settings-nav-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.settings-nav-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.settings-nav-item[aria-current="location"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.settings-section-anchor {
+  scroll-margin-top: calc(var(--topbar-height, 56px) + 16px);
+}
+.settings-section-anchor > :deep(*) {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+@media (max-width: 1024px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px;
+  }
+  .settings-nav-label {
+    display: none;
+  }
+  .settings-nav-item {
+    width: auto;
+    padding: 6px 10px;
+  }
 }
 .device-detail-link {
   border: 0;

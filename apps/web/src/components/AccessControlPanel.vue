@@ -3,15 +3,17 @@ import { ref, watch } from "vue";
 import type { Device } from "../api/types";
 import AccessManagementPanel from "./AccessManagementPanel.vue";
 import AccessAuthorizationsPanel from "./AccessAuthorizationsPanel.vue";
+import AppTabs from "./ui/AppTabs.vue";
+
+type AccessTab = "rules" | "users" | "groups" | "roles" | "effective";
+
 const props = defineProps<{
   currentUserId: string;
   devices: Device[];
   deviceId?: string;
 }>();
 const emit = defineEmits<{ clearDevice: [] }>();
-const tab = ref<"rules" | "users" | "groups" | "roles" | "effective">(
-  props.deviceId ? "rules" : "users",
-);
+const tab = ref<AccessTab>(props.deviceId ? "rules" : "users");
 watch(
   () => props.deviceId,
   (value) => {
@@ -20,27 +22,24 @@ watch(
     }
   },
 );
-const tabs = {
-  users: "用户",
-  groups: "用户组",
-  roles: "角色",
-  rules: "设备访问授权",
-  effective: "权限核对",
-};
+const tabItems = [
+  { id: "users", label: "用户" },
+  { id: "groups", label: "用户组" },
+  { id: "roles", label: "角色" },
+  { id: "rules", label: "设备访问授权" },
+  { id: "effective", label: "权限核对" },
+] as const;
 </script>
+
 <template>
   <div class="access-control">
-    <nav class="control-tabs" aria-label="访问控制分类">
-      <button
-        v-for="(label, key) in tabs"
-        :key="key"
-        :class="['button', tab === key ? 'primary' : 'secondary']"
-        :aria-current="tab === key ? 'page' : undefined"
-        @click="tab = key"
-      >
-        {{ label }}
-      </button>
-    </nav>
+    <AppTabs
+      class="control-tabs"
+      :items="tabItems"
+      :model-value="tab"
+      label="访问控制分类"
+      @update:model-value="tab = $event as AccessTab"
+    />
     <p v-if="deviceId && tab === 'rules'" class="scope-notice">
       当前设备：{{
         devices.find((device) => device.id === deviceId)?.name ?? deviceId
@@ -63,11 +62,14 @@ const tabs = {
     />
   </div>
 </template>
+
 <style scoped>
 .control-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
+}
+.scope-notice {
+  margin: 0 0 14px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 </style>
