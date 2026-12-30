@@ -1,0 +1,46 @@
+{
+  "scenario": "fleet",
+  "start": "2026-12-30T03:09:41.468Z",
+  "revision": "714a48d",
+  "platform": "linux arm64",
+  "steps": [
+    {
+      "name": "enroll-50",
+      "state": "completed",
+      "limited": 0,
+      "authenticated": 50,
+      "connected": 50,
+      "disconnected": 0,
+      "ms": 84385
+    },
+    {
+      "name": "simultaneous-cut",
+      "state": "completed",
+      "outage_ms": 10025,
+      "recovery_ms": 11828,
+      "same_devices": 50,
+      "same_shell": true,
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 21971
+    },
+    {
+      "name": "past-first-token-expiry",
+      "state": "completed",
+      "limited": 0,
+      "authenticated": 150,
+      "connected": 100,
+      "disconnected": 50,
+      "resumed_samples": 50,
+      "ms": 310045
+    },
+    {
+      "name": "fresh-task",
+      "state": "completed",
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 892
+    }
+  ],
+  "state": "completed"
+}

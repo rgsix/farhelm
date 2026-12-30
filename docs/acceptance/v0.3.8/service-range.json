@@ -1,0 +1,28 @@
+{
+  "scenario": "journal-millisecond-boundary",
+  "platform": "Debian 12 ARM64",
+  "range_from_ms": 1798606889832,
+  "range_to_ms": 1798607789832,
+  "entries_per_success": 16,
+  "runs": [
+    {
+      "phase": "before",
+      "attempts": 60,
+      "matched_page": 26,
+      "service_log_unavailable": 34
+    },
+    {
+      "phase": "after",
+      "attempts": 60,
+      "matched_page": 60,
+      "service_log_unavailable": 0
+    }
+  ],
+  "invalid_cursor": {
+    "problems": [
+      "HTTP 409 SERVICE_CURSOR_EXPIRED"
+    ],
+    "failed_reads": 1,
+    "observer_failures": 0
+  }
+}

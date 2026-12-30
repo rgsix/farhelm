@@ -1,0 +1,164 @@
+{
+  "scenario": "baseline",
+  "count": 1,
+  "duration": 3600,
+  "observers": 1,
+  "warmup": 30,
+  "elapsed": 3600.003,
+  "start": "2026-12-30T02:16:17.902Z",
+  "state": "completed",
+  "note": "HTTPS 回环，服务端和观察者共用 Node 进程。",
+  "runtime": "linux arm64 v24.21.0 3.53.4",
+  "version": "0.3.8",
+  "revision": "6c82395",
+  "cores_available": 2,
+  "cpu_limit": "200000 100000",
+  "memory_limit": "3221225472",
+  "seed": 38,
+  "http": {
+    "page": {
+      "count": 360,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 3.441,
+      "p95": 8.751,
+      "p99": 17.839,
+      "target": 150
+    }
+  },
+  "problems": [],
+  "binary": "0.3.8",
+  "agents": [
+    "0.3.8"
+  ],
+  "checks": 0,
+  "probes": 0,
+  "measured_at": 1798597009475,
+  "cores": 0.008,
+  "peak_rss": 160395264,
+  "last_seen_writes": 128,
+  "activity": {
+    "transactions": 141,
+    "rollbacks": 0,
+    "transaction_ms": 743.0110940013838,
+    "slow_transactions": 3,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 1800,
+    "heartbeat_writes": 128,
+    "agent_frames_in": 2892,
+    "agent_frames_out": 0,
+    "agent_bytes_in": 510053,
+    "agent_bytes_out": 0,
+    "backpressure": 0,
+    "host_samples": 240,
+    "events": 0,
+    "event_ms": 0,
+    "event_replays": 0,
+    "terminal_records": 0,
+    "terminal_ms": 0,
+    "terminal_incomplete": 0,
+    "file_requests": 0,
+    "file_bytes_in": 0,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 2880,
+    "alert_ms": 80.71721600450837,
+    "alert_failures": 0,
+    "notifications": 0,
+    "gc_count": 229,
+    "gc_ms": 426.2323181927204
+  },
+  "loop_p99_ms": 13.19,
+  "agent_peak_rss": 15065088,
+  "agent_mean_rss": 8323072,
+  "agent_mean_cores": 0.0029749975208353996,
+  "online": 1,
+  "storage": {
+    "at": 1798600609484,
+    "fleet": 1019904,
+    "fleet_wal": 4120032,
+    "metrics": 1470464,
+    "metrics_wal": 4165352,
+    "free": 14336270336
+  },
+  "history": {
+    "received": 1457,
+    "written": 1457,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 10,
+    "last_job_ms": 0.9682909999974072,
+    "trimmed": 10,
+    "expired": false,
+    "oldest_raw": 1798597005000,
+    "oldest_rollup": 1798596900000,
+    "free_pages": 1,
+    "page_bytes": 4096,
+    "used_bytes": 1781760,
+    "checked_at": 1798600605520,
+    "state": "ok",
+    "queue": 0,
+    "pending": 0,
+    "rows": 0,
+    "bytes": 0
+  },
+  "loop_peak_p99_ms": 59.87,
+  "agent_control_bytes_per_sec": 141.6812708211632,
+  "host_samples_expected": 240,
+  "cpu_coverage": {
+    "from": 1798597020000,
+    "to": 1798600560000,
+    "expected": 236,
+    "received": 236,
+    "ratio": 1,
+    "min_device": 236,
+    "short_devices": 0
+  },
+  "history_window": {
+    "from": 1798597009478,
+    "to": 1798600594478,
+    "groups": [
+      {
+        "grain": 15000,
+        "kind": "disks",
+        "rows": 714,
+        "payload_bytes": 430447
+      },
+      {
+        "grain": 15000,
+        "kind": "host",
+        "rows": 238,
+        "payload_bytes": 398604
+      },
+      {
+        "grain": 15000,
+        "kind": "network",
+        "rows": 238,
+        "payload_bytes": 175720
+      },
+      {
+        "grain": 60000,
+        "kind": "host",
+        "rows": 59,
+        "payload_bytes": 99253
+      },
+      {
+        "grain": 60000,
+        "kind": "network",
+        "rows": 59,
+        "payload_bytes": 44001
+      },
+      {
+        "grain": 300000,
+        "kind": "disks",
+        "rows": 33,
+        "payload_bytes": 20519
+      }
+    ]
+  }
+}

@@ -1,0 +1,226 @@
+{
+  "scenario": "reconnect",
+  "count": 500,
+  "duration": 600,
+  "observers": 1,
+  "warmup": 15,
+  "elapsed": 600.001,
+  "start": "2026-12-30T02:38:21.703Z",
+  "state": "issues",
+  "note": "HTTPS 回环，服务端和观察者共用 Node 进程。",
+  "runtime": "linux arm64 v24.21.0 3.53.4",
+  "version": "0.3.8",
+  "revision": "1731f1d",
+  "cores_available": 2,
+  "cpu_limit": "200000 100000",
+  "memory_limit": "3221225472",
+  "seed": 38,
+  "http": {
+    "page": {
+      "count": 600,
+      "failures": 1,
+      "errors": 0,
+      "limited": 0,
+      "p50": 4.279,
+      "p95": 12.007,
+      "p99": 26.863,
+      "target": 150
+    },
+    "detail": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.667,
+      "p95": 6.747,
+      "p99": 16.687,
+      "target": 100
+    },
+    "day": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 5.703,
+      "p95": 23.647,
+      "p99": 52.031,
+      "target": 300
+    },
+    "week": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.746,
+      "p95": 8.215,
+      "p99": 19.327,
+      "target": 800
+    },
+    "overview": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.584,
+      "p95": 7.327,
+      "p99": 20.015,
+      "target": 300
+    },
+    "alerts": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.123,
+      "p95": 7.131,
+      "p99": 23.903,
+      "target": 200
+    },
+    "inbox": {
+      "count": 600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.161,
+      "p95": 6.615,
+      "p99": 17.247,
+      "target": 100
+    }
+  },
+  "problems": [
+    "page Error"
+  ],
+  "protocol": {
+    "enrolled": 500,
+    "ready": 500,
+    "attempts": 2663,
+    "rate_limited": 531,
+    "retry_hints": 440,
+    "renewals": 1132,
+    "unexpected_disconnects": 0,
+    "samples_sent": 29886,
+    "stages": [
+      {
+        "total": 10,
+        "ready": 10,
+        "ms": 277326
+      },
+      {
+        "total": 50,
+        "ready": 50,
+        "ms": 298480
+      },
+      {
+        "total": 100,
+        "ready": 100,
+        "ms": 324987
+      },
+      {
+        "total": 200,
+        "ready": 200,
+        "ms": 377965
+      },
+      {
+        "total": 300,
+        "ready": 300,
+        "ms": 430970
+      },
+      {
+        "total": 500,
+        "ready": 500,
+        "ms": 536981
+      }
+    ],
+    "synchronized": false,
+    "preparation_ms": 271981,
+    "outage_ms": 10044,
+    "closed": 500,
+    "recovery_ms": 263891,
+    "recovery_attempts": 940,
+    "recovery_limited": 440,
+    "observed": 29886,
+    "resumed_samples": 500
+  },
+  "measured_at": 1798599129820,
+  "cores": 0.084,
+  "peak_rss": 411602944,
+  "last_seen_writes": 10701,
+  "activity": {
+    "transactions": 1671,
+    "rollbacks": 0,
+    "transaction_ms": 4737.0930780025665,
+    "slow_transactions": 4,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 149031,
+    "heartbeat_writes": 10701,
+    "agent_frames_in": 170102,
+    "agent_frames_out": 0,
+    "agent_bytes_in": 18608058,
+    "agent_bytes_out": 0,
+    "backpressure": 0,
+    "host_samples": 19999,
+    "events": 0,
+    "event_ms": 0,
+    "event_replays": 0,
+    "terminal_records": 0,
+    "terminal_ms": 0,
+    "terminal_incomplete": 0,
+    "file_requests": 0,
+    "file_bytes_in": 0,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 218995,
+    "alert_ms": 952.2065440149745,
+    "alert_failures": 0,
+    "notifications": 0,
+    "gc_count": 77,
+    "gc_ms": 1112.1812710464
+  },
+  "loop_p99_ms": 19.38,
+  "online": 500,
+  "storage": {
+    "at": 1798599720618,
+    "fleet": 2600960,
+    "fleet_wal": 4227152,
+    "metrics": 54796288,
+    "metrics_wal": 4762752,
+    "free": 16121200640
+  },
+  "history": {
+    "received": 29886,
+    "written": 29882,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 86,
+    "last_job_ms": 0.12375000002793968,
+    "trimmed": 0,
+    "expired": false,
+    "oldest_raw": 1798598565000,
+    "oldest_rollup": 1798598520000,
+    "free_pages": 0,
+    "page_bytes": 4096,
+    "used_bytes": 55959552,
+    "checked_at": 1798599727917,
+    "state": "ok",
+    "queue": 4,
+    "pending": 0,
+    "rows": 4,
+    "bytes": 1496
+  },
+  "loop_peak_p99_ms": 43.38,
+  "agent_control_bytes_per_sec": 62.026756622072305,
+  "host_samples_expected": 20000,
+  "cpu_coverage": {
+    "from": 1798599180000,
+    "to": 1798599720000,
+    "expected": 18000,
+    "received": 17999,
+    "ratio": 0.9999444444444444,
+    "min_device": 35,
+    "short_devices": 1
+  }
+}

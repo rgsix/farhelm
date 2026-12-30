@@ -1,0 +1,95 @@
+{
+  "scenario": "all",
+  "start": "2026-12-30T03:09:41.206Z",
+  "revision": "714a48d",
+  "platform": "linux arm64",
+  "steps": [
+    {
+      "name": "offline-task",
+      "state": "completed",
+      "outage_ms": 10000,
+      "same_shell": true,
+      "resume_ms": 2044,
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 12633
+    },
+    {
+      "name": "flap-1",
+      "state": "completed",
+      "outage_ms": 450,
+      "same_shell": true,
+      "resume_ms": 2711,
+      "ms": 3162
+    },
+    {
+      "name": "flap-2",
+      "state": "completed",
+      "outage_ms": 1300,
+      "same_shell": true,
+      "resume_ms": 1946,
+      "ms": 3246
+    },
+    {
+      "name": "flap-3",
+      "state": "completed",
+      "outage_ms": 800,
+      "same_shell": true,
+      "resume_ms": 2198,
+      "ms": 3000
+    },
+    {
+      "name": "flap-4",
+      "state": "completed",
+      "outage_ms": 2000,
+      "same_shell": true,
+      "resume_ms": 1169,
+      "ms": 3171
+    },
+    {
+      "name": "past-terminal-grace",
+      "state": "completed",
+      "outage_ms": 60248,
+      "reason": "AGENT_RECONNECT_TIMEOUT",
+      "retained_pty_gone": true,
+      "ms": 62428
+    },
+    {
+      "name": "agent-graceful",
+      "state": "completed",
+      "reason": "AGENT_RESTARTED",
+      "ms": 468
+    },
+    {
+      "name": "agent-worker-crash",
+      "state": "completed",
+      "status": "UNKNOWN",
+      "marker_writes": 1,
+      "ms": 1767
+    },
+    {
+      "name": "server-SIGTERM",
+      "state": "completed",
+      "terminal_reason": "SERVER_SHUTDOWN",
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 3477
+    },
+    {
+      "name": "server-SIGKILL",
+      "state": "completed",
+      "terminal_reason": "SERVER_RESTART",
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 3581
+    },
+    {
+      "name": "fresh-task",
+      "state": "completed",
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 614
+    }
+  ],
+  "state": "completed"
+}

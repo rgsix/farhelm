@@ -1,0 +1,311 @@
+{
+  "scenario": "mixed",
+  "count": 50,
+  "duration": 3600,
+  "observers": 10,
+  "warmup": 60,
+  "elapsed": 3600.001,
+  "start": "2026-12-30T05:36:16.811Z",
+  "state": "completed",
+  "note": "HTTPS 回环，服务端和观察者共用 Node 进程。",
+  "runtime": "linux arm64 v24.21.0 3.53.4",
+  "version": "0.3.8",
+  "revision": "9b94baf",
+  "cores_available": 2,
+  "cpu_limit": "200000 100000",
+  "memory_limit": "3221225472",
+  "seed": 38,
+  "http": {
+    "page": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 66.239,
+      "p95": 92.927,
+      "p99": 106.175,
+      "target": 150
+    },
+    "detail": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 5.767,
+      "p95": 13.695,
+      "p99": 18.527,
+      "target": 100
+    },
+    "day": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 8.967,
+      "p95": 19.439,
+      "p99": 27.807,
+      "target": 300
+    },
+    "week": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 8.139,
+      "p95": 19.871,
+      "p99": 26.751,
+      "target": 800
+    },
+    "overview": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 4.535,
+      "p95": 14.767,
+      "p99": 19.471,
+      "target": 300
+    },
+    "alerts": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 3.281,
+      "p95": 11.751,
+      "p99": 18.143,
+      "target": 200
+    },
+    "inbox": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 2.727,
+      "p95": 9.983,
+      "p99": 14.887,
+      "target": 100
+    },
+    "command": {
+      "count": 60,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 1.103,
+      "p95": 3.405,
+      "p99": 4.547,
+      "target": 300
+    }
+  },
+  "problems": [],
+  "binary": "0.3.8",
+  "agents": [
+    "0.3.8"
+  ],
+  "checks": 50,
+  "probes": 40,
+  "interactive": {
+    "sessions": 40,
+    "audited": 40,
+    "roundtrips": 120,
+    "verified_bytes": 251674320,
+    "peak_sessions": 10,
+    "health_cycles": 4,
+    "cancelled_unknown": 4,
+    "timings": {
+      "echo": {
+        "count": 3600,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 46.399,
+        "p95": 62.495,
+        "p99": 74.367,
+        "target": null
+      },
+      "file": {
+        "count": 120,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 817.151,
+        "p95": 978.943,
+        "p99": 998.399,
+        "target": null
+      }
+    },
+    "opened": 200,
+    "recovered": 200,
+    "scheduled_disks": 5
+  },
+  "service": {
+    "checks": 2,
+    "verified": 4,
+    "markers": 4,
+    "logs": 64,
+    "polls": 60,
+    "timings": {
+      "logs": {
+        "count": 64,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 102.079,
+        "p95": 134.527,
+        "p99": 139.135,
+        "target": null
+      },
+      "reload_and_verify": {
+        "count": 4,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 2873.343,
+        "p95": 2887.679,
+        "p99": 2887.679,
+        "target": null
+      }
+    }
+  },
+  "measured_at": 1798609104685,
+  "cores": 0.053,
+  "peak_rss": 281989120,
+  "last_seen_writes": 6423,
+  "activity": {
+    "transactions": 13090,
+    "rollbacks": 0,
+    "transaction_ms": 1736.3841939726117,
+    "slow_transactions": 0,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 90000,
+    "heartbeat_writes": 6423,
+    "agent_frames_in": 159091,
+    "agent_frames_out": 12597,
+    "agent_bytes_in": 37990498,
+    "agent_bytes_out": 1676874,
+    "backpressure": 0,
+    "host_samples": 12000,
+    "events": 564,
+    "event_ms": 323.6979909984075,
+    "event_replays": 0,
+    "terminal_records": 10976,
+    "terminal_ms": 273.51898199503194,
+    "terminal_incomplete": 0,
+    "file_requests": 960,
+    "file_bytes_in": 251674320,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 185713,
+    "alert_ms": 1685.0100000155362,
+    "alert_failures": 0,
+    "notifications": 400,
+    "gc_count": 4758,
+    "gc_ms": 10500.555264055729
+  },
+  "loop_p99_ms": 14.18,
+  "agent_peak_rss": 23777280,
+  "agent_mean_rss": 15698985,
+  "agent_mean_cores": 0.0024728882019754996,
+  "online": 50,
+  "storage": {
+    "at": 1798612695321,
+    "fleet": 6438912,
+    "fleet_wal": 4202432,
+    "metrics": 105533440,
+    "metrics_wal": 5388992,
+    "free": 9465737216
+  },
+  "history": {
+    "received": 86993,
+    "written": 86986,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 180,
+    "last_job_ms": 1.5939629999920726,
+    "trimmed": 2040,
+    "expired": false,
+    "oldest_raw": 1798609095000,
+    "oldest_rollup": 1798608900000,
+    "free_pages": 81,
+    "page_bytes": 4096,
+    "used_bytes": 105402368,
+    "checked_at": 1798612702730,
+    "state": "ok",
+    "queue": 7,
+    "pending": 0,
+    "rows": 7,
+    "bytes": 2398
+  },
+  "loop_peak_p99_ms": 21.56,
+  "tasks": 60,
+  "succeeded": 60,
+  "agent_control_bytes_per_sec": 220.37422767382563,
+  "host_samples_expected": 12000,
+  "cpu_coverage": {
+    "from": 1798609140000,
+    "to": 1798612680000,
+    "expected": 11800,
+    "received": 11800,
+    "ratio": 1,
+    "min_device": 236,
+    "short_devices": 0
+  },
+  "history_window": {
+    "from": 1798609104686,
+    "to": 1798612689686,
+    "groups": [
+      {
+        "grain": 15000,
+        "kind": "disks",
+        "rows": 35700,
+        "payload_bytes": 20991378
+      },
+      {
+        "grain": 15000,
+        "kind": "host",
+        "rows": 11900,
+        "payload_bytes": 21468177
+      },
+      {
+        "grain": 15000,
+        "kind": "interfaces",
+        "rows": 11900,
+        "payload_bytes": 8845929
+      },
+      {
+        "grain": 15000,
+        "kind": "network",
+        "rows": 11900,
+        "payload_bytes": 10726735
+      },
+      {
+        "grain": 60000,
+        "kind": "host",
+        "rows": 2950,
+        "payload_bytes": 5336770
+      },
+      {
+        "grain": 60000,
+        "kind": "network",
+        "rows": 2950,
+        "payload_bytes": 2654430
+      },
+      {
+        "grain": 300000,
+        "kind": "disks",
+        "rows": 1650,
+        "payload_bytes": 988060
+      },
+      {
+        "grain": 300000,
+        "kind": "interfaces",
+        "rows": 550,
+        "payload_bytes": 428934
+      }
+    ]
+  }
+}

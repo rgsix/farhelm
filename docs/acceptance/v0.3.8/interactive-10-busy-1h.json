@@ -1,0 +1,275 @@
+{
+  "scenario": "mixed",
+  "count": 10,
+  "duration": 3600,
+  "observers": 10,
+  "warmup": 60,
+  "elapsed": 3600,
+  "start": "2026-12-30T02:23:08.158Z",
+  "state": "issues",
+  "note": "HTTPS 回环，服务端和观察者共用 Node 进程。",
+  "runtime": "linux arm64 v24.21.0 3.53.4",
+  "version": "0.3.8",
+  "revision": "6e29d8b",
+  "cores_available": 2,
+  "cpu_limit": "200000 100000",
+  "memory_limit": "3221225472",
+  "seed": 38,
+  "http": {
+    "page": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 50.047,
+      "p95": 266.495,
+      "p99": 674.815,
+      "target": 150
+    },
+    "detail": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 37.279,
+      "p95": 140.159,
+      "p99": 386.303,
+      "target": 100
+    },
+    "day": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 21.135,
+      "p95": 75.711,
+      "p99": 179.071,
+      "target": 300
+    },
+    "week": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 13.631,
+      "p95": 56.223,
+      "p99": 101.183,
+      "target": 800
+    },
+    "overview": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 12.295,
+      "p95": 45.119,
+      "p99": 104.255,
+      "target": 300
+    },
+    "alerts": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 10.487,
+      "p95": 46.015,
+      "p99": 78.015,
+      "target": 200
+    },
+    "inbox": {
+      "count": 3600,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 11.367,
+      "p95": 43.263,
+      "p99": 81.215,
+      "target": 100
+    },
+    "command": {
+      "count": 60,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 8.879,
+      "p95": 20.015,
+      "p99": 23.919,
+      "target": 300
+    }
+  },
+  "problems": [
+    "insufficient host samples",
+    "terminal echo P95 above target",
+    "page P95 above target",
+    "detail P95 above target"
+  ],
+  "binary": "0.3.8",
+  "agents": [
+    "0.3.8"
+  ],
+  "checks": 10,
+  "probes": 8,
+  "interactive": {
+    "sessions": 40,
+    "audited": 40,
+    "roundtrips": 120,
+    "verified_bytes": 251674320,
+    "peak_sessions": 10,
+    "health_cycles": 4,
+    "cancelled_unknown": 4,
+    "timings": {
+      "echo": {
+        "count": 3600,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 116.479,
+        "p95": 378.111,
+        "p99": 1017.855,
+        "target": null
+      },
+      "file": {
+        "count": 120,
+        "failures": 0,
+        "errors": 0,
+        "limited": 0,
+        "p50": 913.919,
+        "p95": 1776.639,
+        "p99": 3753.983,
+        "target": null
+      }
+    },
+    "opened": 40,
+    "recovered": 40,
+    "scheduled_disks": 5
+  },
+  "measured_at": 1798597450803,
+  "cores": 0.044,
+  "peak_rss": 246886400,
+  "last_seen_writes": 1286,
+  "activity": {
+    "transactions": 10178,
+    "rollbacks": 0,
+    "transaction_ms": 33541.936686021334,
+    "slow_transactions": 50,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 18000,
+    "heartbeat_writes": 1286,
+    "agent_frames_in": 41947,
+    "agent_frames_out": 12743,
+    "agent_bytes_in": 7835265,
+    "agent_bytes_out": 1669919,
+    "backpressure": 0,
+    "host_samples": 2393,
+    "events": 552,
+    "event_ms": 3292.6678249971083,
+    "event_replays": 0,
+    "terminal_records": 12086,
+    "terminal_ms": 739.2649790161959,
+    "terminal_incomplete": 0,
+    "file_requests": 960,
+    "file_bytes_in": 251674320,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 29852,
+    "alert_ms": 842.1095059608997,
+    "alert_failures": 0,
+    "notifications": 80,
+    "gc_count": 3489,
+    "gc_ms": 9775.618446081877
+  },
+  "loop_p99_ms": 18.37,
+  "agent_peak_rss": 19922944,
+  "agent_mean_rss": 10484122,
+  "agent_mean_cores": 0.003174444444444444,
+  "online": 10,
+  "storage": {
+    "at": 1798601050808,
+    "fleet": 5754880,
+    "fleet_wal": 4194192,
+    "metrics": 16297984,
+    "metrics_wal": 4536152,
+    "free": 14297726976
+  },
+  "history": {
+    "received": 14741,
+    "written": 14741,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 55,
+    "last_job_ms": 1.5893329996615648,
+    "trimmed": 200,
+    "expired": false,
+    "oldest_raw": 1798597440000,
+    "oldest_rollup": 1798597200000,
+    "free_pages": 12,
+    "page_bytes": 4096,
+    "used_bytes": 16277504,
+    "checked_at": 1798601046768,
+    "state": "ok",
+    "queue": 0,
+    "pending": 0,
+    "rows": 0,
+    "bytes": 0
+  },
+  "loop_peak_p99_ms": 1971.32,
+  "tasks": 60,
+  "succeeded": 60,
+  "agent_control_bytes_per_sec": 264.0328888888889,
+  "host_samples_expected": 2400,
+  "cpu_coverage": {
+    "from": 1798597500000,
+    "to": 1798601040000,
+    "expected": 2360,
+    "received": 2360,
+    "ratio": 1,
+    "min_device": 236,
+    "short_devices": 0
+  },
+  "history_window": {
+    "from": 1798597450803,
+    "to": 1798601035803,
+    "groups": [
+      {
+        "grain": 15000,
+        "kind": "disks",
+        "rows": 7140,
+        "payload_bytes": 4302443
+      },
+      {
+        "grain": 15000,
+        "kind": "host",
+        "rows": 2380,
+        "payload_bytes": 4010237
+      },
+      {
+        "grain": 15000,
+        "kind": "network",
+        "rows": 2380,
+        "payload_bytes": 1879949
+      },
+      {
+        "grain": 60000,
+        "kind": "host",
+        "rows": 580,
+        "payload_bytes": 983403
+      },
+      {
+        "grain": 60000,
+        "kind": "network",
+        "rows": 580,
+        "payload_bytes": 471973
+      },
+      {
+        "grain": 300000,
+        "kind": "disks",
+        "rows": 330,
+        "payload_bytes": 205056
+      }
+    ]
+  }
+}

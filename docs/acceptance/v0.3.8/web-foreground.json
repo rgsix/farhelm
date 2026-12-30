@@ -1,0 +1,17 @@
+{
+  "history_rows": 168000,
+  "history_model": "336 CPU rows per device",
+  "first_list_ms": 114,
+  "searches": 20,
+  "search_p95_ms": 331,
+  "search_max_ms": 333,
+  "day_ms": 106,
+  "week_ms": 78,
+  "browser": "156.0.8078.4",
+  "min_interval_ms": 500,
+  "devices": 500,
+  "switches": 200,
+  "p95_ms": 46.309333000011975,
+  "max_ms": 49.81870799999888,
+  "problems": []
+}

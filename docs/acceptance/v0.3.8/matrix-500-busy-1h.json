@@ -1,0 +1,592 @@
+{
+  "scenario": "matrix",
+  "count": 500,
+  "duration": 3600,
+  "observers": 20,
+  "warmup": 10,
+  "elapsed": 3600.001,
+  "start": "2026-12-30T02:24:33.030Z",
+  "state": "issues",
+  "note": "HTTPS 回环，服务端和观察者共用 Node 进程。",
+  "runtime": "linux arm64 v24.21.0 3.53.4",
+  "version": "0.3.8",
+  "revision": "eb29a5f",
+  "cores_available": 2,
+  "cpu_limit": "200000 100000",
+  "memory_limit": "3221225472",
+  "seed": 38,
+  "http": {
+    "page": {
+      "count": 1795,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 66.943,
+      "p95": 209.151,
+      "p99": 505.599,
+      "target": 150
+    },
+    "detail": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 66.495,
+      "p95": 199.551,
+      "p99": 463.615,
+      "target": 100
+    },
+    "day": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 72.447,
+      "p95": 238.335,
+      "p99": 524.799,
+      "target": 300
+    },
+    "week": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 87.935,
+      "p95": 285.695,
+      "p99": 696.319,
+      "target": 800
+    },
+    "overview": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 67.775,
+      "p95": 201.983,
+      "p99": 489.215,
+      "target": 300
+    },
+    "alerts": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 67.967,
+      "p95": 199.423,
+      "p99": 464.127,
+      "target": 200
+    },
+    "inbox": {
+      "count": 1796,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 67.519,
+      "p95": 199.039,
+      "p99": 460.543,
+      "target": 100
+    },
+    "restricted_user": {
+      "count": 1795,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 67.263,
+      "p95": 199.551,
+      "p99": 457.727,
+      "target": null
+    },
+    "restricted_token": {
+      "count": 1794,
+      "failures": 0,
+      "errors": 0,
+      "limited": 0,
+      "p50": 67.391,
+      "p95": 211.711,
+      "p99": 505.343,
+      "target": null
+    }
+  },
+  "problems": [
+    "20 readers page P95 above target",
+    "20 readers detail P95 above target",
+    "20 readers day P95 above target",
+    "20 readers alerts P95 above target",
+    "20 readers inbox P95 above target",
+    "page P95 above target",
+    "detail P95 above target",
+    "inbox P95 above target"
+  ],
+  "groups": 25,
+  "background": {
+    "tasks": 100000,
+    "audit": 500000,
+    "users": 30,
+    "custom_roles": 10
+  },
+  "incidents": {
+    "closed": 100000,
+    "active": 1000,
+    "notifications": 100000
+  },
+  "history_rows": 16128000,
+  "history_model": "8 objects, one metric per object",
+  "measured_at": 1798597544508,
+  "cores": 0.074,
+  "peak_rss": 369680384,
+  "last_seen_writes": 0,
+  "activity": {
+    "transactions": 0,
+    "rollbacks": 0,
+    "transaction_ms": 0,
+    "slow_transactions": 0,
+    "connected": 0,
+    "disconnected": 0,
+    "heartbeats": 0,
+    "heartbeat_writes": 0,
+    "agent_frames_in": 0,
+    "agent_frames_out": 0,
+    "agent_bytes_in": 0,
+    "agent_bytes_out": 0,
+    "backpressure": 0,
+    "host_samples": 0,
+    "events": 0,
+    "event_ms": 0,
+    "event_replays": 0,
+    "terminal_records": 0,
+    "terminal_ms": 0,
+    "terminal_incomplete": 0,
+    "file_requests": 0,
+    "file_bytes_in": 0,
+    "file_bytes_out": 0,
+    "file_errors": 0,
+    "alert_evaluations": 0,
+    "alert_ms": 0,
+    "alert_failures": 0,
+    "notifications": 0,
+    "gc_count": 1420,
+    "gc_ms": 3847.192671239376
+  },
+  "loop_p99_ms": 16.39,
+  "matrix": [
+    {
+      "readers": 1,
+      "rounds": 450,
+      "http": {
+        "page": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 5.187,
+          "p95": 9.495,
+          "p99": 16.207,
+          "target": 150
+        },
+        "detail": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 3.159,
+          "p95": 11.391,
+          "p99": 49.183,
+          "target": 100
+        },
+        "day": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 15.703,
+          "p95": 60.063,
+          "p99": 522.495,
+          "target": 300
+        },
+        "week": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 48.799,
+          "p95": 165.631,
+          "p99": 394.239,
+          "target": 800
+        },
+        "overview": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 16.215,
+          "p95": 39.103,
+          "p99": 272.127,
+          "target": 300
+        },
+        "alerts": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 10.167,
+          "p95": 14.687,
+          "p99": 24.927,
+          "target": 200
+        },
+        "inbox": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 13.023,
+          "p95": 18.159,
+          "p99": 84.095,
+          "target": 100
+        },
+        "restricted_user": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 4.287,
+          "p95": 8.223,
+          "p99": 9.247,
+          "target": null
+        },
+        "restricted_token": {
+          "count": 50,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 8.919,
+          "p95": 15.063,
+          "p99": 23.183,
+          "target": null
+        }
+      }
+    },
+    {
+      "readers": 5,
+      "rounds": 450,
+      "http": {
+        "page": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 22.527,
+          "p95": 82.367,
+          "p99": 395.519,
+          "target": 150
+        },
+        "detail": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 20.847,
+          "p95": 77.247,
+          "p99": 312.319,
+          "target": 100
+        },
+        "day": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 28.495,
+          "p95": 155.263,
+          "p99": 397.567,
+          "target": 300
+        },
+        "week": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 65.983,
+          "p95": 233.087,
+          "p99": 336.383,
+          "target": 800
+        },
+        "overview": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 29.791,
+          "p95": 78.079,
+          "p99": 141.951,
+          "target": 300
+        },
+        "alerts": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 31.727,
+          "p95": 70.335,
+          "p99": 145.663,
+          "target": 200
+        },
+        "inbox": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 32.063,
+          "p95": 90.367,
+          "p99": 290.047,
+          "target": 100
+        },
+        "restricted_user": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 29.567,
+          "p95": 95.231,
+          "p99": 312.063,
+          "target": null
+        },
+        "restricted_token": {
+          "count": 250,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 26.591,
+          "p95": 98.815,
+          "p99": 395.007,
+          "target": null
+        }
+      }
+    },
+    {
+      "readers": 10,
+      "rounds": 450,
+      "http": {
+        "page": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 34.751,
+          "p95": 79.103,
+          "p99": 144.255,
+          "target": 150
+        },
+        "detail": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 34.687,
+          "p95": 78.655,
+          "p99": 145.279,
+          "target": 100
+        },
+        "day": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 37.951,
+          "p95": 102.591,
+          "p99": 232.063,
+          "target": 300
+        },
+        "week": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 49.279,
+          "p95": 168.191,
+          "p99": 295.935,
+          "target": 800
+        },
+        "overview": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 35.615,
+          "p95": 79.679,
+          "p99": 164.735,
+          "target": 300
+        },
+        "alerts": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 35.103,
+          "p95": 88.127,
+          "p99": 188.799,
+          "target": 200
+        },
+        "inbox": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 35.359,
+          "p95": 83.967,
+          "p99": 171.135,
+          "target": 100
+        },
+        "restricted_user": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 34.783,
+          "p95": 80.639,
+          "p99": 171.519,
+          "target": null
+        },
+        "restricted_token": {
+          "count": 500,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 34.815,
+          "p95": 84.095,
+          "p99": 188.287,
+          "target": null
+        }
+      }
+    },
+    {
+      "readers": 20,
+      "rounds": 448,
+      "http": {
+        "page": {
+          "count": 995,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 95.103,
+          "p95": 276.735,
+          "p99": 620.031,
+          "target": 150
+        },
+        "detail": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 94.079,
+          "p95": 267.263,
+          "p99": 615.423,
+          "target": 100
+        },
+        "day": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 102.399,
+          "p95": 315.647,
+          "p99": 730.623,
+          "target": 300
+        },
+        "week": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 113.215,
+          "p95": 404.735,
+          "p99": 815.103,
+          "target": 800
+        },
+        "overview": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 95.359,
+          "p95": 274.431,
+          "p99": 640.511,
+          "target": 300
+        },
+        "alerts": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 95.487,
+          "p95": 275.455,
+          "p99": 631.807,
+          "target": 200
+        },
+        "inbox": {
+          "count": 996,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 95.167,
+          "p95": 265.471,
+          "p99": 627.711,
+          "target": 100
+        },
+        "restricted_user": {
+          "count": 995,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 94.463,
+          "p95": 266.495,
+          "p99": 619.007,
+          "target": null
+        },
+        "restricted_token": {
+          "count": 994,
+          "failures": 0,
+          "errors": 0,
+          "limited": 0,
+          "p50": 94.399,
+          "p95": 288.511,
+          "p99": 628.223,
+          "target": null
+        }
+      }
+    }
+  ],
+  "online": 0,
+  "storage": {
+    "at": 1798601138165,
+    "fleet": 222720000,
+    "fleet_wal": 138263112,
+    "metrics": 3567947776,
+    "metrics_wal": 12355912,
+    "free": 14906929152
+  },
+  "history": {
+    "received": 0,
+    "written": 0,
+    "dropped": 0,
+    "unconfirmed": 0,
+    "failures": 0,
+    "timeouts": 0,
+    "busy": 0,
+    "peak_rows": 0,
+    "last_job_ms": 20.540117000229657,
+    "trimmed": 104000,
+    "expired": false,
+    "oldest_raw": 0,
+    "oldest_rollup": 1797996300000,
+    "free_pages": 2667,
+    "page_bytes": 4096,
+    "used_bytes": 3557023744,
+    "checked_at": 1798601134889,
+    "state": "ok",
+    "queue": 0,
+    "pending": 0,
+    "rows": 0,
+    "bytes": 0
+  },
+  "loop_peak_p99_ms": 351.27,
+  "expired_checks": 29
+}

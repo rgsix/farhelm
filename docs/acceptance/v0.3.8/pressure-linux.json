@@ -1,0 +1,58 @@
+{
+  "start": "2026-12-30T02:54:08.953Z",
+  "state": "completed",
+  "revision": "169fa45",
+  "capacity": 268435456,
+  "platform": "linux arm64",
+  "contention": {
+    "waits": [
+      {
+        "control_ms": 10,
+        "history_ms": 437
+      },
+      {
+        "control_ms": 5,
+        "history_ms": 447
+      },
+      {
+        "control_ms": 5,
+        "history_ms": 446
+      },
+      {
+        "control_ms": 3,
+        "history_ms": 444
+      }
+    ],
+    "reads": 128,
+    "busy": 64,
+    "dropped": 0
+  },
+  "worker": {
+    "unconfirmed": 1,
+    "failures": 1,
+    "recovered": "ok"
+  },
+  "history_free": 99860480,
+  "control_free": 49528832,
+  "reserve_http": 507,
+  "history_write": {
+    "rolled_back": true,
+    "next_written": true
+  },
+  "alert_write": {
+    "failures": 1,
+    "incidents": 1,
+    "events": 2,
+    "notifications": 2,
+    "recovered": 1
+  },
+  "audit_http": 500,
+  "readonly_http": 500,
+  "persisted_tasks": 1,
+  "final": {
+    "state": "ok",
+    "dropped": 2,
+    "unconfirmed": 1,
+    "written": 8
+  }
+}

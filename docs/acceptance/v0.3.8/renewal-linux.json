@@ -1,0 +1,40 @@
+{
+  "scenario": "renewal",
+  "start": "2026-12-30T03:04:18.585Z",
+  "revision": "8c01cbd",
+  "platform": "linux arm64",
+  "steps": [
+    {
+      "name": "cold-auth-throttled",
+      "state": "completed",
+      "limited": 1,
+      "authenticated": 1,
+      "connected": 1,
+      "disconnected": 0,
+      "ms": 31195
+    },
+    {
+      "name": "live-renewal-throttled",
+      "state": "completed",
+      "limited": 7,
+      "authenticated": 2,
+      "connected": 1,
+      "disconnected": 0,
+      "renewal_429": 6,
+      "token_ttl_ms": 80000,
+      "in_flight": {
+        "status": "SUCCEEDED",
+        "marker_writes": 1
+      },
+      "ms": 83578
+    },
+    {
+      "name": "fresh-task",
+      "state": "completed",
+      "status": "SUCCEEDED",
+      "marker_writes": 1,
+      "ms": 628
+    }
+  ],
+  "state": "completed"
+}
