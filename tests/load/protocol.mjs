@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
+import { verifyCoverage } from "./agents.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createRequire } from "node:module";
 const { WebSocket } = createRequire(
@@ -13,7 +14,8 @@ const sample = JSON.parse(
 export async function connect(ctx) {
   const { report: r, raw, call, origin, ca, stop, cleanup, problem } = ctx;
   const clients = [];
-  let closing = false;
+  let closing = false,
+    drain = false;
   const outage = r.scenario === "reconnect",
     period = 15000;
   r.protocol = {
@@ -121,10 +123,15 @@ export async function connect(ctx) {
       }
       c.renew = access.expires_at - 30000;
       c.retry = 0;
+      c.failures = 0;
     } catch (e) {
       if (e.status === 429) p.rate_limited++;
       else if (active()) problem("protocol " + (e.status ?? e.name));
-      c.retry = Date.now() + 5000 + (c.index % 31) * 100;
+      // Back off after a burst. A renewal has only 30 seconds before expiry.
+      const delay = renew
+        ? 3000
+        : Math.min(60000, 5000 * 2 ** Math.min(c.failures++, 4));
+      c.retry = Date.now() + delay + (c.index % 31) * 100;
     } finally {
       c.busy = false;
     }
@@ -143,7 +150,7 @@ export async function connect(ctx) {
         send(c, "agent.heartbeat", { agent_version: "sim/0.3.8" });
         c.heart = now + 2000;
       }
-      if (c.metrics && now >= c.next) {
+      if (!drain && c.metrics && now >= c.next) {
         send(c, "agent.metrics.sample", { ...sample, seq: ++c.seq });
         p.samples_sent++;
         c.next += period;
@@ -169,10 +176,15 @@ export async function connect(ctx) {
     p.ready = ready();
     ctx.record();
   }
+  // Keep registration traffic separate from authentication and renewal for
+  // large single-origin fleets. Every identity still uses the public API.
+  const pending = [];
+  const paced = r.count > 50;
   for (let i = 0; i < r.count && active(); i++) {
     const pair = generateKeyPairSync("ed25519");
     const c = {
       index: i,
+      failures: 0,
       key: pair.publicKey
         .export({ format: "der", type: "spki" })
         .subarray(-32)
@@ -182,17 +194,33 @@ export async function connect(ctx) {
       ticket: (await call("/enrollment-tokens", { v: 1, ttl_seconds: 3600 }))
         .enrollment_token,
     };
+    pending.push(c);
+    if (paced) {
+      c.id = (await proof(c, "enroll")).device_id;
+      p.enrolled++;
+      if (p.enrolled % 50 === 0) ctx.record();
+      await sleep(525);
+    }
+  }
+  p.preparation_ms = Date.now() - initial;
+  const first = Date.now();
+  for (const [i, c] of pending.entries()) {
+    if (!active()) throw Error("interrupted");
+    if (paced) await sleep(Math.max(0, first + i * 530 - Date.now()));
     clients.push(c);
     await attempt(c);
     if ([10, 50, 100, 200, 300, 500, r.count].includes(i + 1)) {
       await waitAll();
       p.stages.push({ total: i + 1, ready: p.ready, ms: Date.now() - initial });
     }
-    // The same IP also serves token renewals. Keep the actual platform limits.
-    if (i >= 49 && i + 1 < r.count) await sleep(1500);
   }
   if (!active()) throw Error("interrupted");
   if (outage) {
+    // Separate the last successful delivery before the cut from recovery.
+    drain = true;
+    await sleep(500);
+    const attempts = p.attempts,
+      limited = p.rate_limited;
     const lost = Date.now();
     for (const c of clients) {
       c.paused = true;
@@ -200,22 +228,38 @@ export async function connect(ctx) {
       c.ws.terminate();
     }
     await sleep(10000);
+    p.outage_ms = Date.now() - lost;
+    drain = false;
+    p.closed = clients.filter((c) => !c.ws).length;
+    if (p.closed !== r.count) problem("not all connections closed");
+    const resume = Date.now();
     for (const c of clients) c.paused = false;
     await waitAll();
-    p.recovery_ms = Date.now() - lost - 10000;
+    p.recovery_ms = Date.now() - resume;
+    p.recovery_attempts = p.attempts - attempts;
+    p.recovery_limited = p.rate_limited - limited;
   }
-  const sent = p.samples_sent,
-    received = ctx.server.store.activity.host_samples;
+  const ids = clients.map((c) => c.id);
   ctx.observe = () => {
     p.ready = ready();
   };
   ctx.verify = async () => {
-    await sleep(250);
+    drain = true;
+    const until = Date.now() + 5000;
+    while (
+      Date.now() < until &&
+      ctx.server.store.activity.host_samples < p.samples_sent
+    )
+      await sleep(50);
     p.ready = ready();
-    p.observed = ctx.server.store.activity.host_samples - received;
-    p.sent_since_setup = p.samples_sent - sent;
-    if (p.ready !== r.count || p.observed !== p.sent_since_setup)
+    p.observed = ctx.server.store.activity.host_samples;
+    if (p.ready !== r.count || p.observed !== p.samples_sent)
       problem("protocol delivery mismatch");
+    if (outage) {
+      p.resumed_samples = clients.filter((c) => c.seq > 0).length;
+      if (p.resumed_samples !== r.count) problem("missing post-outage sample");
+    }
+    verifyCoverage(ctx, ids, 0.995);
   };
-  return clients.map((c) => c.id);
+  return ids;
 }

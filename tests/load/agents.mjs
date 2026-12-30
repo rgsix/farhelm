@@ -182,37 +182,40 @@ export async function realAgents(ctx) {
     r.agent_mean_cores =
       (current.ticks - first.ticks) / hz / Math.max(1, r.elapsed) / r.count;
   };
-  ctx.verify = () => {
-    // Only count whole, closed minutes. One valid CPU observation per quarter minute.
-    const from = Math.ceil(r.measured_at / 60000) * 60000,
-      to = Math.floor((Date.now() - 5000) / 60000) * 60000;
-    if (to <= from) return;
-    const db = new DatabaseSync(join(ctx.dataDir, "metrics.sqlite"), {
-      readOnly: true,
-    });
-    try {
-      const samples = db.prepare(
-        "SELECT COALESCE(SUM(json_extract(payload,'$.cpu_percent[7]')),0) n FROM samples WHERE device=? AND kind='host' AND entity='' AND grain=60000 AND at>=? AND at<?",
-      );
-      const expected = (to - from) / 15000,
-        received = ids.map((id) => Number(samples.get(id, from, to).n));
-      const valid = received.reduce((sum, n) => sum + Math.min(n, expected), 0);
-      r.cpu_coverage = {
-        from,
-        to,
-        expected: expected * ids.length,
-        received: valid,
-        ratio: valid / (expected * ids.length),
-        min_device: Math.min(...received),
-        short_devices: received.filter((n) => n < expected).length,
-      };
-      if (r.cpu_coverage.ratio < 0.999)
-        ctx.problem("CPU coverage below target");
-      if (r.scenario === "soak" && r.elapsed >= 3600)
-        r.history_window = historyWindow(db, r.measured_at, r.elapsed);
-    } finally {
-      db.close();
-    }
-  };
+  ctx.verify = () => verifyCoverage(ctx, ids, 0.999);
   return ids;
+}
+
+export function verifyCoverage(ctx, ids, threshold) {
+  const r = ctx.report;
+  // Only count whole, closed minutes. One valid CPU observation per quarter minute.
+  const from = Math.ceil(r.measured_at / 60000) * 60000,
+    to = Math.floor((r.measured_at + r.elapsed * 1000 - 5000) / 60000) * 60000;
+  if (to <= from) return;
+  const db = new DatabaseSync(join(ctx.dataDir, "metrics.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    const samples = db.prepare(
+      "SELECT COALESCE(SUM(json_extract(payload,'$.cpu_percent[7]')),0) n FROM samples WHERE device=? AND kind='host' AND entity='' AND grain=60000 AND at>=? AND at<?",
+    );
+    const expected = (to - from) / 15000,
+      received = ids.map((id) => Number(samples.get(id, from, to).n));
+    const valid = received.reduce((sum, n) => sum + Math.min(n, expected), 0);
+    r.cpu_coverage = {
+      from,
+      to,
+      expected: expected * ids.length,
+      received: valid,
+      ratio: valid / (expected * ids.length),
+      min_device: Math.min(...received),
+      short_devices: received.filter((n) => n < expected).length,
+    };
+    if (r.cpu_coverage.ratio < threshold)
+      ctx.problem("CPU coverage below target");
+    if (r.elapsed >= 3600)
+      r.history_window = historyWindow(db, r.measured_at, r.elapsed);
+  } finally {
+    db.close();
+  }
 }

@@ -41,6 +41,12 @@ test("estimate daily work from measured rates, without scaling reliability or wa
   assert.match(report, /未验证全天稳定性/);
 });
 
+test("project hourly protocol and real-agent scenarios, never the injected outage", () => {
+  for (const scenario of ["protocol", "baseline", "mixed"]) {
+    assert.match(render({ ...soak, scenario }), /12000 \| 288000/);
+  }
+});
+
 test("preserve the stop status and normalize by elapsed time, including overruns", () => {
   const report = render({
     ...soak,
@@ -65,7 +71,7 @@ test("omit estimates for live, failed, short, full-day or unrelated runs", () =>
     { elapsed: 86400 },
     { activity: undefined },
     { cpu_coverage: undefined },
-    { scenario: "mixed" },
+    { scenario: "reconnect" },
   ])
     assert.doesNotMatch(render({ ...soak, ...change }), /24 小时负载估算/);
 });

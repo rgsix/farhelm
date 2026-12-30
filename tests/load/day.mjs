@@ -49,7 +49,7 @@ function retainedEstimate({ from, to, groups }) {
 
 export function dailyEstimate(r) {
   if (
-    r.scenario !== "soak" ||
+    !["soak", "mixed", "protocol", "baseline"].includes(r.scenario) ||
     !["completed", "issues", "interrupted"].includes(r.state) ||
     !Number.isFinite(r.elapsed) ||
     r.elapsed < hour ||

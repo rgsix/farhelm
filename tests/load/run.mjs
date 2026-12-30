@@ -12,14 +12,14 @@ import { realAgents } from "./agents.mjs";
 
 const scenarios = {
   smoke: [10, 10, 1],
-  baseline: [1, 1800, 1],
+  baseline: [1, 3600, 1],
   devices: [500, 120, 5],
   alerts: [500, 120, 5],
   metrics: [500, 120, 5],
   reconnect: [50, 180, 1],
-  mixed: [10, 7200, 5],
+  mixed: [10, 3600, 5, 60],
   soak: [50, 3600, 5, 60],
-  protocol: [500, 7200, 5],
+  protocol: [500, 3600, 5, 60],
 };
 const scenario = process.argv[2] ?? "smoke";
 if (!Object.hasOwn(scenarios, scenario)) throw Error("unknown scenario");
@@ -326,7 +326,7 @@ try {
       if (server.store.activity) {
         const p = await call("/settings/platform-status");
         report.online = p.devices.online;
-        if ((real || scenario === "protocol") && report.online !== count)
+        if ((real || report.protocol) && report.online !== count)
           problem("online below target");
         report.storage = p.storage;
         report.history = p.history;
@@ -373,12 +373,15 @@ try {
       problem("storage or alert processing degraded");
     if (p.history.dropped || p.history.unconfirmed)
       problem("history loss or unknown result");
-    if (real && (p.devices.online !== count || report.activity.disconnected))
+    if (
+      (real || report.protocol) &&
+      (p.devices.online !== count || report.activity.disconnected)
+    )
       problem("agent connection interrupted");
   }
-  if (real && report.activity) {
+  if ((real || report.protocol) && report.activity) {
     if (
-      scenario === "soak" &&
+      ["soak", "mixed"].includes(scenario) &&
       (report.cores > 0.5 || report.peak_rss > 512 * 1024 ** 2)
     )
       problem("platform resource budget");
@@ -387,8 +390,16 @@ try {
       count /
       Math.max(1, report.elapsed);
     report.host_samples_expected = Math.floor(report.elapsed / 15) * count;
-    if (report.activity.host_samples < report.host_samples_expected * 0.999)
+    if (
+      report.activity.host_samples <
+      report.host_samples_expected * (report.protocol ? 0.995 : 0.999)
+    )
       problem("insufficient host samples");
+    if (
+      report.protocol &&
+      (report.cores > 2 || report.peak_rss > 2 * 1024 ** 3)
+    )
+      problem("protocol resource budget");
     if (report.activity.terminal_incomplete || report.activity.alert_failures)
       problem("audit or alert failure");
   }
