@@ -4,6 +4,7 @@ import { actionLabels, serviceResults, type Action } from "./services";
 import { outcomeLabels, type ProcessOutcome } from "./processes";
 import { dockerOperations, dockerKinds, dockerResults } from "./docker";
 import { formatTime, statusLabels } from "./model";
+import { upgradeDenials } from "./system-upgrade";
 
 export const auditActionLabels: Record<string, string> = {
   "script.submitted": "提交设备操作",
@@ -109,6 +110,8 @@ export const auditActionLabels: Record<string, string> = {
   "settings.updated": "修改平台服务端地址",
   "settings.agent_sync": "Agent 地址同步结果",
   "settings.sync_requested": "发起 Agent 地址同步",
+  "system.upgrade_requested": "提交平台升级",
+  "system.upgrade_denied": "平台升级验证失败",
   "agent.upgrade_requested": "发起 Agent 升级",
   "agent.upgrade_status": "Agent 升级状态",
   "agent.release_uploaded": "上传 Agent 升级包",
@@ -215,6 +218,9 @@ const labels: Record<string, string> = {
   last_seq: "最后事件序号",
   revision: "配置版本",
   version: "版本",
+  request_id: "升级请求编号",
+  from_version: "原版本",
+  target_tag: "目标版本",
   target_version: "目标版本",
   agent_version: "Agent 版本",
   arch: "系统架构",
@@ -431,7 +437,8 @@ function format(key: string, value: unknown): string {
     : String(value);
 }
 const changeOperations = { create: "新增", update: "编辑", delete: "删除" };
-const dockerLabels: Record<string, Record<string, string>> = {
+const actionFieldLabels: Record<string, Record<string, string>> = {
+  "system.upgrade_denied.reason": upgradeDenials,
   "docker.read.kind": {
     ...dockerKinds,
     templates: "应用模板",
@@ -448,11 +455,11 @@ const dockerLabels: Record<string, Record<string, string>> = {
   "docker.registry.changed.operation": changeOperations,
   "docker.template.changed.operation": changeOperations,
 };
-function dockerField(entry: AuditEntry, key: string, value: unknown) {
+function formatActionField(entry: AuditEntry, key: string, value: unknown) {
   const labels: Record<string, string> | undefined =
     key === "docker_result"
       ? dockerResults
-      : dockerLabels[entry.action + "." + key];
+      : actionFieldLabels[entry.action + "." + key];
   if (labels && typeof value === "string" && Object.hasOwn(labels, value))
     return labels[value];
   return format(key, value);
@@ -465,7 +472,7 @@ export function auditFields(entry: AuditEntry) {
       if (key === "changes" || key === "payload") continue;
       fields.push({
         label: (labels[key] ?? key) + suffix,
-        value: dockerField(entry, key, value),
+        value: formatActionField(entry, key, value),
       });
     }
   };
@@ -477,22 +484,30 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (
+    entry.action === "system.upgrade_requested" &&
+    detail.from_version &&
+    detail.target_tag
+  )
+    return `v${detail.from_version} → ${detail.target_tag}`;
+  if (entry.action === "system.upgrade_denied")
+    return formatActionField(entry, "reason", detail.reason);
   if (entry.action === "docker.read")
     return [
-      dockerField(entry, "kind", detail.kind),
+      formatActionField(entry, "kind", detail.kind),
       detail.container_id ?? detail.stack_id ?? detail.template_id,
     ]
       .filter(Boolean)
       .join(" · ");
   if (entry.action === "docker.template.changed")
     return (
-      dockerField(entry, "operation", detail.operation) +
+      formatActionField(entry, "operation", detail.operation) +
       "应用模板 · " +
       detail.template_id
     );
   if (entry.action === "docker.registry.changed")
     return (
-      dockerField(entry, "operation", detail.operation) +
+      formatActionField(entry, "operation", detail.operation) +
       "私有镜像仓库 · " +
       detail.registry_id
     );
@@ -500,7 +515,7 @@ export function auditSummary(entry: AuditEntry): string {
     const operation =
       detail.kind === "rollback"
         ? "回滚到 v" + detail.target_revision
-        : dockerField(entry, "operation", detail.operation);
+        : formatActionField(entry, "operation", detail.operation);
     return [
       operation,
       detail.stack_name,
@@ -514,12 +529,12 @@ export function auditSummary(entry: AuditEntry): string {
   if (entry.action === "docker.requested")
     return (
       (detail.force ? "强制" : "") +
-      dockerField(entry, "operation", detail.operation) +
+      formatActionField(entry, "operation", detail.operation) +
       "容器 · " +
       detail.container_id
     );
   if (typeof payload.docker_result === "string")
-    return dockerField(entry, "docker_result", payload.docker_result);
+    return formatActionField(entry, "docker_result", payload.docker_result);
   if (entry.action.startsWith("file.")) {
     const labels: Record<string, string> = {
       list: "查看目录",
@@ -639,6 +654,7 @@ export function auditOutcome(entry: AuditEntry): string {
   if (typeof status === "string") return format("status", status);
   if (
     entry.action.endsWith("failed") ||
+    entry.action === "system.upgrade_denied" ||
     entry.action === "authorization.denied" ||
     entry.action === "mapping.connection_denied"
   )

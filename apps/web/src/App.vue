@@ -23,6 +23,7 @@ import {
 import type { Period } from "./resource-history";
 import { diskBytes as formatBytes, diskPercent } from "./disk";
 import { api, ApiError } from "./api/client";
+import { isUpgradeDisconnect } from "./system-upgrade";
 import { readTabSession, writeTabSession } from "./tab-session";
 import {
   clearDeviceListState,
@@ -89,6 +90,7 @@ import AgentInstallPanel from "./components/AgentInstallPanel.vue";
 import DeploymentPanel from "./components/DeploymentPanel.vue";
 import ConnectionLimitsPanel from "./components/ConnectionLimitsPanel.vue";
 import SystemSettingsPanel from "./components/SystemSettingsPanel.vue";
+import SystemUpgradePanel from "./components/SystemUpgradePanel.vue";
 import CertificateSettingsPanel from "./components/CertificateSettingsPanel.vue";
 import AgentUpgradePanel from "./components/AgentUpgradePanel.vue";
 import DeviceGroupTools from "./components/DeviceGroupTools.vue";
@@ -158,6 +160,11 @@ const settingSections = computed(() => [
     visible: !user.value?.api_token_id,
   },
   { id: "status", label: "平台运行状态", visible: true },
+  {
+    id: "upgrade",
+    label: "版本与更新",
+    visible: !user.value?.api_token_id,
+  },
   {
     id: "deployment",
     label: "部署与运行方式",
@@ -298,7 +305,23 @@ const currentList = computed(() =>
       : null,
 );
 const sessionLoading = ref(false);
-const sessionError = ref("");
+const sessionError = ref<Error>();
+const upgradeReconnecting = ref(false);
+// Keep the session freshness checks in force while the panel reports the outage.
+const sessionAlert = computed(() =>
+  upgradeReconnecting.value && isUpgradeDisconnect(sessionError.value)
+    ? ""
+    : sessionError.value?.message,
+);
+function upgradeConnectionChanged(waiting: boolean) {
+  upgradeReconnecting.value = waiting;
+  if (
+    !waiting &&
+    view.value === "settings" &&
+    isUpgradeDisconnect(sessionError.value)
+  )
+    void refreshUser();
+}
 const sessionUpdatedAt = ref<number | null>(null);
 const refreshing = computed(
   () =>
@@ -668,7 +691,7 @@ function clearSession(message = "", preserveSaved = false) {
   enrollOpen.value = false;
   installTarget.value = undefined;
   execOpen.value = false;
-  sessionError.value = "";
+  sessionError.value = undefined;
   sessionUpdatedAt.value = null;
   sessionLoading.value = false;
   userRefresh = undefined;
@@ -910,7 +933,7 @@ function refreshUser() {
         detailResource.reset();
         detailResource.error.value = "设备不存在或无权查看";
       }
-      sessionError.value = "";
+      sessionError.value = undefined;
       sessionUpdatedAt.value = Date.now();
       const permissions = {
         devices: "devices.read",
@@ -928,7 +951,7 @@ function refreshUser() {
         );
     } catch (e) {
       if (generation === sessionGeneration)
-        sessionError.value = e instanceof Error ? e.message : "身份校验失败";
+        sessionError.value = e instanceof Error ? e : Error("身份校验失败");
     } finally {
       if (generation === sessionGeneration) {
         sessionLoading.value = false;
@@ -1501,8 +1524,8 @@ onBeforeUnmount(() => {
         <div v-if="!sessionStorageAvailable" class="notice" role="status">
           浏览器未允许保存标签页会话，本次登录可正常使用，刷新后需重新登录。
         </div>
-        <div v-if="sessionError" class="notice danger" role="alert">
-          身份校验刷新失败：{{ sessionError }}。当前数据可能已过期，请重试刷新。
+        <div v-if="sessionAlert" class="notice danger" role="alert">
+          身份校验刷新失败：{{ sessionAlert }}。当前数据可能已过期，请重试刷新。
         </div>
         <div v-if="listError" class="notice danger" role="alert">
           {{ detailDeviceId ? "设备详情读取失败" : "当前列表刷新失败" }}：{{
@@ -1672,6 +1695,16 @@ onBeforeUnmount(() => {
             </div>
             <div id="settings-section-status" class="settings-section-anchor">
               <PlatformStatusPanel :key="user.id" />
+            </div>
+            <div
+              v-if="!user.api_token_id"
+              id="settings-section-upgrade"
+              class="settings-section-anchor"
+            >
+              <SystemUpgradePanel
+                :totp-enabled="!!user.totp_enabled"
+                @reconnecting="upgradeConnectionChanged"
+              />
             </div>
             <div
               v-if="user.runtime"

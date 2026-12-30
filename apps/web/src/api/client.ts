@@ -130,13 +130,6 @@ export class ApiClient {
       );
     }
     if (!response.ok) {
-      // A late response from a previous login must not clear a newer session.
-      if (
-        response.status === 401 &&
-        requestToken &&
-        requestToken === this.token
-      )
-        this.onUnauthorized?.();
       let reason = "";
       let blockingActor = "";
       try {
@@ -155,6 +148,19 @@ export class ApiClient {
       } catch {
         /* Untrusted error body is optional. */
       }
+      // Upgrade confirmation can reject the second factor or password on a valid session.
+      const confirmationRejected =
+        path === "/system/upgrade" &&
+        options.method === "POST" &&
+        (reason === "INVALID_CREDENTIALS" || reason === "INVALID_TOTP_CODE");
+      // A late response from a previous login must not clear a newer session.
+      if (
+        response.status === 401 &&
+        !confirmationRejected &&
+        requestToken &&
+        requestToken === this.token
+      )
+        this.onUnauthorized?.();
       const retryAfterSeconds = Number(response.headers.get("retry-after"));
       const upgradeHints: Record<string, string> = {
         FILE_HTTPS_REQUIRED: "读取正文和传输文件需要通过 HTTPS 访问管理页面",
