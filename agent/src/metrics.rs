@@ -195,6 +195,17 @@ fn rates(before: &Counters, after: &Counters) -> Option<[u64; 2]> {
     Some(delta.map(|v| (v as f64 / secs).round() as u64))
 }
 
+fn next_due(due: Instant, now: Instant) -> Instant {
+    // Keep sub-second wake-up jitter from accumulating over many samples.
+    // After a stall, start a fresh interval instead of catching up.
+    let base = if now.saturating_duration_since(due) >= Duration::from_secs(1) {
+        now
+    } else {
+        due
+    };
+    base + Duration::from_secs(15)
+}
+
 // One sampler per authenticated connection. A skipped select branch never
 // drops an in-flight read, starts another one, or queues historical samples.
 #[derive(Default)]
@@ -234,10 +245,10 @@ impl Sampler {
                     Ok((system, metrics, counters, details))
                 });
             }
-            self.due = Some(Instant::now() + Duration::from_secs(15));
-            let Some(Ok(Ok((system, mut metrics, counters, mut details)))) =
-                self.pending.join_next().await
-            else {
+            // A select cancellation while joining must preserve this read's deadline.
+            let result = self.pending.join_next().await;
+            self.due = Some(next_due(due, Instant::now()));
+            let Some(Ok(Ok((system, mut metrics, counters, mut details)))) = result else {
                 self.previous = None;
                 continue;
             };
@@ -269,6 +280,37 @@ impl Sampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hourly_cadence_tolerates_jitter_but_never_replays_missed_ticks() {
+        let start = Instant::now();
+        let mut due = start;
+        for tick in 1..=240 {
+            due = next_due(due, due + Duration::from_millis(10));
+            assert_eq!(due, start + Duration::from_secs(tick * 15));
+        }
+        for delay in [1, 14, 15, 43] {
+            let late = due + Duration::from_secs(delay);
+            assert_eq!(next_due(due, late), late + Duration::from_secs(15));
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelling_an_in_flight_sample_preserves_its_deadline() {
+        let mut sampler = Sampler::default();
+        sampler.start();
+        let due = sampler.due;
+        sampler.pending.spawn(std::future::pending());
+        for _ in 0..2 {
+            assert!(
+                tokio::time::timeout(Duration::from_millis(20), sampler.next())
+                    .await
+                    .is_err()
+            );
+            assert_eq!(sampler.due, due);
+            assert_eq!(sampler.pending.len(), 1);
+        }
+    }
 
     #[test]
     fn deltas_ignore_guest_and_reject_resets() {
