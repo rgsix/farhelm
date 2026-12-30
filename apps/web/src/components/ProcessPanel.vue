@@ -601,7 +601,7 @@ onBeforeUnmount(() => {
               <path
                 :d="historyPath(trend, field)"
                 fill="none"
-                :stroke="field === 'cpu' ? '#087f77' : '#3265c8'"
+                :stroke="field === 'cpu' ? '#2563eb' : '#7c3aed'"
                 stroke-width="2"
                 vector-effect="non-scaling-stroke"
               /></svg

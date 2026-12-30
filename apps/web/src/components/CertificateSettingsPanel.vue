@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
 }
 .certificate-status {
   font-size: 13px;
-  color: #19705c;
+  color: var(--ok-fg);
 }
 form,
 fieldset {
@@ -759,7 +759,7 @@ p {
   line-height: 1.8;
 }
 .certificate-success {
-  color: #19705c;
+  color: var(--ok-fg);
   margin-bottom: 16px;
 }
 .certificate-details {

@@ -169,6 +169,6 @@ li div {
   flex-wrap: wrap;
 }
 .ready {
-  color: #19705c;
+  color: var(--ok-fg);
 }
 </style>

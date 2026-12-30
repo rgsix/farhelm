@@ -25,9 +25,9 @@ input[type="file"][hidden],
   display: grid;
   place-items: center;
   z-index: 4;
-  background: #e6f6f4e8;
-  color: #076a62;
-  border: 2px dashed var(--teal);
+  background: rgba(239, 246, 255, 0.92);
+  color: var(--accent-hover);
+  border: 2px dashed var(--accent);
   border-radius: 10px;
   pointer-events: none;
 }
@@ -148,8 +148,8 @@ button:not(.button):disabled {
   cursor: default;
 }
 button:not(.button):not(:disabled):hover {
-  color: var(--teal);
-  background: #ebf5f4;
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 button.favorite {
   display: block;
@@ -287,14 +287,14 @@ th:first-child {
   width: 126px;
 }
 .more button {
-  color: #08776e;
+  color: var(--accent);
   font-size: 12px;
 }
 tr.checked td {
-  background: #edf8f6;
+  background: var(--accent-soft);
 }
 tbody tr:hover td {
-  background: #f3f9fa;
+  background: var(--surface-hover);
 }
 button.entry {
   display: flex;

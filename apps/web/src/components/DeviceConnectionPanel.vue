@@ -711,7 +711,7 @@ textarea {
   border-top: 1px solid #e4ebef;
 }
 .connection-message {
-  color: #19705c;
+  color: var(--ok-fg);
 }
 p {
   margin: 0;

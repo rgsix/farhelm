@@ -35,8 +35,9 @@
 }
 .net-nav {
   gap: 4px;
-  background: #e9efef;
-  border-radius: 10px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   padding: 4px;
   width: fit-content;
 }
@@ -136,7 +137,8 @@ button .net-track i {
   gap: 12px;
   padding: 16px;
   border-radius: 9px;
-  background: #f2f7f7;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
   min-width: 0;
 }
 .net-table {
@@ -173,10 +175,10 @@ button.net-line {
 }
 .net-line[aria-expanded="true"],
 button.net-line:hover {
-  background: #ecf7f5;
+  background: var(--accent-soft);
 }
 .net-ok {
-  color: var(--teal);
+  color: var(--ok-fg);
 }
 .net-bad {
   color: #a52d25;

@@ -90,6 +90,8 @@ import DeviceActions from "./components/DeviceActions.vue";
 import ChangePasswordPanel from "./components/ChangePasswordPanel.vue";
 import ApiTokensPanel from "./components/ApiTokensPanel.vue";
 import AccessControlPanel from "./components/AccessControlPanel.vue";
+import AppIcon, { type IconName } from "./components/ui/AppIcon.vue";
+import AppOverlay from "./components/ui/AppOverlay.vue";
 const DeviceDetail = defineAsyncComponent(
   () => import("./components/DeviceDetail.vue"),
 );
@@ -325,31 +327,90 @@ const navigation = computed(
   () =>
     [
       ...(hasPermission(user.value, "devices.read")
-        ? [{ id: "devices", label: "设备总览", icon: "▦" } as const]
+        ? [
+            {
+              id: "devices",
+              label: "设备总览",
+              icon: "devices" as IconName,
+              group: "infra",
+            } as const,
+          ]
         : []),
       ...(hasPermission(user.value, "alerts.read")
-        ? [{ id: "alerts", label: "告警中心", icon: "◇" } as const]
+        ? [
+            {
+              id: "alerts",
+              label: "告警中心",
+              icon: "alerts" as IconName,
+              group: "ops",
+            } as const,
+          ]
         : []),
       ...(hasPermission(user.value, "recordings.read")
-        ? [{ id: "terminals", label: "终端会话", icon: ">_" } as const]
+        ? [
+            {
+              id: "terminals",
+              label: "终端会话",
+              icon: "terminals" as IconName,
+              group: "ops",
+            } as const,
+          ]
         : []),
       ...(hasPermission(user.value, "tasks.read")
-        ? [{ id: "tasks", label: "任务中心", icon: "≡" } as const]
+        ? [
+            {
+              id: "tasks",
+              label: "任务中心",
+              icon: "tasks" as IconName,
+              group: "ops",
+            } as const,
+          ]
         : []),
       ...(hasPermission(user.value, "audit.read")
-        ? [{ id: "audit", label: "操作审计", icon: "◷" } as const]
+        ? [
+            {
+              id: "audit",
+              label: "操作审计",
+              icon: "audit" as IconName,
+              group: "audit",
+            } as const,
+          ]
         : []),
       ...(user.value?.role === "admin"
         ? [
             ...(agentEnabled.value
-              ? [{ id: "upgrades", label: "Agent 升级", icon: "↑" } as const]
+              ? [
+                  {
+                    id: "upgrades",
+                    label: "Agent 升级",
+                    icon: "upgrades" as IconName,
+                    group: "system",
+                  } as const,
+                ]
               : []),
-            { id: "settings", label: "系统设置", icon: "⚙" } as const,
-            { id: "access", label: "访问控制", icon: "♙" } as const,
+            {
+              id: "access",
+              label: "访问控制",
+              icon: "access" as IconName,
+              group: "system",
+            } as const,
+            {
+              id: "settings",
+              label: "系统设置",
+              icon: "settings" as IconName,
+              group: "system",
+            } as const,
           ]
         : []),
       ...(user.value && !user.value.api_token_id
-        ? [{ id: "api", label: "API Token", icon: "⌘" } as const]
+        ? [
+            {
+              id: "api",
+              label: "API Token",
+              icon: "api" as IconName,
+              group: "system",
+            } as const,
+          ]
         : []),
     ] as const,
 );
@@ -985,7 +1046,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="story-foot">
-        <span class="dot"></span>P0 / P1 · 最小纵向链路
+        <span class="dot"></span>集中接入 · 权限隔离 · 全链路审计
       </div>
     </section>
     <main class="login-main">
@@ -1069,89 +1130,69 @@ onBeforeUnmount(() => {
       @unconfirmed="passwordUnconfirmed"
     />
     <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark">f<span>•</span></span
-        ><span>Farhelm<small>遥舵 · 设备管理控制台</small></span>
-      </div>
-      <div class="nav-label">工作空间</div>
-      <nav aria-label="主导航">
-        <button
-          v-for="item in navigation"
-          :key="item.id"
-          :class="{ active: view === item.id }"
-          :aria-current="view === item.id ? 'page' : undefined"
-          @click="switchView(item.id)"
-        >
-          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span
-          >{{ item.label
-          }}<span
-            v-if="item.id === 'tasks' && tasksReady && activeCount"
-            class="nav-count"
-            >{{ activeCount }}</span
-          ><span
-            v-if="item.id === 'alerts' && alertCount"
-            class="nav-count"
-            title="未确认告警"
-            >{{ alertCount }}</span
-          >
-        </button>
-      </nav>
-      <div class="sidebar-note">
-        <div class="eyebrow">REMOTE TERMINAL</div>
-        <strong>连接设备，直接操作</strong>
-        <p>终端会话与命令任务均保留操作记录</p>
-      </div>
-      <button
-        class="text-button account-password"
-        aria-label="修改密码"
-        title="修改密码"
-        @click="passwordOpen = true"
-      >
-        <svg
-          class="account-password-icon"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden="true"
-        >
-          <rect
-            x="5"
-            y="10"
-            width="14"
-            height="11"
-            rx="2"
-            stroke="currentColor"
-            stroke-width="1.7"
-          />
-          <path
-            d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
-        <span class="account-password-label">修改密码</span>
-      </button>
-      <div class="account">
-        <span class="avatar">{{
-          user.username.slice(0, 1).toUpperCase()
-        }}</span>
-        <div>
-          <strong>{{ user.username }}</strong
-          ><small>{{
-            user.role_names?.join(" / ") || roleLabels[user.role]
-          }}</small>
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark">f<span>•</span></span
+          ><span>Farhelm<small>遥舵控制台</small></span>
         </div>
+      </div>
+      <div class="sidebar-scroll">
+        <div class="nav-label">工作空间</div>
+        <nav aria-label="主导航">
+          <button
+            v-for="item in navigation"
+            :key="item.id"
+            :class="{ active: view === item.id }"
+            :aria-current="view === item.id ? 'page' : undefined"
+            :title="item.label"
+            @click="switchView(item.id)"
+          >
+            <span class="nav-icon" aria-hidden="true"
+              ><AppIcon :name="item.icon" :size="17" /></span
+            ><span class="nav-text">{{ item.label }}</span
+            ><span
+              v-if="item.id === 'tasks' && tasksReady && activeCount"
+              class="nav-count"
+              >{{ activeCount }}</span
+            ><span
+              v-if="item.id === 'alerts' && alertCount"
+              class="nav-count"
+              title="未确认告警"
+              >{{ alertCount }}</span
+            >
+          </button>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
         <button
-          class="icon-button"
-          aria-label="退出登录"
-          title="退出登录"
-          @click="logout()"
-          :disabled="logoutBusy"
+          class="text-button account-password"
+          aria-label="修改密码"
+          title="修改密码"
+          @click="passwordOpen = true"
         >
-          ↪
+          <AppIcon name="lock" :size="15" />
+          <span class="account-password-label">修改密码</span>
         </button>
+        <div class="account">
+          <span class="avatar">{{
+            user.username.slice(0, 1).toUpperCase()
+          }}</span>
+          <div class="account-meta">
+            <strong>{{ user.username }}</strong
+            ><small>{{
+              user.role_names?.join(" / ") || roleLabels[user.role]
+            }}</small>
+          </div>
+          <button
+            class="icon-button"
+            aria-label="退出登录"
+            title="退出登录"
+            @click="logout()"
+            :disabled="logoutBusy"
+          >
+            <AppIcon name="logout" :size="16" />
+          </button>
+        </div>
       </div>
     </aside>
     <div class="workspace">
@@ -1477,7 +1518,6 @@ onBeforeUnmount(() => {
             view !== 'api'
           "
           class="content-grid"
-          :class="{ 'with-exec': execOpen }"
         >
           <div class="content-primary">
             <section class="panel list-panel">
@@ -2319,17 +2359,24 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <ExecForm
+        <AppOverlay
           v-if="execOpen"
-          :key="execDevice + authorizationKey"
-          :devices="detailDevice ? [detailDevice] : devices"
-          :user="user"
-          :initial-device="execDevice"
-          @close="execOpen = false"
-          @created="onCreated"
-        />
+          variant="drawer"
+          size="sm"
+          label="执行单条命令"
+          :dismissible="false"
+        >
+          <ExecForm
+            :key="execDevice + authorizationKey"
+            :devices="detailDevice ? [detailDevice] : devices"
+            :user="user"
+            :initial-device="execDevice"
+            @close="execOpen = false"
+            @created="onCreated"
+          />
+        </AppOverlay>
         <footer class="page-footer">
-          <span>FARHELM <span class="footer-dot">·</span> 开发版本</span
+          <span>FARHELM <span class="footer-dot">·</span> 遥舵控制台</span
           ><span>只审计经过平台的操作</span>
         </footer>
       </main>
@@ -2435,7 +2482,7 @@ onBeforeUnmount(() => {
   border: 0;
   background: transparent;
   padding: 0;
-  color: #236d60;
+  color: var(--accent);
   font: inherit;
   font-weight: 600;
   text-align: left;
@@ -2478,8 +2525,11 @@ onBeforeUnmount(() => {
   .device-table th:last-child {
     position: sticky;
     right: 0;
-    background: #fff;
-    box-shadow: -6px 0 8px #fff;
+    background: inherit;
+    box-shadow: -8px 0 12px -6px rgba(15, 23, 42, 0.08);
+  }
+  .device-table th:last-child {
+    background: var(--surface-subtle);
   }
 }
 .device-connection-note {

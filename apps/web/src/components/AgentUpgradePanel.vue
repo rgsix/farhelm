@@ -573,7 +573,7 @@ small {
   margin-top: 6px;
 }
 .upgrade-success {
-  color: #19705c;
+  color: var(--ok-fg);
 }
 .upgrade-jobs {
   list-style: none;

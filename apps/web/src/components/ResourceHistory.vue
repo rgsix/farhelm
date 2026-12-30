@@ -88,7 +88,7 @@ let generation = 0,
   timer: number,
   observer: ResizeObserver | undefined,
   chart: ECharts | undefined;
-const colors = ["#087f77", "#3265c8", "#c27613", "#8051a1"];
+const colors = ["#2563eb", "#7c3aed", "#d97706", "#0284c7"];
 function localTime(time: number) {
   return new Date(time - new Date(time).getTimezoneOffset() * 60000)
     .toISOString()

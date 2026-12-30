@@ -271,7 +271,7 @@ async function collect() {
 }
 .mini:nth-child(2) i,
 .reading:nth-child(2) i {
-  background: #5187b1;
+  background: #6366f1;
 }
 .speeds,
 .direction {

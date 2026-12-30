@@ -305,7 +305,7 @@ p {
   margin: 0;
 }
 .settings-success {
-  color: #19705c;
+  color: var(--ok-fg);
 }
 .settings-address-actions {
   display: flex;

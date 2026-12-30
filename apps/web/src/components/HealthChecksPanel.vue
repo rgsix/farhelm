@@ -483,7 +483,7 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 .check-result.healthy strong {
-  color: #087f77;
+  color: var(--ok-fg);
 }
 .check-result.unhealthy strong {
   color: #bd4141;

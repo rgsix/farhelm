@@ -266,7 +266,8 @@ onBeforeUnmount(() => close());
 }
 .device-action-menu button:hover:not(:disabled),
 .device-action-menu button:focus-visible {
-  background: #edf6f4;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .device-action-menu .danger-action {
   color: #b83b42;

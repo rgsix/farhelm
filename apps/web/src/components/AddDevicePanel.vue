@@ -97,8 +97,8 @@ onMounted(() => closeButton.value?.focus());
 }
 .access-option:hover,
 .access-option:focus-visible {
-  border-color: var(--teal);
-  background: #f3faf8;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .access-option strong {
   display: flex;

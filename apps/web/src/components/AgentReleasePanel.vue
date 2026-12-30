@@ -321,7 +321,7 @@ small {
   margin-top: 6px;
 }
 .release-success {
-  color: #19705c;
+  color: var(--ok-fg);
 }
 @media (max-width: 600px) {
   fieldset {

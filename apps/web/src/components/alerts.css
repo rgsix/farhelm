@@ -124,16 +124,16 @@
   background: white;
 }
 .ac-stats button:hover {
-  border-color: #46a7a0;
+  border-color: var(--accent);
 }
 .ac-stats strong {
   display: block;
-  font-size: 30px;
-  color: var(--navy);
+  font-size: 28px;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .ac-stats .ac-green {
-  color: var(--teal);
+  color: var(--ok-fg);
 }
 .ac .ac-red {
   color: #bf443f;
@@ -147,21 +147,21 @@
   flex-wrap: nowrap;
 }
 .ac-link:hover {
-  color: var(--teal);
-  background: #f7fafa;
+  color: var(--accent);
+  background: var(--surface-hover);
 }
 .ac-link b {
   font-weight: 550;
   flex-shrink: 0;
 }
 .ac-link meter {
-  height: 12px;
+  height: 10px;
   width: 32%;
   margin-left: auto;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
 }
 .ac-link meter::-webkit-meter-optimum-value {
-  background: #26998f;
+  background: var(--accent);
 }
 .ac-link meter::-webkit-meter-bar {
   background: #eef2f6;
@@ -193,8 +193,8 @@
   background: #f1f4f7;
 }
 .ac-badge.good {
-  background: #e6f5ef;
-  color: var(--teal);
+  background: var(--ok-bg);
+  color: var(--ok-fg);
 }
 .ac-badge.critical {
   background: #fdebe9;
@@ -256,7 +256,7 @@
   border-radius: 12px;
 }
 .ac-event {
-  border-left: 2px solid #bcdedc;
+  border-left: 2px solid var(--accent-border);
   padding-left: 14px;
 }
 .ac-event div {
