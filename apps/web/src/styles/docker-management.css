@@ -1,0 +1,98 @@
+.management,
+.management-form {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.toolbar,
+.row-actions,
+.notice-bar,
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.toolbar {
+  padding: 16px;
+}
+.spacer {
+  margin-left: auto;
+}
+.row-actions button {
+  white-space: nowrap;
+  padding-block: 4px;
+}
+.management td {
+  max-width: 260px;
+  white-space: normal;
+  min-width: 100px;
+}
+.management td:last-child {
+  min-width: 148px;
+}
+.management strong,
+.management-form h2 {
+  color: var(--text-primary);
+}
+.management-form {
+  padding: 22px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.management-form h2 {
+  font-size: var(--text-md);
+}
+.management-form :is(h2, p, label, .form-actions),
+.check input {
+  margin: 0;
+}
+.check {
+  gap: 6px;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.meta {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.notice-bar {
+  line-height: 1.6;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  color: var(--info-fg);
+  background: var(--info-bg);
+}
+.management > .notice-bar {
+  margin: 0 16px 14px;
+}
+.notice-bar.warn,
+.risk {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid var(--warn-border);
+}
+.notice-bar.error {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+.text-button.danger {
+  color: var(--danger-fg);
+}
+.empty {
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--text-muted);
+  margin: 0;
+}

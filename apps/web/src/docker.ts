@@ -62,6 +62,10 @@ export interface DockerVolume {
 }
 
 export const dockerKinds = {
+  stacks: "服务栈",
+  stack: "服务栈详情",
+  stack_revision: "服务栈历史版本",
+  registries: "私有镜像仓库",
   environment: "环境",
   containers: "容器",
   detail: "容器详情",

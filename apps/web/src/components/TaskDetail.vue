@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { composeTitle, composeOutcome } from "../docker-stacks";
 import { dockerTitle, dockerOutcome } from "../docker";
 import { fileTaskLabel } from "../files";
 import { computed, ref, watch } from "vue";
@@ -71,7 +72,8 @@ async function cancel() {
   }
 }
 async function readOutput(stream: "stdout" | "stderr") {
-  if (props.task.action !== "exec") return;
+  if (props.task.action !== "exec" && props.task.action !== "docker.compose")
+    return;
   const artifact = props.task.result?.[stream];
   if (!artifact?.sha256 || loadingOutput.value) return;
   const generation = outputGeneration;
@@ -212,8 +214,11 @@ async function readOutput(stream: "stdout" | "stderr") {
     </dl>
     <template v-else>
       <div v-if="task.status === 'UNKNOWN'" class="notice warning">
-        <strong>执行结果不确定</strong
-        ><br />原命令可能已生效，禁止盲目重跑。请核对设备与原始证据后再决定是否创建新任务
+        <strong>执行结果不确定</strong><br />{{
+          task.action === "docker.compose"
+            ? composeOutcome(task.status)
+            : "原命令可能已生效，禁止盲目重跑。请核对设备与原始证据后再决定是否创建新任务"
+        }}
       </div>
       <div
         v-if="
@@ -233,14 +238,28 @@ async function readOutput(stream: "stdout" | "stderr") {
         <dd>
           <ActorIdentity :id="task.actor_id" :username="task.actor_username" />
         </dd>
-        <dt>程序与参数</dt>
-        <dd>
-          <pre class="inline-code">{{
-            JSON.stringify(task.argv, null, 2)
-          }}</pre>
-        </dd>
-        <dt>工作目录</dt>
-        <dd class="mono">{{ task.cwd }}</dd>
+        <template v-if="task.action === 'docker.compose'">
+          <dt>Compose 操作</dt>
+          <dd>{{ composeTitle(task) }}</dd>
+          <dt>服务栈 ID</dt>
+          <dd class="mono">{{ task.stack_id }}</dd>
+          <template v-if="task.operation === 'down'">
+            <dt>数据卷</dt>
+            <dd>{{ task.remove_volumes ? "删除命名卷" : "保留数据卷" }}</dd>
+            <dt>托管记录</dt>
+            <dd>{{ task.remove_files ? "卸载成功后移除" : "保留" }}</dd>
+          </template>
+        </template>
+        <template v-else>
+          <dt>程序与参数</dt>
+          <dd>
+            <pre class="inline-code">{{
+              JSON.stringify(task.argv, null, 2)
+            }}</pre>
+          </dd>
+          <dt>工作目录</dt>
+          <dd class="mono">{{ task.cwd }}</dd>
+        </template>
         <dt>创建时间</dt>
         <dd>{{ formatTime(task.created_at) }}</dd>
         <dt>排队截止</dt>

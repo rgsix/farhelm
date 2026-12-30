@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { composeTitle } from "./docker-stacks";
 import { fileTaskLabel } from "./files";
 import { resetFiles } from "./file-queue";
 import { dockerTitle, dockerOutcome } from "./docker";
@@ -57,6 +58,9 @@ import AlertBell from "./components/AlertBell.vue";
 import { alertView } from "./alerts";
 const PlatformStatusPanel = defineAsyncComponent(
   () => import("./components/PlatformStatusPanel.vue"),
+);
+const DockerHubPanel = defineAsyncComponent(
+  () => import("./components/DockerHubPanel.vue"),
 );
 const AlertCenter = defineAsyncComponent(
   () => import("./components/AlertCenter.vue"),
@@ -363,6 +367,16 @@ const navigation = computed(
             } as const,
           ]
         : []),
+      ...(hasPermission(user.value, "docker.read")
+        ? [
+            {
+              id: "docker",
+              label: "容器与部署",
+              icon: "container",
+              group: "infra",
+            } as const,
+          ]
+        : []),
       ...(hasPermission(user.value, "alerts.read")
         ? [
             {
@@ -456,6 +470,7 @@ const navigationGroups = computed(() => {
     .filter((group) => group.items.length > 0);
 });
 const titles = {
+  docker: ["容器与部署", "跨设备管理 Compose 服务栈、容器与私有镜像仓库"],
   alerts: ["告警中心", "定位异常设备，跟踪处理进度和恢复情况"],
   api: ["API Token", "管理 API 凭据与授权，接入脚本和 AI Skill"],
   access: ["访问控制", "组织人员、分配操作权限，管理设备的普通连接授权"],
@@ -902,6 +917,26 @@ function serviceAudit(id: string) {
   auditHistory.reset();
   auditHistory.apply({ ...auditHistory.filters.value, q: id });
 }
+function taskTitle(task: Task) {
+  if ("sha256" in task)
+    return fileTaskLabel(task.action) + " · " + formatBytes(task.size);
+  switch (task.action) {
+    case "docker.compose":
+      return composeTitle(task);
+    case "docker.container":
+      return dockerTitle(task);
+    case "service.control":
+      return actionLabels[task.operation] + " · " + task.unit;
+    case "process.signal":
+      return (
+        (task.signal === "Term" ? "请求结束" : "强制结束") +
+        " · PID " +
+        task.pid
+      );
+    case "exec":
+      return task.argv.join(" ");
+  }
+}
 async function selectTask(id: string, quiet = false) {
   const generation = ++taskGeneration;
   const session = sessionGeneration;
@@ -1319,6 +1354,7 @@ onBeforeUnmount(() => {
               view !== 'settings' &&
               view !== 'upgrades' &&
               view !== 'access' &&
+              view !== 'docker' &&
               view !== 'alerts' &&
               view !== 'api'
             "
@@ -1430,6 +1466,13 @@ onBeforeUnmount(() => {
         <p v-if="!navigation.length" class="notice">
           当前账号尚未分配操作权限，请联系管理员配置角色和设备范围。
         </p>
+        <DockerHubPanel
+          v-if="view === 'docker' && hasPermission(user, 'docker.read')"
+          :key="authorizationKey"
+          :user="user"
+          @device="openDevice($event, 'docker')"
+          @task="selectTask($event)"
+        />
         <AlertCenter
           v-if="view === 'alerts' && hasPermission(user, 'alerts.read')"
           :key="authorizationKey"
@@ -1624,6 +1667,7 @@ onBeforeUnmount(() => {
             view !== 'settings' &&
             view !== 'upgrades' &&
             view !== 'access' &&
+            view !== 'docker' &&
             view !== 'alerts' &&
             view !== 'api'
           "
@@ -2132,25 +2176,7 @@ onBeforeUnmount(() => {
                             class="task-link"
                             @click="selectTask(task.task_id)"
                           >
-                            <strong class="mono">{{
-                              "sha256" in task
-                                ? fileTaskLabel(task.action) +
-                                  " · " +
-                                  formatBytes(task.size)
-                                : task.action === "docker.container"
-                                  ? dockerTitle(task)
-                                  : task.action === "service.control"
-                                    ? actionLabels[task.operation] +
-                                      " · " +
-                                      task.unit
-                                    : task.action === "process.signal"
-                                      ? (task.signal === "Term"
-                                          ? "请求结束"
-                                          : "强制结束") +
-                                        " · PID " +
-                                        task.pid
-                                      : task.argv.join(" ")
-                            }}</strong
+                            <strong class="mono">{{ taskTitle(task) }}</strong
                             ><small class="mono">{{ task.task_id }}</small>
                           </button>
                         </td>
@@ -2166,6 +2192,20 @@ onBeforeUnmount(() => {
                         </td>
                         <td>
                           <StatusBadge :status="task.status" />
+                          <small
+                            v-if="
+                              task.action === 'docker.compose' && task.result
+                            "
+                            class="block muted"
+                          >
+                            {{
+                              task.status === "UNKNOWN"
+                                ? "请核对服务栈状态"
+                                : task.result.exit_code != null
+                                  ? "退出码 " + task.result.exit_code
+                                  : task.result.reason
+                            }}
+                          </small>
                           <small
                             v-if="
                               task.action === 'docker.container' && task.result

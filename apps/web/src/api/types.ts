@@ -271,6 +271,17 @@ export type Task = {
         | null;
     }
   | {
+      action: "docker.compose";
+      stack_id: string;
+      stack_name: string;
+      operation: import("../docker-stacks").ComposeOperation;
+      remove_volumes?: boolean;
+      remove_files?: boolean;
+      timeout_ms: number;
+      max_output_bytes: number;
+      result: TaskResult | null;
+    }
+  | {
       action: "docker.container";
       container_id: string;
       operation: import("../docker").DockerOperation;

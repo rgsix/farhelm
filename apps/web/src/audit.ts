@@ -1,3 +1,4 @@
+import { composeOperations } from "./docker-stacks";
 import type { AuditEntry } from "./api/types";
 import { actionLabels, serviceResults, type Action } from "./services";
 import { outcomeLabels, type ProcessOutcome } from "./processes";
@@ -54,6 +55,9 @@ export const auditActionLabels: Record<string, string> = {
   "file.transfer": "文件传输",
   "file.read": "访问目录或文件",
   "docker.read": "查看 Docker",
+  "docker.registry.changed": "变更私有镜像仓库",
+  "docker.stack.requested": "提交服务栈操作",
+  "docker.stack.unconfirmed": "服务栈操作结果未确认",
   "docker.requested": "提交 Docker 容器操作",
   "docker.unconfirmed": "Docker 容器操作结果未确认",
   "service.requested": "提交服务操作",
@@ -221,6 +225,12 @@ const labels: Record<string, string> = {
   permissions: "权限",
   description: "说明",
   operation: "操作",
+  registry_id: "仓库 ID",
+  stack_id: "服务栈 ID",
+  stack_name: "服务栈名称",
+  target_revision: "回滚目标版本",
+  remove_volumes: "删除命名卷",
+  remove_files: "移除托管记录与配置文件",
   container_id: "容器 ID",
   kind: "类型",
   force: "强制删除",
@@ -409,15 +419,27 @@ function format(key: string, value: unknown): string {
       : value
     : String(value);
 }
+const dockerLabels: Record<string, Record<string, string>> = {
+  "docker.read.kind": dockerKinds,
+  "docker.requested.operation": dockerOperations,
+  "docker.stack.requested.operation": composeOperations,
+  "docker.stack.requested.kind": {
+    create: "新建",
+    update: "更新",
+    actions: "执行操作",
+    rollback: "回滚",
+  },
+  "docker.registry.changed.operation": {
+    create: "新增",
+    update: "编辑",
+    delete: "删除",
+  },
+};
 function dockerField(entry: AuditEntry, key: string, value: unknown) {
   const labels: Record<string, string> | undefined =
     key === "docker_result"
       ? dockerResults
-      : entry.action === "docker.read" && key === "kind"
-        ? dockerKinds
-        : entry.action === "docker.requested" && key === "operation"
-          ? dockerOperations
-          : undefined;
+      : dockerLabels[entry.action + "." + key];
   if (labels && typeof value === "string" && Object.hasOwn(labels, value))
     return labels[value];
   return format(key, value);
@@ -443,9 +465,33 @@ export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
   if (entry.action === "docker.read")
-    return [dockerField(entry, "kind", detail.kind), detail.container_id]
+    return [
+      dockerField(entry, "kind", detail.kind),
+      detail.container_id ?? detail.stack_id,
+    ]
       .filter(Boolean)
       .join(" · ");
+  if (entry.action === "docker.registry.changed")
+    return (
+      dockerField(entry, "operation", detail.operation) +
+      "私有镜像仓库 · " +
+      detail.registry_id
+    );
+  if (entry.action === "docker.stack.requested") {
+    const operation =
+      detail.kind === "rollback"
+        ? "回滚到 v" + detail.target_revision
+        : dockerField(entry, "operation", detail.operation);
+    return [
+      operation,
+      detail.stack_name,
+      detail.revision && "v" + detail.revision,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (entry.action === "docker.stack.unconfirmed")
+    return "请核对服务栈状态与原任务回执";
   if (entry.action === "docker.requested")
     return (
       (detail.force ? "强制" : "") +
@@ -551,7 +597,11 @@ export function auditSummary(entry: AuditEntry): string {
   );
 }
 export function auditOutcome(entry: AuditEntry): string {
-  if (entry.action === "docker.unconfirmed") return "结果不确定";
+  if (
+    entry.action === "docker.unconfirmed" ||
+    entry.action === "docker.stack.unconfirmed"
+  )
+    return "结果不确定";
   if (entry.action === "api_token.request") {
     const code = Number(object(entry.detail).status_code);
     return code >= 400 ? `失败 / 拒绝（${code}）` : `成功（${code}）`;

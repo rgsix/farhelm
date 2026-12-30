@@ -23,6 +23,7 @@ import { useDockerActions } from "../composables/useDockerActions";
 import AppTabs from "./ui/AppTabs.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
+import DockerStacksPanel from "./DockerStacksPanel.vue";
 import DockerDrawer from "./DockerDrawer.vue";
 
 const props = defineProps<{ device: Device; user: User }>();
@@ -37,9 +38,9 @@ const canFiles = computed(() =>
 const canReadTask = computed(() =>
   hasPermission(props.user, "tasks.read", props.device.id),
 );
-const tabs = (["containers", "images", "networks", "volumes"] as const).map(
-  (id) => ({ id, label: dockerKinds[id] }),
-);
+const tabs = (
+  ["stacks", "containers", "images", "networks", "volumes"] as const
+).map((id) => ({ id, label: dockerKinds[id] }));
 const tab = ref("containers");
 const env = ref<DockerEnvironment>();
 const notice = ref("");
@@ -104,7 +105,9 @@ watch(
         notice.value = sshHint;
         return;
       }
-      if (version !== previous) env.value = undefined;
+      if (page === "stacks") return;
+      if (version !== previous || env.value?.status !== "available")
+        env.value = undefined;
       if (!env.value) {
         const data = await api.request<DockerEnvironment>(
           base + "/environment",
@@ -220,9 +223,22 @@ function remove() {
         重新读取回执
       </button>
     </div>
+    <AppTabs
+      v-if="device.connection_kind !== 'ssh'"
+      v-model="tab"
+      :items="tabs"
+      label="Docker 资源"
+    />
     <p v-if="notice" class="empty" role="status">{{ notice }}</p>
+    <DockerStacksPanel
+      v-else-if="tab === 'stacks'"
+      :device="device"
+      :user="user"
+      :key="JSON.stringify([user.permissions, user.device_scope, user.role])"
+      :refresh-version="revision"
+      @task="emit('task', $event)"
+    />
     <template v-else-if="env?.status === 'available'">
-      <AppTabs v-model="tab" :items="tabs" label="Docker 资源" />
       <div v-if="tab === 'containers'" class="filters line">
         <input
           type="search"
