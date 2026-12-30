@@ -217,7 +217,10 @@ async function run() {
     await until(
       async () => {
         const { devices } = await call("/devices");
-        if (!devices[0]?.control_online) return false;
+        // WSS ownership precedes agent.hello. Wait for capability negotiation
+        // as well, or a fast first terminal request can legitimately return 409.
+        if (!devices[0]?.control_online || !devices[0].terminal_available)
+          return false;
         assert.equal(devices.length, 1);
         device_id ??= devices[0].id;
         assert.equal(devices[0].id, device_id);

@@ -69,7 +69,10 @@ const root = mkdtempSync(join(tmpdir(), "fh-load-")),
   tls = join(root, "tls"),
   dataDir = join(root, "data"),
   password = randomUUID();
-const agent = new Agent({ keepAlive: true, maxSockets: 40 });
+// A zero client timeout prevents Node from applying the server's shorter
+// Keep-Alive hint. Retire idle sockets before the 10 s server deadline.
+// Requests retain their separate 15 s abort signal and are never replayed.
+const agent = new Agent({ keepAlive: true, maxSockets: 40, timeout: 15000 });
 const latency = new Latency(),
   cleanup = [];
 const start = new Date().toISOString();
@@ -281,7 +284,7 @@ try {
     latency
       .measure(key, stage ? () => stage.stats.measure(key, fn) : fn)
       .catch((e) => {
-        problem(key + " " + (e.status || e.name));
+        problem(key + " " + (e.status || e.code || e.name));
       });
   const observer = async (i) => {
     const id = ids[(i * 17 + round * 31 + 38) % ids.length],
@@ -316,7 +319,7 @@ try {
           i && matrix ? ctx.readers[i - 1] : auth,
         );
         if (key === "page" && res.page.total !== ids.length)
-          throw Error("page total");
+          throw Object.assign(Error("page total"), { code: "PAGE_TOTAL" });
         if (key === "detail" && res.id !== id) throw Error("wrong device");
         if (key === "week" && report.history_rows && !res.series.length)
           throw Error("empty history");
