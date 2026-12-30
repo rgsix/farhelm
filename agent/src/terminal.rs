@@ -554,6 +554,22 @@ async fn read(master: &AsyncFd<File>, buffer: &mut [u8]) -> io::Result<usize> {
         }
     }
 }
+// A single keystroke can produce separate echo, shell metadata and prompt
+// reads. Fold adjacent PTY output into one bounded frame and one durable ACK.
+// Called *after* select! commits to a read, so cancellation of another branch
+// can never discard bytes. The deadline does not slide with further reads.
+async fn gather_output(master: &AsyncFd<File>, buffer: &mut [u8], mut count: usize) -> usize {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(2);
+    while count < buffer.len() && tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout_at(deadline, read(master, &mut buffer[count..])).await {
+            Ok(Ok(n)) if n > 0 => count += n,
+            // Forward bytes already read before processing PTY exit or hangup.
+            _ => break,
+        }
+    }
+    count
+}
+
 async fn write(master: &AsyncFd<File>, bytes: &[u8]) -> io::Result<usize> {
     loop {
         let mut guard = master.writable().await?;
@@ -678,6 +694,7 @@ async fn run(
             },
             result = read(&pty.master,&mut buffer), if pending.is_none() && offline.is_none() => {
                 let count = match result { Ok(0)=>return Ok("SHELL_EXIT"),Ok(n)=>n,Err(e) if e.raw_os_error()==Some(libc::EIO)=>return Ok("SHELL_EXIT"),Err(e)=>return Err(e.into()) };
+                let count = gather_output(&pty.master, &mut buffer, count).await;
                 seq += 1;
                 let data=STANDARD.encode(&buffer[..count]);
                 pending_data=Some(data.clone());
@@ -704,6 +721,25 @@ async fn run(
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[tokio::test]
+    async fn gathering_pty_fragments_preserves_order_bounds_and_trailing_bytes() {
+        use std::io::Write;
+        use std::os::{fd::OwnedFd, unix::net::UnixStream};
+        let (reader, mut writer) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        // File takes exclusive ownership of the nonblocking socket.
+        let reader = unsafe { AsyncFd::register(File::from(OwnedFd::from(reader))) }.unwrap();
+        let mut buffer = [b'a'; 4];
+        writer.write_all(b"bcdef").unwrap();
+        drop(writer);
+        assert_eq!(gather_output(&reader, &mut buffer, 1).await, 4);
+        assert_eq!(&buffer, b"abcd");
+        let n = read(&reader, &mut buffer).await.unwrap();
+        assert_eq!(gather_output(&reader, &mut buffer, n).await, 2);
+        assert_eq!(&buffer[..2], b"ef");
+        assert_eq!(read(&reader, &mut buffer).await.unwrap(), 0);
+    }
 
     #[tokio::test]
     async fn configured_duration_closes_real_pty_and_unlimited_or_default_stay_open() {
