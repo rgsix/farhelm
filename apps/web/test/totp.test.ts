@@ -35,8 +35,14 @@ function button(label: string) {
   if (!match) throw Error("Missing button " + label);
   return match;
 }
-function consoleApi(enabled = false, api_token_id?: string) {
-  const user = { ...account, totp_enabled: enabled, api_token_id };
+function consoleApi(overrides: {
+  role?: string;
+  totp_enabled?: boolean;
+  api_token_id?: string;
+  permissions?: string[];
+}) {
+  const user = { ...account, ...overrides };
+  const enabled = user.totp_enabled;
   return vi.spyOn(api, "request").mockImplementation(async (path, options) => {
     if (path === "/login")
       return enabled
@@ -56,8 +62,13 @@ function consoleApi(enabled = false, api_token_id?: string) {
       return { user, access_token: "session" };
     }
     if (path === "/me") return user;
+    if (path === "/api-tokens") return { tokens: [], permissions: [] };
     if (path === "/me/totp")
       return { enabled, enabled_at: null, recovery_remaining: 0 };
+    if (path === "/me/totp/setup") return { secret, otpauth_uri: uri };
+    if (path === "/me/totp/enable" || path === "/me/totp/recovery-codes")
+      return { enabled: true, enabled_at: 1700000000000, recovery_codes };
+    if (path === "/me/totp/disable") return { enabled: false };
     return {
       device_groups: [],
       devices: [],
@@ -77,7 +88,7 @@ async function login() {
   await submit();
 }
 it("keeps the challenge out of tab storage, focuses MFA, permits retry and only stores a verified session", async () => {
-  const request = consoleApi(true);
+  const request = consoleApi({ totp_enabled: true });
   wrapper = mount(App, { attachTo: document.body });
   await login();
   expect(wrapper.get("h2").text()).toBe("两步验证");
@@ -95,11 +106,11 @@ it("keeps the challenge out of tab storage, focuses MFA, permits retry and only 
     body: { v: 1, challenge_token: "short-lived", code: recovery_codes[0] },
   });
   expect(readTabSession()?.token).toBe("session");
-  expect(wrapper.find(".totp-dot").exists()).toBe(true);
+  expect(wrapper.find(".totp-dot").exists()).toBe(false);
   expect(wrapper.find(".totp-reminder").exists()).toBe(false);
 });
 it("returns to password login on demand or when a challenge expires", async () => {
-  consoleApi(true);
+  consoleApi({ totp_enabled: true });
   wrapper = mount(App);
   await login();
   await button("返回重新登录").trigger("click");
@@ -112,31 +123,137 @@ it("returns to password login on demand or when a challenge expires", async () =
   expect(wrapper.find('[name="password"]').exists()).toBe(true);
   expect(wrapper.text()).toContain("已过期");
 });
-it("keeps recommendations optional, opens settings on demand and honors dismissal across a tab refresh", async () => {
-  consoleApi();
-  wrapper = mount(App, { global: { stubs: { teleport: true } } });
+function mountConsole() {
+  return mount(App, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        PlatformStatusPanel: true,
+        SystemSettingsPanel: true,
+        ConnectionLimitsPanel: true,
+        NetworkSettingsPanel: true,
+        CertificateSettingsPanel: true,
+        ChangePasswordPanel: true,
+      },
+    },
+  });
+}
+it.each(["admin", "business"])(
+  "manages 2FA inline for %s without a global reminder or standalone sidebar action",
+  async (role) => {
+    const request = consoleApi({ role });
+    wrapper = mountConsole();
+    await login();
+    expect(wrapper.find(".totp-reminder, .account-totp").exists()).toBe(false);
+    expect(wrapper.get(".account-profile .totp-dot").attributes("title")).toBe(
+      "建议开启两步验证",
+    );
+    expect(wrapper.get(".account-password").attributes("aria-label")).toBe(
+      "修改密码",
+    );
+    expect(
+      wrapper.get(".account .icon-button:last-child").attributes("aria-label"),
+    ).toBe("退出登录");
+    expect(request).not.toHaveBeenCalledWith("/me/totp");
+    if (role === "admin") {
+      await button("系统设置").trigger("click");
+      await button("账号安全与 2FA").trigger("click");
+      expect(wrapper.get(".settings-nav-item").attributes("aria-current")).toBe(
+        "location",
+      );
+      expect(wrapper.find(".settings-sections .totp-settings").exists()).toBe(
+        true,
+      );
+    } else {
+      expect(wrapper.find('nav [title="系统设置"]').exists()).toBe(false);
+      await wrapper.get('nav [title="API Token"]').trigger("click");
+      expect(wrapper.get(".tokens-panel").text()).toContain("创建 Token");
+      expect(wrapper.find(".totp-settings").exists()).toBe(false);
+      await button("两步验证 (2FA)").trigger("click");
+    }
+    await flushPromises();
+    const panel = wrapper.get(".totp-settings");
+    expect(panel.text()).toContain(
+      "建议开启两步验证（2FA，非强制），为公网控制台账号增加动态口令保护。",
+    );
+    expect(
+      document.querySelector('.app-overlay, [aria-label="关闭设置"]'),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(panel.get("input").element);
+    await panel.get(".panel-heading button").trigger("click");
+    expect(wrapper.find("change-password-panel-stub").exists()).toBe(true);
+    wrapper.getComponent({ name: "ChangePasswordPanel" }).vm.$emit("close");
+    await panel.get('[name="current_password"]').setValue("pass");
+    await submit();
+    expect(panel.find("svg.totp-qr").exists()).toBe(true);
+    expect(panel.text()).toContain(secret);
+    await panel.get('[name="code"]').setValue("012345");
+    await submit();
+    expect(panel.text()).not.toContain(secret);
+    expect(panel.findAll(".recovery-list code")).toHaveLength(8);
+    expect(wrapper.find(".totp-dot").exists()).toBe(false);
+    await button("我已保存").trigger("click");
+    expect(panel.find(".recovery-list").exists()).toBe(false);
+    expect(panel.text()).toContain("已开启两步验证");
+    expect(panel.text()).toContain("开启时间");
+    expect(panel.text()).toContain("8 个");
+    for (const label of ["重新生成恢复码", "关闭两步验证"]) {
+      await button(label).trigger("click");
+      await panel.get('[name="current_password"]').setValue("pass");
+      await panel.get('[name="code"]').setValue("654321");
+      await submit();
+      if (label === "重新生成恢复码") {
+        expect(panel.findAll(".recovery-list code")).toHaveLength(8);
+        await button("我已保存").trigger("click");
+      }
+    }
+    expect(panel.text()).toContain("两步验证已关闭");
+    expect(wrapper.find(".totp-dot").exists()).toBe(true);
+    expect(wrapper.find(".totp-reminder, .account-totp").exists()).toBe(false);
+  },
+);
+it.each(["admin", "business"])(
+  "opens personal security from the rail for %s and resets the API Token navigation to tokens",
+  async (role) => {
+    consoleApi({ role });
+    wrapper = mountConsole();
+    await login();
+    await wrapper.get(".sidebar-toggle").trigger("click");
+    await wrapper.get(".account-profile").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("h1").text()).toBe(
+      role === "admin" ? "系统设置" : "个人账号",
+    );
+    expect(wrapper.find(".totp-settings").exists()).toBe(true);
+    await wrapper.get('nav [title="API Token"]').trigger("click");
+    expect(wrapper.get(".tokens-panel").text()).toContain("创建 Token");
+    expect(wrapper.find(".totp-settings").exists()).toBe(false);
+  },
+);
+it("offers mobile password access on the personal page for an account without permissions", async () => {
+  consoleApi({ role: "business", permissions: [] });
+  wrapper = mountConsole();
   await login();
-  expect(wrapper.get(".totp-reminder").text()).toContain("建议开启");
-  expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
-  await button("立即开启").trigger("click");
-  await flushPromises();
-  expect(wrapper.find('[name="current_password"]').exists()).toBe(true);
-  await wrapper.get('[aria-label="关闭设置"]').trigger("click");
-  await button("稍后提醒").trigger("click");
-  expect(wrapper.find(".totp-reminder").exists()).toBe(false);
-  wrapper.unmount();
-  wrapper = mount(App);
-  await flushPromises();
-  expect(wrapper.find(".totp-reminder").exists()).toBe(false);
-  expect(wrapper.find('[aria-label="两步验证"]').exists()).toBe(true);
+  const help = wrapper.get(".tokens-panel .mobile-account-notice");
+  expect(help.text()).toContain("当前账号尚未分配操作权限");
+  expect(help.get("button").text()).toBe("修改密码");
+  await help.get("button").trigger("click");
+  expect(wrapper.find("change-password-panel-stub").exists()).toBe(true);
 });
 it("never suggests binding or opens settings for an API principal", async () => {
   writeTabSession({ token: "api", view: "devices" });
-  consoleApi(false, "token");
-  wrapper = mount(App);
+  const request = consoleApi({ api_token_id: "token" });
+  wrapper = mountConsole();
   await flushPromises();
-  expect(wrapper.find(".totp-reminder").exists()).toBe(false);
-  expect(wrapper.find('[aria-label="两步验证"]').exists()).toBe(false);
+  expect(
+    wrapper.find(".totp-reminder, .totp-dot, .account-totp").exists(),
+  ).toBe(false);
+  expect(wrapper.get(".account-profile").attributes("disabled")).toBeDefined();
+  expect(wrapper.find('nav [title="API Token"]').exists()).toBe(false);
+  await button("系统设置").trigger("click");
+  expect(wrapper.get(".settings-nav").text()).not.toContain("账号安全与 2FA");
+  expect(wrapper.find(".totp-settings").exists()).toBe(false);
+  expect(request).not.toHaveBeenCalledWith("/me/totp");
 });
 async function panel(enabled: boolean) {
   const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
@@ -161,6 +278,10 @@ it("renders the QR with a four-module quiet zone, clears secrets and displays re
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const request = await panel(false);
+  expect(wrapper.get('[role="dialog"]').attributes("aria-label")).toBe(
+    "两步验证",
+  );
+  expect(wrapper.find('[aria-label="关闭设置"]').exists()).toBe(true);
   await wrapper.get('[name="current_password"]').setValue("pass");
   await submit();
   expect(request).toHaveBeenCalledWith("/me/totp/setup", {

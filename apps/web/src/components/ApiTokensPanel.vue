@@ -333,6 +333,7 @@ onBeforeUnmount(() => {
     <p v-if="notice && !secret" class="notice" role="status">{{ notice }}</p>
     <p v-if="data && !grantablePermissions.length" class="notice" role="status">
       当前账号没有可授予的 API 权限。
+      <slot name="permission-help" />
     </p>
     <div class="integration-help">
       <p>

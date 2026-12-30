@@ -5,8 +5,12 @@ import { qrMatrix, qrSvgPath } from "../qrcode";
 import AppIcon from "./ui/AppIcon.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
 
-const props = defineProps<{ username: string }>();
-const emit = defineEmits<{ close: []; changed: [enabled: boolean] }>();
+const props = defineProps<{ username: string; embedded?: boolean }>();
+const emit = defineEmits<{
+  close: [];
+  changed: [enabled: boolean];
+  password: [];
+}>();
 interface Status {
   enabled: boolean;
   enabled_at: number | null;
@@ -41,7 +45,9 @@ const codeInput = ref<HTMLInputElement>();
 function focusInput() {
   (passwordInput.value ?? codeInput.value)?.focus();
 }
-const previous = document.activeElement as HTMLElement | null;
+const previous = props.embedded
+  ? null
+  : (document.activeElement as HTMLElement | null);
 let disposed = false;
 const qr = computed(() => {
   if (!setup.value) return;
@@ -51,11 +57,16 @@ const qr = computed(() => {
   const matrix = qrMatrix(uri, length <= 213 ? "M" : "L");
   return { size: matrix.length + 8, path: qrSvgPath(matrix) };
 });
-function select(next?: Action) {
+function select(next?: Action, focus = true) {
   action.value = next;
   password.value = code.value = notice.value = error.value = "";
   setup.value = undefined;
-  void nextTick(focusInput);
+  if (focus) void nextTick(focusInput);
+}
+function acknowledgeCodes() {
+  codes.value = [];
+  notice.value = "";
+  if (!props.embedded) emit("close");
 }
 async function load() {
   busy.value = true;
@@ -65,7 +76,7 @@ async function load() {
     if (disposed) return;
     state.value = result;
     emit("changed", result.enabled);
-    select(result.enabled ? undefined : "setup");
+    select(result.enabled ? undefined : "setup", !props.embedded);
   } catch (e) {
     error.value = e instanceof Error ? e.message : "读取两步验证状态失败";
   } finally {
@@ -75,7 +86,7 @@ async function load() {
 onMounted(load);
 onBeforeUnmount(() => {
   disposed = true;
-  select();
+  select(undefined, false);
   codes.value = [];
   previous?.focus();
 });
@@ -141,21 +152,37 @@ async function save() {
 </script>
 
 <template>
-  <AppOverlay
-    variant="modal"
-    size="sm"
-    label="两步验证"
-    :dismissible="!busy && !codes.length"
-    @close="emit('close')"
+  <component
+    :is="embedded ? 'div' : AppOverlay"
+    v-bind="
+      embedded
+        ? {}
+        : {
+            variant: 'modal',
+            size: 'sm',
+            label: '两步验证',
+            dismissible: !busy && !codes.length,
+            onClose: () => emit('close'),
+          }
+    "
   >
-    <section class="panel totp-settings">
+    <section class="panel totp-settings" :class="{ embedded }">
       <div class="panel-heading">
         <div>
-          <h2>两步验证</h2>
+          <h2>{{ embedded ? "账号安全与 2FA" : "两步验证" }}</h2>
           <p class="muted">{{ props.username }}</p>
         </div>
         <button
-          v-if="!codes.length"
+          v-if="embedded"
+          class="button secondary small"
+          aria-label="修改密码（当前账号）"
+          :disabled="busy || !!codes.length"
+          @click="emit('password')"
+        >
+          <AppIcon name="lock" :size="14" />修改密码
+        </button>
+        <button
+          v-else-if="!codes.length"
           class="icon-button"
           :disabled="busy"
           aria-label="关闭设置"
@@ -164,6 +191,9 @@ async function save() {
           <AppIcon name="close" />
         </button>
       </div>
+      <p v-if="state && !state.enabled" class="notice totp-suggestion">
+        建议开启两步验证（2FA，非强制），为公网控制台账号增加动态口令保护。
+      </p>
       <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <template v-if="!state">
@@ -182,7 +212,7 @@ async function save() {
           <button class="button secondary" @click="copy(codes.join('\n'))">
             <AppIcon name="copy" :size="15" />复制全部恢复码
           </button>
-          <button class="button primary" @click="emit('close')">
+          <button class="button primary" @click="acknowledgeCodes">
             我已保存
           </button>
         </div>
@@ -204,11 +234,12 @@ async function save() {
           </button>
         </div>
       </template>
-      <form v-else @submit.prevent="save">
+      <form
+        v-else
+        :class="{ 'setup-form': action === 'setup' }"
+        @submit.prevent="save"
+      >
         <template v-if="action === 'setup'">
-          <p>
-            两步验证可选，建议开启。登录控制台时，在密码之后输入验证器生成的动态码。
-          </p>
           <p class="muted">
             开启后将无法仅凭密码登录平台 SSH 网关，仍可使用网页终端。
           </p>
@@ -299,7 +330,7 @@ async function save() {
         </div>
       </form>
     </section>
-  </AppOverlay>
+  </component>
 </template>
 
 <style scoped>
@@ -315,6 +346,32 @@ async function save() {
 }
 .totp-settings {
   padding: 22px;
+}
+.totp-settings .panel-heading > div {
+  min-width: 0;
+}
+.totp-settings .panel-heading button {
+  flex: none;
+}
+.totp-suggestion {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-active);
+  font-size: var(--text-sm);
+}
+.embedded form,
+.embedded .totp-actions,
+.embedded .recovery-list {
+  width: min(100%, 560px);
+}
+@media (min-width: 640px) {
+  .embedded .setup-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  .embedded .setup-form p {
+    grid-column: 1 / -1;
+  }
 }
 .totp-settings p,
 .totp-settings label,

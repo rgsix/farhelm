@@ -99,6 +99,7 @@ import ApiTokensPanel from "./components/ApiTokensPanel.vue";
 import AccessControlPanel from "./components/AccessControlPanel.vue";
 import AppIcon, { type IconName } from "./components/ui/AppIcon.vue";
 import AppOverlay from "./components/ui/AppOverlay.vue";
+import AppTabs from "./components/ui/AppTabs.vue";
 const DeviceDetail = defineAsyncComponent(
   () => import("./components/DeviceDetail.vue"),
 );
@@ -130,17 +131,6 @@ const password = ref("");
 const challenge = ref("");
 const mfaCode = ref("");
 const mfaInput = ref<HTMLInputElement>();
-const totpOpen = ref(false);
-const reminderDismissed = ref(false);
-const reminderKey = (id: string) => "farhelm.totp-reminder." + id;
-function dismissReminder() {
-  reminderDismissed.value = true;
-  try {
-    if (user.value) sessionStorage.setItem(reminderKey(user.value.id), "1");
-  } catch {
-    /* Continue with the in-memory preference if storage is unavailable. */
-  }
-}
 function backToLogin() {
   challenge.value = mfaCode.value = loginError.value = "";
 }
@@ -155,8 +145,18 @@ const passwordOpen = ref(false);
 const view = ref<View>(initialRoute?.view ?? "devices");
 const sidebarCollapsed = ref(false);
 const mobileNavOpen = ref(false);
-const activeSettingSection = ref("status");
+const accountTabs = [
+  { id: "tokens", label: "API Token" },
+  { id: "security", label: "两步验证 (2FA)" },
+];
+const accountTab = ref("tokens");
+const activeSettingSection = ref("security");
 const settingSections = computed(() => [
+  {
+    id: "security",
+    label: "账号安全与 2FA",
+    visible: !user.value?.api_token_id,
+  },
   { id: "status", label: "平台运行状态", visible: true },
   {
     id: "deployment",
@@ -172,7 +172,7 @@ function jumpToSettingSection(id: string) {
   activeSettingSection.value = id;
   document
     .getElementById(`settings-section-${id}`)
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 }
 const effectiveSidebarCollapsed = computed(
   () =>
@@ -491,7 +491,7 @@ const navigationGroups = computed(() => {
 const titles = {
   docker: ["容器与部署", "跨设备管理 Compose 服务栈、容器与私有镜像仓库"],
   alerts: ["告警中心", "定位异常设备，跟踪处理进度和恢复情况"],
-  api: ["API Token", "管理 API 凭据与授权，接入脚本和 AI Skill"],
+  api: ["个人账号", "管理 API Token 与登录安全"],
   access: ["访问控制", "组织人员、分配操作权限，管理设备的普通连接授权"],
   devices: ["设备总览", "连接状态清晰可见，每一次操作都有记录"],
   tasks: ["任务中心", "从授权到真实结果，追踪每条命令的生命周期"],
@@ -639,7 +639,6 @@ function clearSession(message = "", preserveSaved = false) {
   user.value = null;
   alertId.value = undefined;
   passwordOpen.value = false;
-  totpOpen.value = false;
   backToLogin();
   loginNotice.value = "";
   view.value = "devices";
@@ -704,12 +703,6 @@ async function establishSession(
     throw new ApiError("登录身份无效，请重新登录", 401);
   navigationReady = false;
   user.value = verified;
-  try {
-    reminderDismissed.value =
-      sessionStorage.getItem(reminderKey(verified.id)) === "1";
-  } catch {
-    reminderDismissed.value = false;
-  }
   if (hasPermission(verified, "devices.read") && !verified.must_change_password)
     setDeviceListState(readDeviceListState(verified));
   else {
@@ -1035,6 +1028,11 @@ function navigateTo(route: AppRoute, replace = false) {
   }
   alertId.value = route.view === "alerts" ? route.alertId : undefined;
   alertHint.value = undefined;
+  if (route.view === "api") accountTab.value = "tokens";
+  if (route.view === "settings")
+    activeSettingSection.value = user.value?.api_token_id
+      ? "status"
+      : "security";
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
   detailTab.value = route.deviceId ? route.tab : undefined;
@@ -1069,6 +1067,16 @@ function switchView(id: View) {
   if (id !== "access") authorizationDevice.value = undefined;
   error.value = "";
   if (unchanged) void refresh();
+}
+function openAccountSecurity() {
+  if (!user.value || user.value.api_token_id) return;
+  if (user.value.role === "admin") {
+    switchView("settings");
+    void nextTick(() => jumpToSettingSection("security"));
+  } else {
+    switchView("api");
+    accountTab.value = "security";
+  }
 }
 function selectDeviceAccess(kind: "ssh" | "agent") {
   addDeviceOpen.value = false;
@@ -1297,12 +1305,6 @@ onBeforeUnmount(() => {
       aria-hidden="true"
       @click="mobileNavOpen = false"
     />
-    <TotpSettingsPanel
-      v-if="totpOpen && !user.api_token_id"
-      :username="user.username"
-      @close="totpOpen = false"
-      @changed="user.totp_enabled = $event"
-    />
     <ChangePasswordPanel
       v-if="passwordOpen"
       :username="user.username"
@@ -1359,51 +1361,51 @@ onBeforeUnmount(() => {
           </div>
         </nav>
       </div>
-      <div class="sidebar-footer">
+      <div class="sidebar-footer account">
         <button
-          v-if="!user.api_token_id"
-          class="text-button account-action account-totp"
-          aria-label="两步验证"
-          :title="user.totp_enabled ? '两步验证已开启' : '两步验证'"
-          @click="totpOpen = true"
+          type="button"
+          class="account-profile"
+          :disabled="!!user.api_token_id"
+          :title="user.api_token_id ? user.username : '账号安全与 2FA'"
+          :aria-label="
+            user.api_token_id
+              ? user.username
+              : user.username + '，账号安全与 2FA'
+          "
+          @click="openAccountSecurity"
         >
-          <AppIcon name="access" :size="15" />
-          <span class="account-password-label">两步验证</span>
-          <span
-            v-if="user.totp_enabled"
-            class="totp-dot"
-            aria-label="已开启"
-          ></span>
+          <span class="avatar">
+            {{ user.username.slice(0, 1).toUpperCase() }}
+            <span
+              v-if="!user.totp_enabled && !user.api_token_id"
+              class="totp-dot"
+              title="建议开启两步验证"
+            ></span>
+          </span>
+          <span class="account-meta">
+            <strong>{{ user.username }}</strong>
+            <small>{{
+              user.role_names?.join(" / ") || roleLabels[user.role]
+            }}</small>
+          </span>
         </button>
         <button
-          class="text-button account-action account-password"
+          class="icon-button account-password"
           aria-label="修改密码"
           title="修改密码"
           @click="passwordOpen = true"
         >
-          <AppIcon name="lock" :size="15" />
-          <span class="account-password-label">修改密码</span>
+          <AppIcon name="lock" :size="16" />
         </button>
-        <div class="account">
-          <span class="avatar">{{
-            user.username.slice(0, 1).toUpperCase()
-          }}</span>
-          <div class="account-meta">
-            <strong>{{ user.username }}</strong
-            ><small>{{
-              user.role_names?.join(" / ") || roleLabels[user.role]
-            }}</small>
-          </div>
-          <button
-            class="icon-button"
-            aria-label="退出登录"
-            title="退出登录"
-            @click="logout()"
-            :disabled="logoutBusy"
-          >
-            <AppIcon name="logout" :size="16" />
-          </button>
-        </div>
+        <button
+          class="icon-button"
+          aria-label="退出登录"
+          title="退出登录"
+          @click="logout()"
+          :disabled="logoutBusy"
+        >
+          <AppIcon name="logout" :size="16" />
+        </button>
       </div>
     </aside>
     <div class="workspace">
@@ -1496,23 +1498,6 @@ onBeforeUnmount(() => {
         </div>
       </header>
       <main class="main-content">
-        <aside
-          v-if="
-            !user.totp_enabled &&
-            !user.api_token_id &&
-            !user.must_change_password &&
-            !reminderDismissed
-          "
-          class="totp-reminder"
-          aria-label="账号安全建议"
-        >
-          <AppIcon name="lock" :size="16" />
-          <span>建议开启两步验证（2FA），为控制台账号增加动态口令保护</span>
-          <button class="button primary small" @click="totpOpen = true">
-            立即开启
-          </button>
-          <button class="text-button" @click="dismissReminder">稍后提醒</button>
-        </aside>
         <div v-if="!sessionStorageAvailable" class="notice" role="status">
           浏览器未允许保存标签页会话，本次登录可正常使用，刷新后需重新登录。
         </div>
@@ -1608,13 +1593,42 @@ onBeforeUnmount(() => {
           @locate="locateAlert"
           @changed="alertRefresh++"
         />
-        <ApiTokensPanel
-          v-if="view === 'api' && !user.api_token_id"
-          :key="authorizationKey"
-          :current-user-id="user.id"
-          :device-scope="user.device_scope"
-          :devices="devices"
-        />
+        <template v-if="view === 'api' && !user.api_token_id">
+          <AppTabs
+            v-model="accountTab"
+            class="account-tabs"
+            :items="accountTabs"
+            label="个人账号"
+          />
+          <ApiTokensPanel
+            v-if="accountTab === 'tokens'"
+            :key="authorizationKey"
+            :current-user-id="user.id"
+            :device-scope="user.device_scope"
+            :devices="devices"
+          >
+            <template #permission-help>
+              <span
+                v-if="user.permissions?.length === 0"
+                class="mobile-account-notice"
+              >
+                <span
+                  >当前账号尚未分配操作权限，请联系管理员配置角色和设备范围。</span
+                >
+                <button class="text-button" @click="passwordOpen = true">
+                  修改密码
+                </button>
+              </span>
+            </template>
+          </ApiTokensPanel>
+          <TotpSettingsPanel
+            v-else
+            embedded
+            :username="user.username"
+            @changed="user.totp_enabled = $event"
+            @password="passwordOpen = true"
+          />
+        </template>
         <AccessControlPanel
           v-if="view === 'access' && user.role === 'admin'"
           :key="authorizationKey"
@@ -1644,6 +1658,18 @@ onBeforeUnmount(() => {
             </button>
           </aside>
           <div class="settings-sections">
+            <div
+              v-if="!user.api_token_id"
+              id="settings-section-security"
+              class="settings-section-anchor"
+            >
+              <TotpSettingsPanel
+                embedded
+                :username="user.username"
+                @changed="user.totp_enabled = $event"
+                @password="passwordOpen = true"
+              />
+            </div>
             <div id="settings-section-status" class="settings-section-anchor">
               <PlatformStatusPanel :key="user.id" />
             </div>
@@ -2777,32 +2803,8 @@ onBeforeUnmount(() => {
 .back-to-login {
   margin-top: 14px;
 }
-.totp-reminder {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+.account-tabs {
   margin-bottom: 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--accent-active);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-.totp-reminder span {
-  flex: 1 1 280px;
-}
-.totp-reminder .text-button {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-}
-.totp-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok-dot);
 }
 
 .detail-unavailable {
@@ -2826,7 +2828,7 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 .settings-nav-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-muted);
   padding: 2px 8px 8px;
