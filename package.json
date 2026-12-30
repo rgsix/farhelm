@@ -28,6 +28,7 @@
     "test:load:devices": "npm --prefix apps/server run build && node tests/load/run.mjs devices",
     "test:load:metrics": "npm --prefix apps/server run build && node tests/load/run.mjs metrics",
     "test:load:alerts": "npm --prefix apps/server run build && node tests/load/run.mjs alerts",
+    "test:load:pressure": "npm --prefix apps/server run build && node tests/load/pressure.mjs",
     "test:load:recovery": "npm --prefix apps/server run build && node tests/load/recovery.mjs",
     "test:load:reconnect": "npm --prefix apps/server run build && node tests/load/run.mjs reconnect",
     "test:load:interactive": "npm --prefix apps/server run build && node tests/load/run.mjs mixed --interactive=1",
