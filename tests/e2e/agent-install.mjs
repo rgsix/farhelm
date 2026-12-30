@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, connect as tcpConnect } from "node:net";
@@ -10,13 +17,10 @@ import { assertValid } from "../contracts/validate.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const temp = mkdtempSync(join(tmpdir(), "farhelm-agent-install-e2e-"));
-const out = join(root, ".test-output");
-mkdirSync(out, { recursive: true });
+const out = process.env.FLEET_INSTALL_REPORT_DIR ?? join(root, ".test-output");
+const fixtures = join(temp, "fixtures");
 const tls = join(temp, "tls");
-execFileSync("bash", [join(root, "deploy/dev/generate-tls.sh"), tls], {
-  stdio: "ignore",
-});
-const password = "isolated-agent-install-password1";
+const password = randomUUID();
 const containers = [];
 let server, vite, browser, wrongServer;
 const proxies = [];
@@ -45,6 +49,11 @@ async function until(fn, label, ms = 20000) {
   throw Error("Timed out: " + label);
 }
 try {
+  mkdirSync(out, { recursive: true });
+  mkdirSync(fixtures, { mode: 0o700 });
+  execFileSync("bash", [join(root, "deploy/dev/generate-tls.sh"), tls], {
+    stdio: "ignore",
+  });
   const probe = createServer();
   await new Promise((r) => probe.listen(0, "127.0.0.1", r));
   const webPort = probe.address().port;
@@ -184,8 +193,9 @@ try {
       "--name",
       container,
       "--mount",
-      `type=bind,source=${temp},target=/fixture,readonly`,
-      "farhelm-agent-build:" + arch,
+      `type=bind,source=${fixtures},target=/fixture,readonly`,
+      process.env["FLEET_INSTALL_IMAGE_" + arch.toUpperCase()] ??
+        "farhelm-agent-build:" + arch,
       "sleep",
       "infinity",
     ]);
@@ -247,6 +257,7 @@ try {
       command = await form.getByLabel("安装命令", { exact: true }).inputValue();
       await page.screenshot({
         path: join(out, "agent-install-command-mobile.png"),
+        mask: [form.getByLabel("安装命令", { exact: true })],
         fullPage: true,
       });
     } else {
@@ -262,7 +273,7 @@ try {
       );
       command = created.command;
     }
-    const script = join(temp, `bootstrap-${arch}.sh`);
+    const script = join(fixtures, `bootstrap-${arch}.sh`);
     writeFileSync(script, command, { mode: 0o600 });
     const installed = await run("docker", [
       "exec",
@@ -278,14 +289,14 @@ try {
       container,
       "bash",
       "-c",
-      'test "$(id -u farhelm)" != 0 && ! grep -q FLEET_ENROLLMENT_TOKEN /etc/farhelm-agent/agent.env && test "$(stat -c %a /etc/farhelm-agent/agent.env)" = 600 && test "$(stat -c %a /var/lib/farhelm-agent)" = 700 && test "$(stat -c %U /var/lib/farhelm-agent/identity.key)" = farhelm && ! readelf -l /usr/local/bin/farhelm-agent | grep -q INTERP',
+      'test "$(id -u farhelm)" != 0 && ! grep -q FLEET_ENROLLMENT_TOKEN /etc/farhelm-agent/agent.env && test "$(stat -c %a /etc/farhelm-agent/agent.env)" = 600 && test "$(stat -c %a /var/lib/farhelm-agent)" = 700 && test "$(stat -c %U /var/lib/farhelm-agent/identity.key)" = farhelm && headers=$(LC_ALL=C readelf -l /usr/local/bin/farhelm-agent) && [[ "$headers" != *INTERP* ]]',
     ]);
     assert.equal(permissions.code, 0, permissions.output);
     const newToken = await api("POST", "/agent-installations", {
       v: 1,
       name: "must-not-duplicate",
     });
-    writeFileSync(join(temp, `repeat-${arch}.sh`), newToken.command, {
+    writeFileSync(join(fixtures, `repeat-${arch}.sh`), newToken.command, {
       mode: 0o600,
     });
     const repeated = await run("docker", [
@@ -627,4 +638,5 @@ try {
   await server?.close();
   await wrongServer?.close();
   for (const proxy of proxies) await new Promise((r) => proxy.close(r));
+  rmSync(temp, { recursive: true, force: true });
 }
