@@ -170,7 +170,7 @@ async function fixture(kind: "ssh" | "agent" = "ssh", enabled = true) {
   let agent: WebSocket | undefined;
   const agentSockets = new Map<
     string,
-    { socket: Socket; seq: number; input: number }
+    { socket: Socket; seq: number; acked: number; pendingEof: boolean }
   >();
   if (kind === "agent") {
     const access = token();
@@ -202,38 +202,44 @@ async function fixture(kind: "ssh" | "agent" = "ssh", enabled = true) {
           port: body.port,
           allowHalfOpen: true,
         });
-        const state = { socket, seq: 0, input: 0 };
+        const state = { socket, seq: 0, acked: 0, pendingEof: false };
         agentSockets.set(id, state);
         socket.on("connect", () => send("tcp.opened", { forward_id: id }));
-        socket.on("data", (data) => {
-          socket.pause();
-          send("tcp.data", {
-            forward_id: id,
-            seq: ++state.seq,
-            data: data.toString("base64"),
-          });
-        });
-        // Force protocol-sized reads even when TCP coalesces packets.
-        socket.removeAllListeners("data");
         socket.on("readable", () => pump(id));
-        socket.on("end", () => send("tcp.end", { forward_id: id }));
+        // Match the Rust relay. TCP can finish before the paced last frame
+        // is acknowledged. EOF must not overtake that frame on the WebSocket.
+        socket.once("end", () => {
+          state.pendingEof = true;
+          pump(id);
+        });
         socket.on("error", () =>
           send("tcp.closed", { forward_id: id, reason: "TCP_FAILED" }),
         );
-        socket.on("close", () => agentSockets.delete(id));
+        socket.once("close", () => {
+          if (!state.pendingEof) agentSockets.delete(id);
+        });
       } else if (type === "tcp.data" && current) {
         current.socket.write(Buffer.from(body.data, "base64"), () =>
           send("tcp.ack", { forward_id: id, seq: body.seq }),
         );
       } else if (type === "tcp.ack" && current) {
-        current.input = body.seq;
+        current.acked = body.seq;
         pump(id);
       } else if (type === "tcp.end") current?.socket.end();
-      else if (type === "tcp.close") current?.socket.destroy();
+      else if (type === "tcp.close") {
+        agentSockets.delete(id);
+        current?.socket.destroy();
+      }
     });
     function pump(id: string) {
       const state = agentSockets.get(id);
-      if (!state || state.seq !== state.input) return;
+      if (!state || state.seq !== state.acked) return;
+      if (state.pendingEof) {
+        state.pendingEof = false;
+        send("tcp.end", { forward_id: id });
+        if (state.socket.closed) agentSockets.delete(id);
+        return;
+      }
       const data = state.socket.read(
         Math.min(8192, state.socket.readableLength),
       );
@@ -327,7 +333,10 @@ async function roundtrip(stream: ClientChannel | Socket, data: Buffer) {
   const end = once(stream, "end");
   stream.end(data);
   await end;
-  assert.deepEqual(Buffer.concat(chunks), data);
+  // Avoid formatting a multi-megabyte assertion diff if a transfer is cut short.
+  const received = Buffer.concat(chunks);
+  assert.equal(received.length, data.length, "forwarded byte count");
+  assert.ok(received.equals(data), "forwarded bytes differ");
 }
 function lastReason(f: Awaited<ReturnType<typeof fixture>>, action: string) {
   return f.store.db
