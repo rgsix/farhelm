@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "name": "static-web",
+  "template_id": "b5616456-750e-4cf0-80db-b2d8bab5db56",
+  "template_version": "1.0.0",
+  "compose_yaml": "services:\n  web:\n    image: nginx:alpine\n    ports: [\"127.0.0.1:${PORT}:80\"]\n",
+  "env": [
+    {
+      "key": "PORT",
+      "value": "8080"
+    }
+  ]
+}

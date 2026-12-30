@@ -83,6 +83,7 @@ import { FileSession } from "./file-session.js";
 import { registerFiles } from "./files.js";
 import { validateFileOutcome } from "./file-transfers.js";
 import { Credentials } from "./credentials.js";
+import { registerAppTemplates } from "./app-templates.js";
 import { registerDockerStacks } from "./docker-stacks.js";
 import { registerDocker, validateDockerOutcome } from "./docker.js";
 import { DockerSession } from "./docker-session.js";
@@ -2041,6 +2042,12 @@ export async function buildServer(config: ServerConfig) {
       if (manage && upgrades.active(id)) fail(409, "DOCKER_BUSY");
       return c.docker;
     },
+  });
+  registerAppTemplates(app, {
+    store,
+    rate,
+    availableStorage,
+    account: dockerAccount,
   });
   const stacks = registerDockerStacks(app, {
     store,

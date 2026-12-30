@@ -502,3 +502,52 @@ test("Compose binds only metadata and a one-time bundle digest to the task", () 
     false,
   );
 });
+
+test("templates keep generated secrets empty and bind provenance only at stack creation", () => {
+  const request = read("fixtures/valid/docker-template-request.json");
+  const param = {
+    key: "PASSWORD",
+    label: "Password",
+    default_value: "",
+    generate: true,
+    secret: true,
+  };
+  assertValid("docker-template-request", {
+    ...request,
+    revision: 1,
+    params: [param],
+  });
+  assertValid("docker-template-request", { v: 1, revision: 2 });
+  for (const change of [
+    { slug: "Bad slug" },
+    { category: "unknown" },
+    { compose_yaml: " " },
+    { revision: 0 },
+    { params: [{ ...param, secret: false }] },
+    { params: [{ ...param, key: "1VAR" }] },
+  ])
+    assert.equal(
+      validate("docker-template-request", { ...request, ...change }),
+      false,
+    );
+  const { template } = read("fixtures/valid/docker-template-response.json");
+  assert.equal(
+    validate("docker-template-response", {
+      v: 1,
+      template: { ...template, source: "builtin" },
+    }),
+    false,
+  );
+  const stack = read("fixtures/valid/docker-stack-template.json");
+  const { template_version, template_id, ...plain } = stack;
+  assertValid("docker-stack-request", {
+    ...stack,
+    template_id: "builtin:nginx",
+  });
+  for (const body of [
+    { ...plain, template_id },
+    { ...plain, template_version },
+    { v: 1, revision: 1, template_id, template_version },
+  ])
+    assert.equal(validate("docker-stack-request", body), false);
+});

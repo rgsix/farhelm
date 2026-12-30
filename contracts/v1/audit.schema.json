@@ -2,7 +2,192 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fleet.local/contracts/v1/audit.schema.json",
   "$defs": {
-    "docker_read":{"anyOf": [{"type": "object", "properties": {"kind": {"enum": ["environment", "containers", "images", "networks", "volumes"]}}, "required": ["kind"], "additionalProperties": false}, {"type": "object", "properties": {"kind": {"enum": ["detail", "logs"]}, "container_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"}}, "required": ["kind", "container_id"], "additionalProperties": false}]},
+    "docker_read": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "environment",
+                "containers",
+                "images",
+                "networks",
+                "volumes",
+                "registries",
+                "stacks",
+                "templates"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "detail",
+                "logs"
+              ]
+            },
+            "container_id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
+            }
+          },
+          "required": [
+            "kind",
+            "container_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "template"
+            },
+            "template_id": {
+              "$ref": "docker-stack-request.schema.json#/oneOf/0/properties/template_id"
+            }
+          },
+          "required": [
+            "kind",
+            "template_id"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "stack",
+                "stack_revision"
+              ]
+            },
+            "stack_id": {
+              "$ref": "common.schema.json#/$defs/uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "stack_id"
+          ]
+        }
+      ]
+    },
+    "docker_template_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "template_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        }
+      },
+      "required": [
+        "operation",
+        "template_id"
+      ]
+    },
+    "docker_stack_requested": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stack_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "stack_name": {
+          "$ref": "docker-template-request.schema.json#/$defs/slug"
+        },
+        "operation": {
+          "enum": [
+            "deploy",
+            "pull_up",
+            "restart",
+            "stop",
+            "down"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "create",
+            "update",
+            "rollback",
+            "actions"
+          ]
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "payload_hash": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "template_id": {
+          "$ref": "docker-stack-request.schema.json#/oneOf/0/properties/template_id"
+        },
+        "template_version": {
+          "$ref": "docker-template-request.schema.json#/$defs/version"
+        },
+        "target_revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "remove_volumes": {
+          "type": "boolean"
+        },
+        "remove_files": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stack_id",
+        "stack_name",
+        "operation",
+        "kind",
+        "revision",
+        "payload_hash"
+      ],
+      "dependentRequired": {
+        "template_id": [
+          "template_version"
+        ],
+        "template_version": [
+          "template_id"
+        ]
+      }
+    },
+    "docker_registry_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "enum": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "registry_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        }
+      },
+      "required": [
+        "operation",
+        "registry_id"
+      ]
+    },
     "docker_requested":{"type": "object", "properties": {"container_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"}, "operation": {"enum": ["start", "stop", "restart", "remove"]}, "force": {"type": "boolean"}, "payload_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "required": ["container_id", "operation", "force", "payload_hash"], "additionalProperties": false},
     "docker_unconfirmed":{"$ref": "common.schema.json#/$defs/empty"},
     "alert_action":{"type":"object","additionalProperties":false,"required":["operation","reference"],"properties":{"operation":{"enum":["acknowledge","comments","silence","cancel_silence","add_rule","update_rule","delete_rule"]},"reference":{"type":"string","minLength":1,"maxLength":128}}},
@@ -59,6 +244,7 @@
         "device.enrolled",
         "device.revoked",
         "file.configured", "file.read", "file.transfer", "file.denied", "file.change",
+        "docker.template.changed", "docker.stack.requested", "docker.registry.changed", "docker.stack.unconfirmed",
         "docker.read", "docker.requested", "docker.unconfirmed",
         "service.read", "service.configured", "service.logs", "service.requested", "service.unconfirmed",
         "process.signal_requested",
@@ -173,6 +359,9 @@
         {"$ref":"audit.schema.json#/$defs/diagnostic"},
         {"$ref":"file-change-audit.schema.json"},
         {"$ref":"file-audit.schema.json"},
+        {"$ref": "audit.schema.json#/$defs/docker_template_changed"},
+        {"$ref": "audit.schema.json#/$defs/docker_stack_requested"},
+        {"$ref": "audit.schema.json#/$defs/docker_registry_changed"},
         {"$ref": "audit.schema.json#/$defs/docker_read"},
         {"$ref": "audit.schema.json#/$defs/docker_requested"},
         {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"},
@@ -1512,6 +1701,10 @@
     "detail"
   ],
   "allOf": [
+    {"if": {"properties": {"action": {"const": "docker.template.changed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_template_changed"}}}},
+    {"if": {"properties": {"action": {"const": "docker.stack.requested"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_stack_requested"}}}},
+    {"if": {"properties": {"action": {"const": "docker.registry.changed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_registry_changed"}}}},
+    {"if": {"properties": {"action": {"const": "docker.stack.unconfirmed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"}}}},
     {"if": {"properties": {"action": {"const": "docker.read"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_read"}}}},
     {"if": {"properties": {"action": {"const": "docker.requested"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_requested"}}}},
     {"if": {"properties": {"action": {"const": "docker.unconfirmed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"}}}},

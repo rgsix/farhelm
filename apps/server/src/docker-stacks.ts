@@ -5,6 +5,12 @@ import {
   registerDockerRegistries,
   type DockerAccess,
 } from "./docker-registries.js";
+import {
+  analyzeComposeWarnings,
+  maximumYaml,
+  sensitive,
+} from "./compose-config.js";
+import { templateOrigin } from "./app-templates.js";
 import type { User } from "./types.js";
 import {
   canonical,
@@ -16,6 +22,8 @@ import {
   str,
   version,
 } from "./util.js";
+
+export { analyzeComposeWarnings } from "./compose-config.js";
 
 type Options = DockerAccess & {
   access(
@@ -46,31 +54,6 @@ type Stack = Config & {
 };
 type Env = { key: string; value: string; secret: boolean };
 const pendingStates = ["SENT", "ACCEPTED", "RUNNING"];
-const maximumYaml = 256 * 1024;
-const sensitive =
-  /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN/i;
-
-export function analyzeComposeWarnings(yaml: string): string[] {
-  const text = yaml.replace(/^[ \t]*#.*$/gm, "").replace(/["']/g, "");
-  const warnings: string[] = [];
-  if (/\bprivileged\s*:\s*true\b/i.test(text))
-    warnings.push("容器启用了特权模式，可访问宿主机设备。");
-  if (/\bnetwork_mode\s*:\s*host\b/i.test(text))
-    warnings.push("容器使用宿主机网络。");
-  if (/\bpid\s*:\s*host\b/i.test(text))
-    warnings.push("容器共享宿主机进程命名空间。");
-  if (
-    /(?:^|[\s,\[]|-)\/(?:\s*:\s*\/)|\bsource\s*:\s*\/(?=\s|[,}]|$)/m.test(text)
-  )
-    warnings.push("容器挂载了宿主机根目录 /。");
-  if (
-    /0\.0\.0\.0:(?:\d+:)?(?:3306|5432|6379|27017)\b/.test(text) ||
-    (/\bhost_ip\s*:\s*0\.0\.0\.0\b/.test(text) &&
-      /\b(?:published|target)\s*:\s*(?:3306|5432|6379|27017)\b/.test(text))
-  )
-    warnings.push("数据库端口暴露在所有网络接口（0.0.0.0）。");
-  return warnings;
-}
 function parseEnv(raw: unknown, previous: Env[]): Env[] {
   if (!Array.isArray(raw) || raw.length > 256) fail(400, "INVALID_STACK_ENV");
   const seen = new Set<string>();
@@ -306,7 +289,9 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
               : rollback
                 ? ["target_revision", "note"]
                 : [
-                    create ? "name" : "revision",
+                    ...(create
+                      ? ["name", "template_id", "template_version"]
+                      : ["revision"]),
                     "description",
                     "compose_yaml",
                     "env",
@@ -331,6 +316,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
               fail(409, "IDEMPOTENCY_CONFLICT");
             return response(String(prior.task_id));
           }
+          const origin = create ? templateOrigin(store, b) : undefined;
           const stack_id = stackId ?? randomUUID();
           const current = find(id, stack_id);
           if (!create && !current) fail(404, "DOCKER_STACK_NOT_FOUND");
@@ -440,12 +426,14 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
           store.transaction(() => {
             if (create)
               db.prepare(
-                "INSERT INTO docker_stacks(id,device_id,name,description,compose_yaml,env_enc,registry_ids_json,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO docker_stacks(id,device_id,name,description,template_id,template_version,compose_yaml,env_enc,registry_ids_json,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
               ).run(
                 stack_id,
                 id,
                 stack_name,
                 description,
+                origin?.template_id ?? null,
+                origin?.template_version ?? null,
                 yaml,
                 enc,
                 JSON.stringify(ids),
@@ -503,6 +491,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
               kind,
               revision,
               payload_hash: task.payload_hash,
+              ...origin,
               ...(rollback ? { target_revision: b.target_revision } : {}),
               ...(operation === "down"
                 ? {

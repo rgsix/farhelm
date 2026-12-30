@@ -70,13 +70,36 @@
             ]
           },
           "maxItems": 256
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^builtin:[a-z0-9][a-z0-9_-]{0,62}$"
+            },
+            {
+              "type": "string",
+              "format": "uuid"
+            }
+          ]
+        },
+        "template_version": {
+          "$ref": "docker-template-request.schema.json#/$defs/version"
         }
       },
       "required": [
         "v",
         "name",
         "compose_yaml"
-      ]
+      ],
+      "dependentRequired": {
+        "template_id": [
+          "template_version"
+        ],
+        "template_version": [
+          "template_id"
+        ]
+      }
     },
     {
       "type": "object",

@@ -114,7 +114,9 @@ async function fixture(t: TestContext) {
       assertValid(
         path.startsWith(registries)
           ? "docker-registry-response"
-          : "docker-stack-response",
+          : path.startsWith("/docker/templates")
+            ? "docker-template-response"
+            : "docker-stack-response",
         res.json(),
       );
     return { status: res.statusCode, body: res.json() };
@@ -631,4 +633,76 @@ test("a failed audit rolls back every row and a revoked session cannot release t
   await until(() => assignments.has(first.task_id));
   db.exec("DELETE FROM user_sessions");
   assert.equal((await bundle(first.task_id)).status, 410);
+});
+
+test("template provenance survives edits without changing the Agent assignment or retry identity", async (t) => {
+  const { api, connect, assignments, store } = await fixture(t);
+  const { finish } = await connect();
+  const templates = "/docker/templates";
+  const created = await api(templates, {
+    v: 1,
+    name: "Example",
+    slug: "example",
+    category: "custom",
+    compose_yaml: create.compose_yaml,
+  });
+  const body = {
+    ...create,
+    template_id: created.body.template.id,
+    template_version: "1.0.0",
+  };
+  assert.equal(
+    (
+      await api(
+        stacks,
+        { ...create, template_id: body.template_id },
+        "missing-version",
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await api(stacks, { ...body, template_version: "old" }, "stale")).status,
+    409,
+  );
+  const result = await api(stacks, body, "template");
+  assert.equal(result.status, 200);
+  const { stack, task_id } = result.body;
+  assert.equal(stack.template_id, body.template_id);
+  assert.equal(stack.template_version, body.template_version);
+  await until(() => assignments.has(task_id));
+  assert.equal(assignments.get(task_id).template_id, undefined);
+  await finish(task_id);
+  assert.equal(
+    (
+      await api(
+        templates + "/" + body.template_id,
+        undefined,
+        undefined,
+        "DELETE",
+      )
+    ).status,
+    200,
+  );
+  assert.equal((await api(stacks, body, "missing-template")).status, 404);
+  const url = stacks + "/" + stack.id;
+  const changed = await api(
+    url,
+    { v: 1, revision: 1, description: "edited" },
+    "edit-template",
+    "PUT",
+  );
+  assert.equal(changed.body.stack.template_id, body.template_id);
+  for (const { detail_json, ...entry } of store.db
+    .prepare(
+      "SELECT id,at,actor_id,device_id,task_id,action,detail_json FROM audit WHERE action LIKE 'docker.%'",
+    )
+    .all()) {
+    assertValid("audit", { ...entry, detail: JSON.parse(String(detail_json)) });
+  }
+  assert.equal((await api(stacks, body, "template")).body.task_id, task_id);
+  assert.equal(
+    store.db.prepare("SELECT count(*) n FROM docker_stacks").get()?.n,
+    1,
+  );
 });

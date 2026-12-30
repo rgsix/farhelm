@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-template-response.schema.json",
+  "$defs": {
+    "template": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^builtin:[a-z0-9][a-z0-9_-]{0,62}$"
+            },
+            "source": {
+              "const": "builtin"
+            },
+            "slug": {
+              "$ref": "docker-template-request.schema.json#/$defs/slug"
+            },
+            "name": {
+              "$ref": "docker-template-request.schema.json#/$defs/name"
+            },
+            "category": {
+              "$ref": "docker-template-request.schema.json#/$defs/category"
+            },
+            "description": {
+              "$ref": "docker-template-request.schema.json#/$defs/description"
+            },
+            "version": {
+              "$ref": "docker-template-request.schema.json#/$defs/version"
+            },
+            "compose_yaml": {
+              "$ref": "docker-template-request.schema.json#/$defs/compose_yaml"
+            },
+            "params": {
+              "$ref": "docker-template-request.schema.json#/$defs/params"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "source",
+            "slug",
+            "name",
+            "category",
+            "description",
+            "version",
+            "compose_yaml",
+            "params",
+            "warnings"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "source": {
+              "const": "custom"
+            },
+            "slug": {
+              "$ref": "docker-template-request.schema.json#/$defs/slug"
+            },
+            "name": {
+              "$ref": "docker-template-request.schema.json#/$defs/name"
+            },
+            "category": {
+              "$ref": "docker-template-request.schema.json#/$defs/category"
+            },
+            "description": {
+              "$ref": "docker-template-request.schema.json#/$defs/description"
+            },
+            "version": {
+              "$ref": "docker-template-request.schema.json#/$defs/version"
+            },
+            "compose_yaml": {
+              "$ref": "docker-template-request.schema.json#/$defs/compose_yaml"
+            },
+            "params": {
+              "$ref": "docker-template-request.schema.json#/$defs/params"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "created_at": {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            "updated_at": {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "source",
+            "slug",
+            "name",
+            "category",
+            "description",
+            "version",
+            "compose_yaml",
+            "params",
+            "warnings",
+            "created_at",
+            "updated_at",
+            "revision"
+          ]
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/template"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "items"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "template": {
+          "$ref": "#/$defs/template"
+        }
+      },
+      "required": [
+        "v",
+        "template"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "v",
+        "ok"
+      ]
+    }
+  ]
+}

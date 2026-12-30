@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import type { AppTemplate } from "../docker-templates";
 import type { Device, User } from "../api/types";
 import { useListResource } from "../composables/useListResource";
 import { useStackSubmission } from "../composables/useStackSubmission";
@@ -22,11 +23,16 @@ const props = defineProps<{
   device?: Device;
   refreshVersion?: number;
 }>();
-const emit = defineEmits<{ device: [id: string]; task: [id: string] }>();
+const emit = defineEmits<{
+  device: [id: string];
+  task: [id: string];
+  showStacks: [];
+}>();
+const templateRefresh = ref(0);
 const filter = ref<string[]>([]),
   search = ref(""),
   query = ref("");
-const drawer = ref<{ row?: Stack; history: boolean }>();
+const drawer = ref<{ row?: Stack; history: boolean; template?: AppTemplate }>();
 const removing = ref<Stack>(),
   removeVolumes = ref(false),
   deleteStack = ref(false);
@@ -55,7 +61,18 @@ const {
   canRead,
   readFailed,
   readReceipt,
-} = useStackSubmission(() => props.user, close, load);
+} = useStackSubmission(
+  () => props.user,
+  () => {
+    if (drawer.value?.template) {
+      search.value = query.value = "";
+      filter.value = [];
+      emit("showStacks");
+    }
+    close();
+  },
+  load,
+);
 watch(search, (value, _, cleanup) => {
   const timer = setTimeout(() => (query.value = value.trim()), 250);
   cleanup(() => clearTimeout(timer));
@@ -102,7 +119,13 @@ function open(row?: Stack, history = false) {
   problem.value = "";
   drawer.value = { row, history };
 }
+function fromTemplate(template: AppTemplate) {
+  if (locked.value) return;
+  problem.value = "";
+  drawer.value = { template, history: false };
+}
 function close() {
+  if (drawer.value?.template && retry.value) emit("showStacks");
   drawer.value = removing.value = undefined;
   problem.value = "";
 }
@@ -125,7 +148,14 @@ function action(row: Stack, operation: ComposeOperation) {
 }
 </script>
 <template>
-  <section class="management" aria-label="托管服务栈">
+  <slot
+    v-if="$slots.catalog"
+    name="catalog"
+    :deploy="fromTemplate"
+    :locked="locked"
+    :refresh="templateRefresh"
+  />
+  <section v-else class="management" aria-label="托管服务栈">
     <div class="toolbar">
       <input
         v-model="search"
@@ -231,6 +261,15 @@ function action(row: Stack, operation: ComposeOperation) {
               >
                 {{ row.warnings.length }} 项提醒
               </button>
+              <span v-if="row.template_id" class="meta"
+                >来自
+                {{
+                  row.template_id.startsWith("builtin:")
+                    ? row.template_id.slice(8)
+                    : "自定义模板"
+                }}
+                · v{{ row.template_version }}</span
+              >
               <span v-if="row.description" class="meta">{{
                 row.description
               }}</span>
@@ -316,22 +355,6 @@ function action(row: Stack, operation: ComposeOperation) {
             : "暂无托管服务栈"
       }}
     </p>
-    <DockerStackDrawer
-      v-if="drawer"
-      :row="drawer.row"
-      :history="drawer.history"
-      :device="device"
-      :initial-device="filter[0]"
-      :user="user"
-      :locked="locked"
-      :error="problem"
-      :retry="!!retry"
-      :submitting="submitting"
-      @submit="run"
-      @deploy="action($event, 'deploy')"
-      @retry="resubmit"
-      @close="close"
-    />
     <AppOverlay
       v-if="removing && manage(removing.device_id)"
       variant="modal"
@@ -400,6 +423,24 @@ function action(row: Stack, operation: ComposeOperation) {
       </form>
     </AppOverlay>
   </section>
+  <DockerStackDrawer
+    v-if="drawer"
+    :row="drawer.row"
+    :template="drawer.template"
+    @template-saved="templateRefresh++"
+    :history="drawer.history"
+    :device="device"
+    :initial-device="filter[0]"
+    :user="user"
+    :locked="locked"
+    :error="problem"
+    :retry="!!retry"
+    :submitting="submitting"
+    @submit="run"
+    @deploy="action($event, 'deploy')"
+    @retry="resubmit"
+    @close="close"
+  />
 </template>
 <style scoped src="../styles/docker-management.css"></style>
 <style scoped>

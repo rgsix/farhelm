@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "slug": "static-web",
+  "name": "Static Web",
+  "category": "web",
+  "description": "Static site",
+  "version": "1.0.0",
+  "compose_yaml": "services:\n  web:\n    image: nginx:alpine\n    ports: [\"127.0.0.1:${PORT}:80\"]\n",
+  "params": [
+    {
+      "key": "PORT",
+      "label": "Port",
+      "default_value": "8080",
+      "required": true
+    }
+  ]
+}

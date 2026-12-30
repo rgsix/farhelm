@@ -15,6 +15,14 @@ import {
   type StackRequest,
   type StackRevision,
 } from "../docker-stacks";
+import {
+  canManageTemplates,
+  generatePassword,
+  isSecret,
+  type AppTemplate,
+  type TemplateDraft,
+} from "../docker-templates";
+import AppTemplateDrawer from "./AppTemplateDrawer.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import AppTabs from "./ui/AppTabs.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
@@ -25,6 +33,7 @@ import ComposeDiff from "./ComposeDiff.vue";
 const props = defineProps<{
   device?: Device;
   initialDevice?: string;
+  template?: AppTemplate;
   row?: Stack;
   user: User;
   history: boolean;
@@ -37,6 +46,7 @@ const emit = defineEmits<{
   submit: [request: StackRequest];
   deploy: [row: Stack];
   retry: [];
+  templateSaved: [];
   close: [];
 }>();
 const tab = ref(props.history ? "history" : "config");
@@ -59,18 +69,67 @@ const readOnly = computed(() => !manage.value || busy.value || props.locked);
 const title = computed(() =>
   props.row ? "服务栈 · " + props.row.name : "部署服务栈",
 );
-const name = ref(""),
-  description = ref(""),
+const name = ref(props.template?.slug ?? ""),
+  description = ref(props.template?.description ?? ""),
   note = ref(""),
-  yaml = ref("");
+  yaml = ref(props.template?.compose_yaml ?? "");
+const savedTemplate = ref("");
+const draft = shallowRef<TemplateDraft>();
+const parameters = new Map(props.template?.params.map((p) => [p.key, p]));
 const registryIds = ref<string[]>([]);
 const {
   items: registries,
   load: loadRegistries,
   error: registryError,
 } = useListResource<Registry>("/docker/registries", "items");
-type EnvRow = { key: string; value: string; secret: boolean; keep: boolean };
-const env = ref<EnvRow[]>([]);
+type EnvRow = {
+  key: string;
+  value: string;
+  secret: boolean;
+  keep: boolean;
+  revealed?: boolean;
+};
+const env = ref<EnvRow[]>(
+  (props.template?.params ?? []).map((p) => ({
+    key: p.key,
+    secret: isSecret(p),
+    keep: false,
+    value: p.secret && p.generate ? generatePassword() : p.default_value,
+  })),
+);
+function saveAsTemplate() {
+  if (!canManageTemplates(props.user) || readOnly.value) return;
+  savedTemplate.value = "";
+  draft.value = {
+    slug:
+      name.value === props.template?.slug
+        ? name.value.slice(0, 58) + "-copy"
+        : name.value,
+    name: name.value,
+    category: props.template?.category ?? "custom",
+    version: "1.0.0",
+    description: description.value,
+    compose_yaml: yaml.value,
+    params: env.value.map((row) => {
+      const p = parameters.get(row.key);
+      const secret = isSecret(row) || row.keep || !!p?.secret;
+      return {
+        key: row.key,
+        label: p?.label ?? row.key,
+        description: p?.description,
+        required: p?.required,
+        secret,
+        generate: secret && !!p?.generate,
+        default_value: secret ? "" : row.value,
+      };
+    }),
+  };
+}
+function templateSaved(t: AppTemplate) {
+  savedTemplate.value = t.name;
+  draft.value = undefined;
+  emit("templateSaved");
+}
 // Only offer an action without a revision while the saved configuration is intact.
 const unchanged = computed(() => {
   const saved = detail.value;
@@ -192,6 +251,13 @@ function deploy() {
       "变量名只能包含字母、数字和下划线，不能以数字开头或重复。";
     return;
   }
+  const missing = env.value.find(
+    (row) => parameters.get(row.key)?.required && !row.value && !row.keep,
+  );
+  if (missing) {
+    validation.value = "请填写" + parameters.get(missing.key)?.label + "。";
+    return;
+  }
   emit("submit", {
     deviceId: id,
     title: "部署服务栈 · " + name.value,
@@ -202,6 +268,11 @@ function deploy() {
       ...(detail.value
         ? { revision: detail.value.revision }
         : { name: name.value }),
+      ...(!detail.value &&
+        props.template && {
+          template_id: props.template.id,
+          template_version: props.template.version,
+        }),
       description: description.value,
       note: note.value,
       compose_yaml: yaml.value,
@@ -254,12 +325,15 @@ function indent(event: KeyboardEvent) {
     variant="drawer"
     size="lg"
     :label="title"
-    :dismissible="!submitting"
+    :dismissible="!submitting && !draft"
     @close="emit('close')"
   >
     <div class="management-form drawer">
       <header class="row-actions">
         <h2>{{ title }}</h2>
+        <span v-if="template"
+          >{{ template.name }} · v{{ template.version }}</span
+        >
         <span v-if="row || device">{{ device?.name ?? row?.device_name }}</span>
         <button
           class="icon-button spacer"
@@ -315,7 +389,19 @@ function indent(event: KeyboardEvent) {
             <div class="row-actions">
               <label for="compose-yaml">Compose YAML</label
               ><span class="spacer meta">Tab 缩进 2 格 · 最多 256 KiB</span>
+              <button
+                v-if="canManageTemplates(user)"
+                type="button"
+                class="text-button"
+                :disabled="readOnly || !yaml.trim()"
+                @click="saveAsTemplate"
+              >
+                存为模板
+              </button>
             </div>
+            <p v-if="savedTemplate" role="status" class="meta">
+              已存为模板 · {{ savedTemplate }}
+            </p>
             <div class="editor">
               <pre ref="gutter" aria-hidden="true">{{ numbers }}</pre>
               <textarea
@@ -358,6 +444,40 @@ function indent(event: KeyboardEvent) {
             </div>
             <p v-if="!env.length" class="meta">未配置环境变量</p>
             <div v-for="(item, index) in env" :key="index" class="variable">
+              <div
+                v-if="parameters.has(item.key)"
+                class="param-heading row-actions"
+              >
+                <strong
+                  >{{ parameters.get(item.key)?.label
+                  }}{{ parameters.get(item.key)?.required ? " *" : "" }}</strong
+                >
+                <span class="meta">{{
+                  parameters.get(item.key)?.description
+                }}</span>
+                <template
+                  v-if="parameters.get(item.key)?.generate && isSecret(item)"
+                >
+                  <button
+                    class="text-button spacer"
+                    type="button"
+                    :disabled="readOnly"
+                    @click="
+                      item.value = generatePassword();
+                      item.revealed = false;
+                    "
+                  >
+                    生成强密码
+                  </button>
+                  <button
+                    class="text-button"
+                    type="button"
+                    @click="item.revealed = !item.revealed"
+                  >
+                    {{ item.revealed ? "隐藏密码" : "显示密码" }}
+                  </button>
+                </template>
+              </div>
               <input
                 v-model.trim="item.key"
                 :aria-label="'变量名 ' + (index + 1)"
@@ -382,11 +502,7 @@ function indent(event: KeyboardEvent) {
                 v-else
                 v-model="item.value"
                 :aria-label="'变量值 ' + (index + 1)"
-                :type="
-                  item.secret || sensitiveKey.test(item.key)
-                    ? 'password'
-                    : 'text'
-                "
+                :type="isSecret(item) && !item.revealed ? 'password' : 'text'"
                 autocomplete="new-password"
                 placeholder="变量值"
                 :readonly="readOnly"
@@ -559,6 +675,12 @@ function indent(event: KeyboardEvent) {
       </template>
     </div>
   </AppOverlay>
+  <AppTemplateDrawer
+    v-if="draft && canManageTemplates(user)"
+    :initial="draft"
+    @close="draft = undefined"
+    @saved="templateSaved"
+  />
 </template>
 <style scoped src="../styles/docker-management.css"></style>
 <style scoped>
@@ -591,6 +713,13 @@ h3 {
 }
 .variable {
   grid-template-columns: 1fr 1.3fr auto auto;
+}
+.param-heading {
+  grid-column: 1/-1;
+  font-size: var(--text-xs);
+}
+.param-heading .meta {
+  margin: 0;
 }
 .variable input {
   margin: 0;

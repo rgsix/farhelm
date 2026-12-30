@@ -55,6 +55,7 @@ export const auditActionLabels: Record<string, string> = {
   "file.transfer": "文件传输",
   "file.read": "访问目录或文件",
   "docker.read": "查看 Docker",
+  "docker.template.changed": "变更应用模板",
   "docker.registry.changed": "变更私有镜像仓库",
   "docker.stack.requested": "提交服务栈操作",
   "docker.stack.unconfirmed": "服务栈操作结果未确认",
@@ -226,6 +227,8 @@ const labels: Record<string, string> = {
   description: "说明",
   operation: "操作",
   registry_id: "仓库 ID",
+  template_id: "模板 ID",
+  template_version: "模板版本",
   stack_id: "服务栈 ID",
   stack_name: "服务栈名称",
   target_revision: "回滚目标版本",
@@ -419,8 +422,13 @@ function format(key: string, value: unknown): string {
       : value
     : String(value);
 }
+const changeOperations = { create: "新增", update: "编辑", delete: "删除" };
 const dockerLabels: Record<string, Record<string, string>> = {
-  "docker.read.kind": dockerKinds,
+  "docker.read.kind": {
+    ...dockerKinds,
+    templates: "应用模板",
+    template: "应用模板详情",
+  },
   "docker.requested.operation": dockerOperations,
   "docker.stack.requested.operation": composeOperations,
   "docker.stack.requested.kind": {
@@ -429,11 +437,8 @@ const dockerLabels: Record<string, Record<string, string>> = {
     actions: "执行操作",
     rollback: "回滚",
   },
-  "docker.registry.changed.operation": {
-    create: "新增",
-    update: "编辑",
-    delete: "删除",
-  },
+  "docker.registry.changed.operation": changeOperations,
+  "docker.template.changed.operation": changeOperations,
 };
 function dockerField(entry: AuditEntry, key: string, value: unknown) {
   const labels: Record<string, string> | undefined =
@@ -467,10 +472,16 @@ export function auditSummary(entry: AuditEntry): string {
   if (entry.action === "docker.read")
     return [
       dockerField(entry, "kind", detail.kind),
-      detail.container_id ?? detail.stack_id,
+      detail.container_id ?? detail.stack_id ?? detail.template_id,
     ]
       .filter(Boolean)
       .join(" · ");
+  if (entry.action === "docker.template.changed")
+    return (
+      dockerField(entry, "operation", detail.operation) +
+      "应用模板 · " +
+      detail.template_id
+    );
   if (entry.action === "docker.registry.changed")
     return (
       dockerField(entry, "operation", detail.operation) +

@@ -1,0 +1,12 @@
+{
+  "id": 1,
+  "at": 1700000000000,
+  "actor_id": "admin",
+  "device_id": null,
+  "task_id": null,
+  "action": "docker.template.changed",
+  "detail": {
+    "operation": "create",
+    "template_id": "b5616456-750e-4cf0-80db-b2d8bab5db56"
+  }
+}

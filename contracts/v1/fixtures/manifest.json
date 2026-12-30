@@ -2838,5 +2838,30 @@
     "path": "invalid/docker-stack-secret.json",
     "schema": "docker-stack-response.schema.json",
     "valid": false
+  },
+  {
+    "path": "valid/docker-template-request.json",
+    "schema": "docker-template-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-template-response.json",
+    "schema": "docker-template-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-template-secret.json",
+    "schema": "docker-template-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-stack-template.json",
+    "schema": "docker-stack-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/audit-template.json",
+    "schema": "audit.schema.json",
+    "valid": true
   }
 ]

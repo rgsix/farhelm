@@ -36,6 +36,8 @@ export interface Stack {
   name: string;
   device_id: string;
   device_name: string;
+  template_id?: string | null;
+  template_version?: string | null;
   description: string;
   revision: number;
   current_revision: number;
@@ -89,6 +91,8 @@ const errors: Record<string, string> = {
   DUPLICATE_REGISTRY_ADDRESS: "每个仓库地址只能关联一组凭据。",
   INVALID_REGISTRY_IDS: "请最多关联 16 个不同仓库。",
   REVISION_CONFLICT: "配置已被其他人修改，请关闭并刷新后重新编辑。",
+  DOCKER_TEMPLATE_NOT_FOUND: "模板已不存在，请刷新模板目录。",
+  DOCKER_TEMPLATE_VERSION_CONFLICT: "模板版本已更新，请刷新目录后重新部署。",
   DOCKER_STACK_NOT_FOUND: "服务栈已不存在，请刷新列表。",
   STACK_REVISION_NOT_FOUND: "找不到该历史版本，请重新打开服务栈。",
   DOCKER_STACK_EXISTS: "目标设备上已有同名服务栈。",
