@@ -19,6 +19,7 @@ import {
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
+import { AlertStore } from "../../apps/server/dist/alert-store.js";
 import { buildServer } from "../../apps/server/dist/server.js";
 import {
   MetricHistory,
@@ -234,6 +235,75 @@ try {
   await query();
   assert.ok(present(9));
   assert.equal(history.state, "degraded"); // the recent gap must remain visible
+  db.exec(
+    "CREATE TRIGGER reject_sample BEFORE INSERT ON samples BEGIN SELECT RAISE(ABORT,'history write failed'); END",
+  );
+  append(10);
+  await query();
+  assert.ok(!present(10));
+  assert.equal(history.status.dropped, 2);
+  db.exec("DROP TRIGGER reject_sample");
+  append(11);
+  await query();
+  assert.ok(present(11));
+  report.history_write = {
+    rolled_back: !present(10),
+    next_written: present(11),
+  };
+
+  // Use the production evaluator and the same SQLite store. Keep the input
+  // deterministic and separate from the live HTTPS failure/recovery cycles.
+  const alerts = new AlertStore(server.store);
+  const alertRows = () =>
+    control
+      .prepare(
+        "SELECT (SELECT COUNT(*) FROM alerts WHERE kind='health') AS incidents, (SELECT COUNT(*) FROM alert_events) AS events, (SELECT COUNT(*) FROM alert_notifications) AS notifications",
+      )
+      .get();
+  const at = Date.now();
+  const health = (offset, value) =>
+    alerts.guard(() =>
+      alerts.sample({
+        device: "local-device",
+        kind: "health",
+        subject: "fault",
+        at: at + offset,
+        expires: at + 60000,
+        value,
+      }),
+    );
+  control.exec(
+    "CREATE TEMP TRIGGER reject_notification BEFORE INSERT ON alert_notifications BEGIN SELECT RAISE(ABORT,'notification failed'); END",
+  );
+  health(0, 1);
+  assert.equal(server.store.activity.alert_failures, 1);
+  assert.ok(alerts.degraded);
+  assert.deepEqual(
+    { ...alertRows() },
+    { incidents: 0, events: 0, notifications: 0 },
+  );
+  control.exec("DROP TRIGGER reject_notification");
+  health(1, 1);
+  health(2, 1);
+  assert.equal(alerts.active().length, 1);
+  health(3, 0);
+  assert.equal(alerts.active().length, 0);
+  report.alert_write = {
+    failures: server.store.activity.alert_failures,
+    ...alertRows(),
+    recovered: control
+      .prepare(
+        "SELECT count(*) n FROM alerts WHERE kind='health' AND disposition='recovered'",
+      )
+      .get().n,
+  };
+  assert.deepEqual(report.alert_write, {
+    failures: 1,
+    incidents: 1,
+    events: 2,
+    notifications: 2,
+    recovered: 1,
+  });
   control.exec(
     "CREATE TEMP TRIGGER fault BEFORE INSERT ON audit WHEN NEW.action='task.created' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",
   );
@@ -260,7 +330,7 @@ try {
     1,
   );
   save();
-  await until(() => history.state === "ok", 65000, 250);
+  await until(() => history.state === "ok" && !alerts.degraded, 65000, 250);
   report.final = {
     state: history.state,
     dropped: history.status.dropped,
