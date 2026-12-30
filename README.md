@@ -6,21 +6,23 @@
 
 **分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，当前正式版为 **v0.2.24**（Agent v0.2.24）。
 
-**v0.3.8 开发版**新增管理员[平台运行状态](docs/platform-status.md)，优化普通心跳写入、任务补偿扫描、历史清理和告警查询。可按[负载复现手册](docs/load-testing.md)测量本地开销，结合[容量估算](docs/capacity-planning.md)核算存储和流量。规模、时长与未覆盖场景见[验收记录](docs/acceptance/v0.3.8.md)。
+**[v0.3.8 发布候选](docs/releases/v0.3.8.md)尚未发布。** 平台与 Agent 同为 v0.3.8，合并下列 v0.3 系列开发里程碑。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.8.md#升级顺序)。
 
-**v0.3.7 开发版**新增[告警中心](docs/alerts.md)。按设备和分组跟踪 CPU、内存、磁盘、离线、服务、业务检查和网络异常。支持站内通知、确认接手、维护静默和自动恢复。升级平台后可使用现有采样，独立的 systemd 单元监控需要新版 Agent，并在服务详情中明确选择要监控的单元。
+**v0.3.8** 新增管理员[平台运行状态](docs/platform-status.md)，优化普通心跳写入、任务补偿扫描、历史清理和告警查询。可按[负载复现手册](docs/load-testing.md)测量本地开销，结合[容量估算](docs/capacity-planning.md)核算存储和流量。规模、时长与未覆盖场景见[验收记录](docs/acceptance/v0.3.8.md)。
 
-**v0.3.6 开发版**新增[设备网络与诊断](docs/network.md)。在「设备详情 → 网络」查看网卡和默认路由、从监听端口定位进程和服务、分析连接统计，或对已配置目标运行分阶段诊断。先升级平台和 Linux Agent，再按需授予查看详情、查看对端和运行诊断权限。纯 SSH 设备支持手动读取受限快照。
+**v0.3.7** 新增[告警中心](docs/alerts.md)。按设备和分组跟踪 CPU、内存、磁盘、离线、服务、业务检查和网络异常。支持站内通知、确认接手、维护静默和自动恢复。升级平台后可使用现有采样，独立的 systemd 单元监控需要新版 Agent，并在服务详情中明确选择要监控的单元。
 
-**v0.3.5 开发版**增加[文件编辑、权限和恢复](docs/files.md#编辑与保存)。可比较差异、备份后替换文件、批量整理目录、调整权限和从回收站恢复。新动作默认关闭。先升级平台和 Linux Agent，再在「访问控制」和「设备详情 → 文件 → 目录授权」逐项授权。默认备份区在 Agent 私有状态目录内，原子替换和回收站要求同一挂载点。
+**v0.3.6** 新增[设备网络与诊断](docs/network.md)。在「设备详情 → 网络」查看网卡和默认路由、从监听端口定位进程和服务、分析连接统计，或对已配置目标运行分阶段诊断。先升级平台和 Linux Agent，再按需授予查看详情、查看对端和运行诊断权限。纯 SSH 设备支持手动读取受限快照。
 
-**v0.3.4 开发版**增加[文件管理](docs/files.md)。升级平台和 Linux Agent 后，在「设备详情 → 文件 → 目录授权」添加已有目录，明确授予用户、组或角色所需动作。支持查属性、预览日志和图片、下载及上传新文件。文件内容经 HTTPS 传输，上传禁止覆盖。
+**v0.3.5** 增加[文件编辑、权限和恢复](docs/files.md#编辑与保存)。可比较差异、备份后替换文件、批量整理目录、调整权限和从回收站恢复。新动作默认关闭。先升级平台和 Linux Agent，再在「访问控制」和「设备详情 → 文件 → 目录授权」逐项授权。默认备份区在 Agent 私有状态目录内，原子替换和回收站要求同一挂载点。
 
-**v0.3.3 开发版**增加[系统服务与日志](docs/services.md)。从进程进入服务，查看运行状态、资源趋势与 journal 日志。明确授权后可启动、停止、重启或重载指定服务，并分别核对任务回执、服务状态和 HTTP / TCP 复检。日志与操作默认关闭。纯 SSH 设备仅支持手动只读采集。
+**v0.3.4** 增加[文件管理](docs/files.md)。升级平台和 Linux Agent 后，在「设备详情 → 文件 → 目录授权」添加已有目录，明确授予用户、组或角色所需动作。支持查属性、预览日志和图片、下载及上传新文件。文件内容经 HTTPS 传输，上传禁止覆盖。
 
-**v0.3.2 开发版**增加[实时进程管理](docs/processes.md)。可从性能页按 CPU 或内存定位当前进程，查看父子关系、关联服务和最近 5 分钟趋势。受控结束只针对单个已核验的进程，强制结束需要独立权限和二次确认。纯 SSH 设备和 API Token 的进程接口只读。
+**v0.3.3** 增加[系统服务与日志](docs/services.md)。从进程进入服务，查看运行状态、资源趋势与 journal 日志。明确授权后可启动、停止、重启或重载指定服务，并分别核对任务回执、服务状态和 HTTP / TCP 复检。日志与操作默认关闭。纯 SSH 设备仅支持手动只读采集。
 
-**v0.3.1 开发版**在[服务器概览与资源快照](docs/host-metrics.md)基础上增加[七天历史、磁盘与网卡明细](docs/resource-history.md)。平台升级后即可积累 v0.3.0 Agent 的整机指标。新版 Agent 支持挂载点、inode、块设备 I/O 和单网卡流量。纯 SSH 性能快照按需读取。普通角色和 API Token 需显式授予 `metrics.read` 和 `devices.read`。
+**v0.3.2** 增加[实时进程管理](docs/processes.md)。可从性能页按 CPU 或内存定位当前进程，查看父子关系、关联服务和最近 5 分钟趋势。受控结束只针对单个已核验的进程，强制结束需要独立权限和二次确认。纯 SSH 设备和 API Token 的进程接口只读。
+
+**v0.3.1** 在[服务器概览与资源快照](docs/host-metrics.md)基础上增加[七天历史、磁盘与网卡明细](docs/resource-history.md)。平台升级后即可积累 v0.3.0 Agent 的整机指标。新版 Agent 支持挂载点、inode、块设备 I/O 和单网卡流量。纯 SSH 性能快照按需读取。普通角色和 API Token 需显式授予 `metrics.read` 和 `devices.read`。
 
 Rust/Tokio Agent + TypeScript/Fastify 单体 + Vue 3 + SQLite WAL + 本地输出对象目录。单设备授权 Exec 只有一条持久化任务链，支持可选 SSH 统一入口；不依赖 MQ、Redis、Kubernetes、tlog、auditd 或 EasyTierManager。
 
@@ -132,7 +134,7 @@ Agent：FLEET_SERVER_URL（HTTPS origin）、FLEET_CA_CERT、FLEET_STATE_DIR（�
 
 GitHub Release 提供 Linux ARM64（aarch64）与 x86_64 Agent、各自的 JSON 清单、源码 ZIP 和 `SHA256SUMS`。Agent 二进制与同架构 JSON 清单配对上传到前端「Agent 升级」即可管理和批量安装。源码 ZIP 包含当前提交的逐文件校验清单，不包含本地 `.dev/`、凭据或未提交文件。
 
-维护者在干净提交上执行 `npm run package:source`，导出到 `.dev/releases/v<版本>/`；不会修改源码树。预览版仍需在目标部署环境自行完成验收。变更见 [CHANGELOG](CHANGELOG.md)。
+维护者在干净提交上执行 `npm run package:source`，导出到 `.dev/releases/v<版本>/`；不会修改源码树。Linux 候选包需在匹配架构的主机上[验证二进制与终端](docs/acceptance/v0.3.8.md#候选安装包复验)。变更见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开发与测试
 
