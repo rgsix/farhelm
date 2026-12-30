@@ -110,6 +110,7 @@
       },
       "required": ["device_access", "web_enabled", "web_protocol"]
     },
+    "totp_enabled": {"type": "boolean"},
     "must_change_password": {
       "type": "boolean"
     },

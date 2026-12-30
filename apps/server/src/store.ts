@@ -404,6 +404,22 @@ export class Store {
         "utf8",
       ),
     );
+    // Migration 040 resolves users through Store.user, including their TOTP state.
+    if (
+      !this.db
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('users') WHERE name='auth_revision'",
+        )
+        .get()
+    )
+      this.transaction(() =>
+        this.db.exec(
+          readFileSync(
+            new URL("../migrations/070_user_totp.sql", import.meta.url),
+            "utf8",
+          ),
+        ),
+      );
     migrateDeviceSudo(this.db, (row) => this.user(row));
     this.db.exec(
       readFileSync(
@@ -713,6 +729,7 @@ export class Store {
         ? (detail as Record<string, any>)
         : {};
     const targetTable =
+      action === "user.totp_reset" ||
       action.startsWith("access.user_") ||
       ["access.password_reset", "access.password_changed"].includes(action)
         ? "users"
@@ -875,6 +892,9 @@ export class Store {
       id: row.id,
       username: row.username,
       must_change_password: !!row.must_change_password,
+      totp_enabled: !!this.db
+        .prepare("SELECT 1 FROM user_totp WHERE user_id=? AND enabled=1")
+        .get(row.id),
       role: admin
         ? "admin"
         : permissions.some((p) =>

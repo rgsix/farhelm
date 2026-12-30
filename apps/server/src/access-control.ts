@@ -322,6 +322,7 @@ export function registerAccessControl(
       username: r.username,
       enabled: !!r.enabled,
       must_change_password: !!r.must_change_password,
+      totp_enabled: effective.totp_enabled,
       revision: r.revision,
       created_at: r.created_at,
       role_ids: memberships("user_roles", "user_id", r.id, "role_id"),
@@ -393,7 +394,9 @@ export function registerAccessControl(
   function invalidate(users: string[]) {
     for (const user of new Set(users)) {
       db.prepare("DELETE FROM user_sessions WHERE user_id=?").run(user);
-      db.prepare("UPDATE users SET revision=revision+1 WHERE id=?").run(user);
+      db.prepare(
+        "UPDATE users SET revision=revision+1,auth_revision=auth_revision+1 WHERE id=?",
+      ).run(user);
     }
   }
   function protectAdmins(actor: User) {

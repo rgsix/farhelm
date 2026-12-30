@@ -43,6 +43,14 @@ export const auditActionLabels: Record<string, string> = {
   "network.route_changed": "网络通道状态变化",
   "network.route_selected": "选择终端网络通道",
   "user.bootstrap": "初始化账号",
+  "user.login_mfa_required": "登录待两步验证",
+  "user.totp_status": "查看两步验证状态",
+  "user.totp_setup": "申请绑定两步验证",
+  "user.totp_enabled": "开启两步验证",
+  "user.totp_disabled": "关闭两步验证",
+  "user.totp_failed": "两步验证设置失败",
+  "user.totp_reset": "管理员重置两步验证",
+  "user.totp_recovery_rotated": "重新生成恢复码",
   "user.login": "账号登录",
   "user.logout": "退出登录",
   "user.login_failed": "登录失败",
@@ -588,6 +596,14 @@ export function auditSummary(entry: AuditEntry): string {
     Object.hasOwn(outcomeLabels, payload.outcome)
   )
     return outcomeLabels[payload.outcome as ProcessOutcome];
+  if (entry.action === "user.login_failed" && detail.reason)
+    return detail.reason === "INVALID_TOTP_CODE"
+      ? "动态码或恢复码无效"
+      : "两步验证请求已失效";
+  if (entry.action === "user.login" && detail.method)
+    return detail.method === "recovery_code"
+      ? "使用恢复码登录"
+      : "使用动态码登录";
   if (entry.action === "user.login_failed")
     return `尝试账号：${String(detail.username ?? "未记录")}（未认证）`;
   if (Array.isArray(detail.argv))

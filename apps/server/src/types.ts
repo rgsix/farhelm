@@ -5,6 +5,7 @@ export interface User {
   [API_TOKEN_OWNER_ROLE]?: Role;
   api_token_id?: string;
   must_change_password?: boolean;
+  totp_enabled?: boolean;
   id: string;
   username: string;
   role: Role;

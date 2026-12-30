@@ -91,6 +91,7 @@
       "uniqueItems": true,
       "maxItems": 100
     },
+    "totp_enabled": {"type": "boolean"},
     "must_change_password": {
       "type": "boolean"
     },

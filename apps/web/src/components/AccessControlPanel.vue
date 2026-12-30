@@ -12,7 +12,7 @@ const props = defineProps<{
   devices: Device[];
   deviceId?: string;
 }>();
-const emit = defineEmits<{ clearDevice: [] }>();
+const emit = defineEmits<{ clearDevice: []; selfReset: [] }>();
 const tab = ref<AccessTab>(props.deviceId ? "rules" : "users");
 watch(
   () => props.deviceId,
@@ -59,6 +59,7 @@ const tabItems = [
       :current-user-id="currentUserId"
       :devices="devices"
       :section="tab"
+      @self-reset="emit('selfReset')"
     />
   </div>
 </template>

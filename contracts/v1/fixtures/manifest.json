@@ -1,5 +1,75 @@
 [
   {
+    "path": "valid/login-totp-response.json",
+    "schema": "login-totp-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/login-mfa-required.json",
+    "schema": "login-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/login-totp.json",
+    "schema": "login-totp.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-status.json",
+    "schema": "totp-status.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-setup.json",
+    "schema": "totp-setup.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-setup-response.json",
+    "schema": "totp-setup-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-enable.json",
+    "schema": "totp-enable.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-enable-response.json",
+    "schema": "totp-enable-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-disable.json",
+    "schema": "totp-disable.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-disable-response.json",
+    "schema": "totp-disable-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-recovery-codes.json",
+    "schema": "totp-recovery-codes.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-recovery-codes-response.json",
+    "schema": "totp-recovery-codes-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-reset.json",
+    "schema": "totp-reset.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/totp-reset-response.json",
+    "schema": "totp-reset-response.schema.json",
+    "valid": true
+  },
+  {
     "path": "valid/platform-status.json",
     "schema": "platform-status.schema.json",
     "valid": true

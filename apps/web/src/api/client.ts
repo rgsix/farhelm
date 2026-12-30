@@ -187,6 +187,12 @@ export class ApiClient {
           Number.isSafeInteger(retryAfterSeconds) && retryAfterSeconds > 0
             ? `禁止频繁创建和关闭连接会话。请在 ${retryAfterSeconds} 秒后重试。`
             : "禁止频繁创建和关闭连接会话。请稍后重试。",
+        INVALID_TOTP_CODE: "验证码无效或已使用，请等待新动态码或检查恢复码。",
+        MFA_CHALLENGE_EXPIRED: "两步验证已失效，请重新登录。",
+        TOTP_SETUP_EXPIRED: "绑定请求已过期，请重新获取密钥。",
+        TOTP_ALREADY_ENABLED: "两步验证已开启，请重新打开设置。",
+        TOTP_NOT_ENABLED: "两步验证尚未开启，请刷新后重试。",
+        CURRENT_PASSWORD_INCORRECT: "当前密码不正确，请重新输入。",
         PASSWORD_CHANGE_REQUIRED:
           "请先在网页完成首次密码修改，再使用平台功能或 SSH 入口。",
         DEPLOYMENT_REVISION_CONFLICT:

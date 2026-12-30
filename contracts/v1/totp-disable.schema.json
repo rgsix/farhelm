@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/totp-disable.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "current_password": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^([0-9]{6}|[2-9A-HJKMNP-Za-hjkmnp-z]{4}-[2-9A-HJKMNP-Za-hjkmnp-z]{4})$"
+    }
+  },
+  "required": [
+    "v",
+    "current_password",
+    "code"
+  ]
+}

@@ -641,7 +641,7 @@ fieldset {
   flex-direction: column;
   gap: 8px;
 }
-.account-password {
+.account-action {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -650,7 +650,7 @@ fieldset {
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
 }
-.account-password:hover:not(:disabled) {
+.account-action:hover:not(:disabled) {
   background: var(--sidebar-hover);
   color: #ffffff;
   text-decoration: none;
@@ -733,7 +733,7 @@ fieldset {
   padding: 0 4px;
   font-size: 10px;
 }
-.app-shell.sidebar-collapsed .account-password {
+.app-shell.sidebar-collapsed .account-action {
   justify-content: center;
   padding: 8px 0;
 }
@@ -1462,7 +1462,7 @@ tbody tr:hover {
     padding: 1px 7px;
     font-size: 11px;
   }
-  .app-shell.sidebar-collapsed .account-password {
+  .app-shell.sidebar-collapsed .account-action {
     justify-content: flex-start;
     padding: 6px 8px;
   }

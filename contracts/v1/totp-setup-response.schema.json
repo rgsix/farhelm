@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/totp-setup-response.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "secret": {
+      "type": "string",
+      "pattern": "^[A-Z2-7]{32}$"
+    },
+    "otpauth_uri": {
+      "type": "string",
+      "pattern": "^otpauth://totp/Farhelm:[^?]+[?]secret=[A-Z2-7]{32}&issuer=Farhelm&algorithm=SHA1&digits=6&period=30$"
+    }
+  },
+  "required": [
+    "v",
+    "secret",
+    "otpauth_uri"
+  ]
+}

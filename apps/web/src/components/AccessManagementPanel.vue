@@ -21,6 +21,7 @@ const props = defineProps<{
   devices: Device[];
   section?: "users" | "roles" | "groups";
 }>();
+const emit = defineEmits<{ selfReset: [] }>();
 const data = ref<AccessManagement>();
 const tab = ref<"users" | "roles" | "groups">(props.section ?? "users");
 const search = ref("");
@@ -368,6 +369,35 @@ async function toggleUser(user: ManagedUser) {
     if (!disposed) saving.value = false;
   }
 }
+async function resetTotp(user: ManagedUser) {
+  if (saving.value || loading.value || !user.totp_enabled) return;
+  if (
+    !window.confirm(
+      `确认重置“${user.username}”的两步验证？原密钥和恢复码将立即失效，该账号的所有登录会话和终端连接都会断开。`,
+    )
+  )
+    return;
+  saving.value = true;
+  error.value = notice.value = "";
+  try {
+    await api.request(`/users/${encodeURIComponent(user.id)}/totp/reset`, {
+      method: "POST",
+      body: { v: 1, revision: user.revision },
+    });
+    if (disposed) return;
+    if (user.id === props.currentUserId) {
+      emit("selfReset");
+      return;
+    }
+    notice.value = "两步验证已重置，请提醒用户重新绑定验证器。";
+    await load();
+  } catch (e) {
+    if (!disposed)
+      error.value = e instanceof Error ? e.message : "重置两步验证失败";
+  } finally {
+    saving.value = false;
+  }
+}
 async function remove(
   kind: "roles" | "groups",
   item: ManagedRole | ManagedGroup,
@@ -485,6 +515,9 @@ onBeforeUnmount(() => {
               >
             </td>
             <td>
+              <div class="totp-status" :class="{ active: item.totp_enabled }">
+                {{ item.totp_enabled ? "2FA 已开启" : "2FA 未开启" }}
+              </div>
               {{ item.enabled ? "启用" : "停用"
               }}<small v-if="item.must_change_password" class="muted"
                 >待首次改密</small
@@ -510,6 +543,15 @@ onBeforeUnmount(() => {
                   :aria-label="`重置密码 ${item.username}`"
                 >
                   重置密码
+                </button>
+                <button
+                  v-if="item.totp_enabled"
+                  class="text-button"
+                  :disabled="saving || loading"
+                  :aria-label="`重置 2FA ${item.username}`"
+                  @click="resetTotp(item)"
+                >
+                  重置 2FA
                 </button>
                 <button
                   class="text-button"
@@ -982,6 +1024,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.totp-status {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.totp-status.active {
+  color: var(--ok-fg);
+}
+
 .access-panel {
   padding: 24px;
 }

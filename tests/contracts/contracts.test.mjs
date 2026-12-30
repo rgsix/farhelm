@@ -572,3 +572,39 @@ test("templates keep generated secrets empty and bind provenance only at stack c
   ])
     assert.equal(validate("docker-stack-request", body), false);
 });
+
+test("MFA challenges cannot grant sessions, and recovery codes only work for login or disable", () => {
+  const challenge = read("fixtures/valid/login-mfa-required.json");
+  const session = read("fixtures/valid/login-response.json");
+  assertValid("login-response", session);
+  assert.equal(validate("login-totp-response", challenge), false);
+  assertValid("login-response", {
+    ...session,
+    user: { ...session.user, totp_enabled: true },
+  });
+  assert.equal(validate("login-response", { ...challenge, ...session }), false);
+  assert.equal(
+    validate("login-response", { ...challenge, mfa_required: false }),
+    false,
+  );
+  assert.equal(
+    validate("login-totp", {
+      v: 1,
+      challenge_token: challenge.challenge_token,
+      code: "0000-OOOO",
+    }),
+    false,
+  );
+  const disable = read("fixtures/valid/totp-disable.json");
+  assert.equal(validate("totp-recovery-codes", disable), false);
+  assert.equal(validate("totp-enable", { v: 1, code: disable.code }), false);
+  assert.equal(validate("totp-enable", { v: 1, code: 123456 }), false);
+  assert.equal(validate("totp-reset", { v: 1 }), true);
+  assert.equal(
+    validate("totp-recovery-codes-response", {
+      v: 1,
+      recovery_codes: Array(8).fill(disable.code),
+    }),
+    false,
+  );
+});

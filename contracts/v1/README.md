@@ -6,7 +6,7 @@ The Farhelm rename retains the v1 schema IDs under `https://fleet.local/contract
 
 ## Version and shape decisions
 
-- Every JSON HTTP mutation and success response includes `v: 1`, except the login request and successful login response. Examples in the protocol's User API section that omit `v` are shorthand; the protocol's opening version rule takes precedence. Server and console were aligned on this decision.
+- Every JSON HTTP mutation and success response includes `v: 1`, except the password login request and responses that issue a user session. The MFA challenge and second-factor request carry `v: 1`. Examples in the protocol's User API section that omit `v` are shorthand; the protocol's opening version rule takes precedence. Server and console were aligned on this decision.
 - HTTP error bodies are `{ "v": 1, "error": "ERROR_CODE" }`, including login errors. This is a documented implementation extension.
 - WSS messages are exactly `{ "v": 1, "type": ..., "body": ... }`. Body objects are not separately versioned. The supported types are `agent.hello`, `agent.heartbeat`, `task.assign`, `task.cancel`, `task.event`, `event.ack`, and the implementation's `error` response with exact body `{ "code": "ERROR_CODE" }`.
 - `task.schema.json` describes the immutable task body. `task-detail.schema.json` adds the server projection: `status`, `last_seq`, `cancel_requested`, and `result`. A single HTTP task response adds `v`; a task list versions the outer response only.
@@ -21,7 +21,14 @@ The Farhelm rename retains the v1 schema IDs under `https://fleet.local/contract
 | Interface | Request/body schema | Success response schema |
 | --- | --- | --- |
 | POST `/api/v1/login` | `login` | `login-response` |
+| POST `/api/v1/login/totp` | `login-totp` | `login-totp-response` |
 | GET `/api/v1/me` | None | `me-response` |
+| GET `/api/v1/me/totp` | None | `totp-status` |
+| POST `/api/v1/me/totp/setup` | `totp-setup` | `totp-setup-response` |
+| POST `/api/v1/me/totp/enable` | `totp-enable` | `totp-enable-response` |
+| POST `/api/v1/me/totp/disable` | `totp-disable` | `totp-disable-response` |
+| POST `/api/v1/me/totp/recovery-codes` | `totp-recovery-codes` | `totp-recovery-codes-response` |
+| POST `/api/v1/users/:id/totp/reset` | `totp-reset` | `totp-reset-response` |
 | GET `/api/v1/devices` | None | `devices-response` |
 | POST `/api/v1/enrollment-tokens` | `enrollment-token-request` | `enrollment-token-response` |
 | POST `/api/agent/challenge` | `challenge-request` | `challenge-response` |

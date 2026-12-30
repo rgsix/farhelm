@@ -1,19 +1,34 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fleet.local/contracts/v1/login-response.schema.json",
-  "title": "Farhelm v1 login-response",
-  "type": "object",
-  "additionalProperties": false,
-  "properties": {
-    "access_token": {
-      "$ref": "common.schema.json#/$defs/token"
+  "oneOf": [
+    {
+      "$ref": "login-totp-response.schema.json"
     },
-    "user": {
-      "$ref": "user.schema.json"
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "mfa_required": {
+          "const": true
+        },
+        "challenge_token": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        }
+      },
+      "required": [
+        "v",
+        "mfa_required",
+        "challenge_token",
+        "expires_at"
+      ]
     }
-  },
-  "required": [
-    "access_token",
-    "user"
   ]
 }

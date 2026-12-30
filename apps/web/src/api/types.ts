@@ -12,6 +12,7 @@ export interface RuntimeSettings {
 export interface User {
   api_token_id?: string;
   must_change_password?: boolean;
+  totp_enabled?: boolean;
   runtime?: RuntimeSettings;
   id: string;
   username: string;
@@ -482,6 +483,7 @@ export type Permission =
 export type DeviceScope = "*" | string[];
 export interface ManagedUser {
   must_change_password?: boolean;
+  totp_enabled?: boolean;
   id: string;
   username: string;
   enabled: boolean;

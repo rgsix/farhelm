@@ -1,0 +1,5 @@
+{
+  "v": 1,
+  "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "otpauth_uri": "otpauth://totp/Farhelm:admin?secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&issuer=Farhelm&algorithm=SHA1&digits=6&period=30"
+}

@@ -1,3 +1,4 @@
+import { registerTotp } from "./totp-api.js";
 import {
   AgentScriptIo,
   SshScriptIo,
@@ -330,6 +331,8 @@ export async function buildServer(config: ServerConfig) {
           redact: [
             "req.headers.authorization",
             "req.body.password",
+            "req.body.code",
+            "req.body.challenge_token",
             "req.body.secret",
             "req.body.env",
             "req.body.compose_yaml",
@@ -940,7 +943,7 @@ export async function buildServer(config: ServerConfig) {
     store.dataDir,
     !!db
       .prepare(
-        "SELECT 1 FROM device_connections UNION ALL SELECT 1 FROM docker_registries UNION ALL SELECT 1 FROM docker_stack_revisions WHERE env_enc IS NOT NULL LIMIT 1",
+        "SELECT 1 FROM device_connections UNION ALL SELECT 1 FROM docker_registries UNION ALL SELECT 1 FROM docker_stack_revisions WHERE env_enc IS NOT NULL UNION ALL SELECT 1 FROM user_totp LIMIT 1",
       )
       .get(),
   );
@@ -1230,24 +1233,21 @@ export async function buildServer(config: ServerConfig) {
     store,
     admin,
     authorization: connectionAuthorizations,
-    changed: () => {
-      terminals.tick();
-      forwarding.tick();
-      tcpMappings.permissionsChanged();
-    },
+    changed: accessChanged,
     availableStorage,
   });
+  function accessChanged() {
+    terminals.tick();
+    forwarding.tick();
+    tcpMappings.permissionsChanged();
+  }
   registerAccessControl(app, {
     store,
     admin,
     passwordAuth: sessionUser,
     availableStorage,
     rate,
-    changed: () => {
-      terminals.tick();
-      forwarding.tick();
-      tcpMappings.permissionsChanged();
-    },
+    changed: accessChanged,
   });
   app.get("/api/v1/settings/platform-status", async (req, reply) => {
     const viewer = admin(req);
@@ -1329,6 +1329,7 @@ export async function buildServer(config: ServerConfig) {
       !valid ||
       !fresh?.enabled ||
       fresh.username !== username ||
+      fresh.auth_revision !== row.auth_revision ||
       fresh.password_hash !== row.password_hash
     ) {
       store.audit("user.login_failed", null, null, null, {
@@ -1336,22 +1337,41 @@ export async function buildServer(config: ServerConfig) {
       });
       fail(401, "INVALID_CREDENTIALS");
     }
-    return store.user(fresh);
+    return {
+      user: store.user(fresh),
+      authRevision: fresh.auth_revision as number,
+    };
   }
-  function loginSession(user: User) {
+  function issueSession(user: User, method?: string) {
     const accessToken = token();
-    store.transaction(() => {
-      db.prepare(
-        "INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
-      ).run(hash(accessToken), user.id, Date.now() + sessionTtl);
-      store.audit("user.login", user.id, null, null);
-    });
+    db.prepare(
+      "INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
+    ).run(hash(accessToken), user.id, Date.now() + sessionTtl);
+    store.audit("user.login", user.id, null, null, method ? { method } : {});
     return accessToken;
   }
+  function loginSession(user: User) {
+    return store.transaction(() => issueSession(user));
+  }
+  const totp = registerTotp(app, {
+    store,
+    secrets,
+    rate,
+    userAuth,
+    bearer,
+    availableStorage,
+    changed: accessChanged,
+    issueSession,
+  });
   app.post("/api/v1/login", async (req) => {
     const b = object(req.body);
     keys(b, ["username", "password"]);
-    const user = await passwordUser(b.username, b.password, req.ip);
+    const { user, authRevision } = await passwordUser(
+      b.username,
+      b.password,
+      req.ip,
+    );
+    if (user.totp_enabled) return totp.begin(user, authRevision);
     return { access_token: loginSession(user), user };
   });
   app.post("/api/v1/logout", async (req) => {
@@ -1497,7 +1517,15 @@ export async function buildServer(config: ServerConfig) {
           async authenticate(username, password, target, ip) {
             if (config.deploymentControl?.terminalsBlocked())
               fail(503, "DEPLOYMENT_APPLYING");
-            const user = await passwordUser(username, password, ip);
+            const { user } = await passwordUser(username, password, ip);
+            if (user.totp_enabled) {
+              store.audit("authorization.denied", user.id, null, null, {
+                reason: "MFA_REQUIRED",
+                method: "SSH",
+                route: "ssh",
+              });
+              fail(403, "MFA_REQUIRED");
+            }
             if (user.must_change_password) {
               store.audit("authorization.denied", user.id, null, null, {
                 reason: "PASSWORD_CHANGE_REQUIRED",
@@ -4145,6 +4173,7 @@ export async function buildServer(config: ServerConfig) {
       db.prepare("DELETE FROM challenges WHERE expires_at<?").run(now - 60000);
       db.prepare("DELETE FROM device_tokens WHERE expires_at<?").run(now);
       db.prepare("DELETE FROM user_sessions WHERE expires_at<?").run(now);
+      if (ticks % 60 === 0) totp.expire(now);
     } catch {
       terminals.close();
       forwarding.close();

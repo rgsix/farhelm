@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "enabled": true,
+  "enabled_at": 1730000000000,
+  "recovery_codes": [
+    "ABCD-2342",
+    "ABCD-2343",
+    "ABCD-2344",
+    "ABCD-2345",
+    "ABCD-2346",
+    "ABCD-2347",
+    "ABCD-2348",
+    "ABCD-2349"
+  ]
+}

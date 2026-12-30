@@ -7,6 +7,7 @@ import { actionLabels } from "./services";
 import {
   computed,
   defineAsyncComponent,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -92,6 +93,7 @@ import CertificateSettingsPanel from "./components/CertificateSettingsPanel.vue"
 import AgentUpgradePanel from "./components/AgentUpgradePanel.vue";
 import DeviceGroupTools from "./components/DeviceGroupTools.vue";
 import DeviceActions from "./components/DeviceActions.vue";
+import TotpSettingsPanel from "./components/TotpSettingsPanel.vue";
 import ChangePasswordPanel from "./components/ChangePasswordPanel.vue";
 import ApiTokensPanel from "./components/ApiTokensPanel.vue";
 import AccessControlPanel from "./components/AccessControlPanel.vue";
@@ -125,6 +127,23 @@ const httpsEnabled = computed(
 const pageUsesHttps = window.location.protocol === "https:";
 const username = ref("");
 const password = ref("");
+const challenge = ref("");
+const mfaCode = ref("");
+const mfaInput = ref<HTMLInputElement>();
+const totpOpen = ref(false);
+const reminderDismissed = ref(false);
+const reminderKey = (id: string) => "farhelm.totp-reminder." + id;
+function dismissReminder() {
+  reminderDismissed.value = true;
+  try {
+    if (user.value) sessionStorage.setItem(reminderKey(user.value.id), "1");
+  } catch {
+    /* Continue with the in-memory preference if storage is unavailable. */
+  }
+}
+function backToLogin() {
+  challenge.value = mfaCode.value = loginError.value = "";
+}
 const loginBusy = ref(false);
 const loginError = ref("");
 const loginNotice = ref("");
@@ -620,6 +639,8 @@ function clearSession(message = "", preserveSaved = false) {
   user.value = null;
   alertId.value = undefined;
   passwordOpen.value = false;
+  totpOpen.value = false;
+  backToLogin();
   loginNotice.value = "";
   view.value = "devices";
   password.value = "";
@@ -683,6 +704,12 @@ async function establishSession(
     throw new ApiError("登录身份无效，请重新登录", 401);
   navigationReady = false;
   user.value = verified;
+  try {
+    reminderDismissed.value =
+      sessionStorage.getItem(reminderKey(verified.id)) === "1";
+  } catch {
+    reminderDismissed.value = false;
+  }
   if (hasPermission(verified, "devices.read") && !verified.must_change_password)
     setDeviceListState(readDeviceListState(verified));
   else {
@@ -765,14 +792,29 @@ async function login() {
   loginError.value = "";
   loginNotice.value = "";
   try {
-    const response = await api.request<{ access_token: string; user: User }>(
-      "/login",
-      {
-        method: "POST",
-        body: { username: username.value, password: password.value },
-      },
-    );
+    type Login =
+      | { access_token: string; user: User }
+      | { mfa_required: true; challenge_token: string; expires_at: number };
+    const response = challenge.value
+      ? await api.request<Login>("/login/totp", {
+          method: "POST",
+          body: {
+            v: 1,
+            challenge_token: challenge.value,
+            code: mfaCode.value.trim(),
+          },
+        })
+      : await api.request<Login>("/login", {
+          method: "POST",
+          body: { username: username.value, password: password.value },
+        });
     if (generation !== sessionGeneration) return;
+    if ("mfa_required" in response) {
+      if (!response.challenge_token) throw new Error("登录响应格式错误");
+      challenge.value = response.challenge_token;
+      return;
+    }
+    backToLogin();
     if (!response.access_token || !response.user?.id)
       throw new Error("登录响应格式错误");
     api.setToken(response.access_token);
@@ -780,11 +822,23 @@ async function login() {
     if (generation !== sessionGeneration) return;
     await establishSession(verified, response.access_token);
   } catch (e) {
-    if (generation === sessionGeneration)
-      clearSession(e instanceof Error ? e.message : "登录失败");
+    if (generation !== sessionGeneration) return;
+    if (
+      challenge.value &&
+      !(e instanceof ApiError && e.code === "MFA_CHALLENGE_EXPIRED")
+    )
+      loginError.value =
+        e instanceof ApiError && e.code === "INVALID_TOTP_CODE"
+          ? "动态码或恢复码无效，已使用的验证码不能再次使用。"
+          : e instanceof Error
+            ? e.message
+            : "验证失败";
+    else clearSession(e instanceof Error ? e.message : "登录失败");
   } finally {
-    password.value = "";
+    mfaCode.value = password.value = "";
     loginBusy.value = false;
+    await nextTick();
+    mfaInput.value?.focus();
   }
 }
 async function closeTerminalSession(session: TerminalSession) {
@@ -1143,28 +1197,49 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <template v-else>
-          <h2>登录控制台</h2>
-          <p class="muted">使用管理员配置的平台账号继续</p>
+          <h2>{{ challenge ? "两步验证" : "登录控制台" }}</h2>
+          <p class="muted">
+            {{
+              challenge
+                ? "请输入验证器中的 6 位动态码或一次性恢复码。"
+                : "使用管理员配置的平台账号继续"
+            }}
+          </p>
           <form @submit.prevent="login">
-            <label
-              >账号<input
-                v-model="username"
-                name="username"
-                autocomplete="username"
+            <label v-if="challenge"
+              >动态码或恢复码<input
+                ref="mfaInput"
+                v-model="mfaCode"
+                name="code"
+                autocomplete="one-time-code"
+                autocapitalize="characters"
+                spellcheck="false"
                 required
-                maxlength="128"
-                autofocus
-                placeholder="输入平台账号" /></label
-            ><label
-              >密码<input
-                v-model="password"
-                name="password"
-                type="password"
-                autocomplete="current-password"
-                required
-                maxlength="1024"
-                placeholder="输入密码"
+                maxlength="9"
+                placeholder="123456 或 XXXX-XXXX"
+                :disabled="loginBusy"
             /></label>
+            <template v-else>
+              <label
+                >账号<input
+                  v-model="username"
+                  name="username"
+                  autocomplete="username"
+                  required
+                  maxlength="128"
+                  autofocus
+                  placeholder="输入平台账号" /></label
+              ><label
+                >密码<input
+                  v-model="password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  maxlength="1024"
+                  placeholder="输入密码"
+              /></label>
+            </template>
             <div v-if="loginNotice" class="notice" role="status">
               {{ loginNotice }}
             </div>
@@ -1172,7 +1247,18 @@ onBeforeUnmount(() => {
               {{ loginError }}
             </div>
             <button class="button primary login-button" :disabled="loginBusy">
-              {{ loginBusy ? "正在验证…" : "登录 →" }}
+              {{
+                loginBusy ? "正在验证…" : challenge ? "验证并登录" : "登录 →"
+              }}
+            </button>
+            <button
+              v-if="challenge"
+              type="button"
+              class="text-button back-to-login"
+              :disabled="loginBusy"
+              @click="backToLogin"
+            >
+              返回重新登录
             </button>
           </form>
           <p class="login-note">
@@ -1210,6 +1296,12 @@ onBeforeUnmount(() => {
       class="sidebar-backdrop"
       aria-hidden="true"
       @click="mobileNavOpen = false"
+    />
+    <TotpSettingsPanel
+      v-if="totpOpen && !user.api_token_id"
+      :username="user.username"
+      @close="totpOpen = false"
+      @changed="user.totp_enabled = $event"
     />
     <ChangePasswordPanel
       v-if="passwordOpen"
@@ -1269,7 +1361,22 @@ onBeforeUnmount(() => {
       </div>
       <div class="sidebar-footer">
         <button
-          class="text-button account-password"
+          v-if="!user.api_token_id"
+          class="text-button account-action account-totp"
+          aria-label="两步验证"
+          :title="user.totp_enabled ? '两步验证已开启' : '两步验证'"
+          @click="totpOpen = true"
+        >
+          <AppIcon name="access" :size="15" />
+          <span class="account-password-label">两步验证</span>
+          <span
+            v-if="user.totp_enabled"
+            class="totp-dot"
+            aria-label="已开启"
+          ></span>
+        </button>
+        <button
+          class="text-button account-action account-password"
           aria-label="修改密码"
           title="修改密码"
           @click="passwordOpen = true"
@@ -1389,6 +1496,23 @@ onBeforeUnmount(() => {
         </div>
       </header>
       <main class="main-content">
+        <aside
+          v-if="
+            !user.totp_enabled &&
+            !user.api_token_id &&
+            !user.must_change_password &&
+            !reminderDismissed
+          "
+          class="totp-reminder"
+          aria-label="账号安全建议"
+        >
+          <AppIcon name="lock" :size="16" />
+          <span>建议开启两步验证（2FA），为控制台账号增加动态口令保护</span>
+          <button class="button primary small" @click="totpOpen = true">
+            立即开启
+          </button>
+          <button class="text-button" @click="dismissReminder">稍后提醒</button>
+        </aside>
         <div v-if="!sessionStorageAvailable" class="notice" role="status">
           浏览器未允许保存标签页会话，本次登录可正常使用，刷新后需重新登录。
         </div>
@@ -1498,6 +1622,7 @@ onBeforeUnmount(() => {
           :devices="devices"
           :device-id="authorizationDevice"
           @clear-device="authorizationDevice = undefined"
+          @self-reset="clearSession('两步验证已重置，请重新登录。')"
         />
         <div
           v-if="view === 'settings' && user.role === 'admin'"
@@ -2649,6 +2774,37 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.back-to-login {
+  margin-top: 14px;
+}
+.totp-reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-active);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.totp-reminder span {
+  flex: 1 1 280px;
+}
+.totp-reminder .text-button {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.totp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok-dot);
+}
+
 .detail-unavailable {
   display: grid;
   gap: 16px;

@@ -1,0 +1,6 @@
+{
+  "v": 1,
+  "mfa_required": true,
+  "challenge_token": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+  "expires_at": 1730000000000
+}
