@@ -1,5 +1,6 @@
 use super::*;
 use sha2::{Digest, Sha256};
+use std::{os::unix::process::ExitStatusExt, process::ExitStatus};
 use tokio::io::{AsyncBufReadExt, BufReader};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +63,12 @@ fn valid_cursor(c: &str) -> bool {
 fn belongs(v: &Value, unit: &str) -> bool {
     v["_SYSTEMD_UNIT"] == unit || (v["_PID"] == "1" && v["UNIT"] == unit)
 }
+fn completed(status: ExitStatus, reached_boundary: bool) -> bool {
+    // We pass whole seconds to journalctl, but the requested bounds use
+    // milliseconds. Closing stdout after the last needed record can cause SIGPIPE.
+    status.success() || (reached_boundary && status.signal() == Some(libc::SIGPIPE))
+}
+
 pub(super) async fn read(q: LogQuery) -> Result<Value> {
     ensure!(
         valid_unit(&q.unit)
@@ -112,6 +119,7 @@ pub(super) async fn read(q: LogQuery) -> Result<Value> {
     let mut bytes = 0;
     let mut more = false;
     let mut total = 0;
+    let mut reached_boundary = false;
     loop {
         let mut line = String::new();
         let n = stream.read_line(&mut line).await?;
@@ -147,6 +155,7 @@ pub(super) async fn read(q: LogQuery) -> Result<Value> {
             / 1000;
         if time < q.from || time > q.to {
             if q.forward && time > q.to || !q.forward && time < q.from {
+                reached_boundary = true;
                 break;
             }
             continue;
@@ -180,7 +189,7 @@ pub(super) async fn read(q: LogQuery) -> Result<Value> {
         if denied {
             return Ok(json!({"error":"SERVICE_LOG_DENIED"}));
         }
-        if !child.wait().await?.success() || !skipped {
+        if !completed(child.wait().await?, reached_boundary) || !skipped {
             return Ok(
                 json!({"error":if q.cursor.is_some(){"SERVICE_CURSOR_EXPIRED"}else{"SERVICE_LOG_UNAVAILABLE"}}),
             );
@@ -192,6 +201,16 @@ pub(super) async fn read(q: LogQuery) -> Result<Value> {
     }
     Ok(json!({"entries":items,"more":more,"first":first,"last":last}))
 }
+#[test]
+fn only_accept_broken_pipe_after_the_requested_window_ends() {
+    let pipe = ExitStatus::from_raw(libc::SIGPIPE);
+    assert!(completed(pipe, true));
+    assert!(!completed(pipe, false));
+    assert!(!completed(ExitStatus::from_raw(libc::SIGKILL), true));
+    assert!(!completed(ExitStatus::from_raw(1 << 8), true));
+    assert!(completed(ExitStatus::from_raw(0), false));
+}
+
 #[test]
 fn trusted_sources_only() {
     assert!(!belongs(

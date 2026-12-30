@@ -330,6 +330,19 @@ ExecReload=/usr/bin/echo reloaded-orders
   assert.ok(older.entries.some((e) => e.text === "1"));
   const all = [...older.entries, ...journal.entries];
   assert.equal(new Set(all.map((e) => e.id)).size, all.length);
+  // Exclude the startup burst mid-second. Closing the journal pipe at this
+  // boundary must not turn a complete page into SERVICE_LOG_UNAVAILABLE.
+  const from = journal.entries[0].at + 1;
+  const to = Date.now();
+  assert.ok(from < to);
+  const expected = journal.entries.filter((e) => e.at >= from && e.at <= to);
+  for (let i = 0; i < 3; i++) {
+    const page = await call(
+      url + "/logs?range=custom&from=" + from + "&to=" + to,
+    );
+    assert.deepEqual(page.entries, expected);
+    assert.equal(page.more, false);
+  }
   assertValid("service-logs", await call(url + "/logs?range=boot&priority=4"));
   const instance = assertValid(
     "service-logs",
