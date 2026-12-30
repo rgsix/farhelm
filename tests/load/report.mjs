@@ -82,6 +82,17 @@ export function render(r) {
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...rows.map((s) => "| " + s + " |"),
     "",
+    ...(r.matrix ?? []).flatMap(({ readers, rounds, http }) => [
+      `### ${readers} 位观察者，${rounds} 轮`,
+      "",
+      "| 操作 | 请求 | 失败 | 429 | P95 ms | 目标 P95 ms |",
+      "| --- | ---: | ---: | ---: | ---: | ---: |",
+      ...Object.entries(http).map(
+        ([name, h]) =>
+          `| ${name} | ${h.count} | ${h.failures} | ${h.limited} | ${h.p95} | ${h.target ?? "—"} |`,
+      ),
+      "",
+    ]),
     "完整等级的判定另见验收报告。",
     ...(r.problems ?? []).map((p) => "- " + p),
     ...dailyEstimate(r),

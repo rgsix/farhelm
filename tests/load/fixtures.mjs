@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { statfsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { MetricHistory } from "../../apps/server/dist/metric-history.js";
 import { defaultRule } from "../../apps/server/dist/alert-rules.js";
 
@@ -137,12 +138,17 @@ function background(ctx, ids) {
     for (let i = 0; i < 500000; i++)
       audit.run(now - i, actor, ids[i % ids.length]);
   });
+  if (r.scenario === "matrix")
+    db.prepare(
+      "UPDATE access_roles SET permissions=? WHERE id GLOB 'r[0-9]'",
+    ).run(JSON.stringify(["devices.read", "alerts.read", "metrics.read"]));
   for (let i = 0; i < 28; i++) {
     const u = store.seedUser({
       username: "loaduser" + i,
       password: ctx.password,
       role: "business",
-      deviceScope: [ids[i % ids.length]],
+      deviceScope:
+        r.scenario === "matrix" && i < 19 ? "*" : [ids[i % ids.length]],
     });
     db.prepare("INSERT INTO user_roles VALUES(?,?)").run(u.id, "r" + (i % 10));
   }
@@ -183,6 +189,7 @@ export async function prepare(ctx) {
     deviceScope: [ids[0]],
   });
   const restricted = await login("restricted");
+  const loginAt = Date.now();
   const { secret } = await call("/api-tokens", {
     v: 1,
     name: "load-read",
@@ -190,15 +197,25 @@ export async function prepare(ctx) {
     device_scope: [ids[0]],
     expires_at: Date.now() + 86400000,
   });
-  ctx.restricted = async () => {
-    for (const token of [restricted, secret]) {
+  ctx.restricted = async (kind) => {
+    const tokens =
+      kind === "user"
+        ? [restricted]
+        : kind === "token"
+          ? [secret]
+          : [restricted, secret];
+    for (const token of tokens) {
       const result = await call(
         "/devices?page=1&limit=50",
         undefined,
         "GET",
         token,
       );
-      if (result.page.total !== 1 || result.devices[0]?.id !== ids[0])
+      if (
+        result.page.total !== 1 ||
+        result.devices.length !== 1 ||
+        result.devices[0]?.id !== ids[0]
+      )
         throw Error("device scope mismatch");
     }
   };
@@ -208,5 +225,13 @@ export async function prepare(ctx) {
   }
   if (r.scenario === "alerts" || ctx.options.dense) incidents(ctx, ids);
   if (r.scenario !== "smoke" || ctx.options.dense) await history(ctx, ids);
+  if (r.scenario === "matrix") {
+    // A fresh IP may log in 20 times per minute including setup.
+    ctx.readers = [];
+    for (let i = 0; i < 19; i++) {
+      if (i === 18) await sleep(Math.max(0, loginAt + 60500 - Date.now()));
+      ctx.readers.push(await login("loaduser" + i));
+    }
+  }
   return ids;
 }

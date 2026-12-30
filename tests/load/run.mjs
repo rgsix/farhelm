@@ -14,6 +14,7 @@ const scenarios = {
   smoke: [10, 10, 1],
   baseline: [1, 3600, 1],
   devices: [500, 120, 5],
+  matrix: [500, 3600, 20, 10],
   alerts: [500, 120, 5],
   metrics: [500, 120, 5],
   reconnect: [50, 180, 1],
@@ -54,6 +55,14 @@ const [count, duration, observers, warmup] = [
     throw Error("out of range " + key);
   return value;
 });
+const matrix = scenario === "matrix";
+if (matrix) {
+  if (observers !== 20 || duration < 72 || options.dense === 0)
+    throw Error(
+      "matrix requires 20 readers, a dense dataset and at least 72 seconds",
+    );
+  options.dense = 1;
+}
 const root = mkdtempSync(join(tmpdir(), "fh-load-")),
   tls = join(root, "tls"),
   dataDir = join(root, "data"),
@@ -239,11 +248,21 @@ try {
   const base = { ...server.store.activity };
   const tasks = [];
   report.state = "running";
+  const stages = matrix
+    ? [1, 5, 10, 20].map((readers) => ({
+        readers,
+        stats: new Latency(),
+        rounds: 0,
+      }))
+    : [];
+  let stage;
   let round = 0;
   const measure = (key, fn) =>
-    latency.measure(key, fn).catch((e) => {
-      problem(key + " " + (e.status || e.name));
-    });
+    latency
+      .measure(key, stage ? () => stage.stats.measure(key, fn) : fn)
+      .catch((e) => {
+        problem(key + " " + (e.status || e.name));
+      });
   const observer = async (i) => {
     const id = ids[(i * 17 + round * 31 + 38) % ids.length],
       route = "/devices/" + id;
@@ -257,10 +276,25 @@ try {
       ["alerts", "/alerts?limit=50&fresh=0"],
       ["inbox", "/notifications"],
     ];
+    // Each matrix wave has exactly one concurrent request per observer.
+    // Rotate all endpoints through each account, including scope checks.
+    if (matrix) {
+      const slot = (round + i) % (jobs.length + 2);
+      if (slot >= jobs.length) {
+        const kind = slot === jobs.length ? "user" : "token";
+        return measure("restricted_" + kind, () => ctx.restricted(kind));
+      }
+      jobs.splice(0, jobs.length, jobs[slot]);
+    }
     for (const [key, url] of jobs) {
       if (scenario === "baseline" && key !== "page") continue;
       await measure(key, async () => {
-        const res = await call(url);
+        const res = await call(
+          url,
+          undefined,
+          "GET",
+          i && matrix ? ctx.readers[i - 1] : auth,
+        );
         if (key === "page" && res.page.total !== ids.length)
           throw Error("page total");
         if (key === "detail" && res.id !== id) throw Error("wrong device");
@@ -268,7 +302,7 @@ try {
           throw Error("empty history");
       });
     }
-    if (ctx.restricted) await measure("restricted", ctx.restricted);
+    if (!matrix && ctx.restricted) await measure("restricted", ctx.restricted);
   };
   function sample() {
     report.elapsed = Math.round(performance.now() - begin) / 1000;
@@ -285,6 +319,12 @@ try {
         Object.keys(a).map((k) => [k, a[k] - base[k]]),
       );
     report.loop_p99_ms = Math.round(loop.percentile(99) / 10000) / 100;
+    if (matrix)
+      report.matrix = stages.map(({ readers, stats, rounds }) => ({
+        readers,
+        rounds,
+        http: stats.read(),
+      }));
     ctx.observe?.();
   }
   sample();
@@ -294,7 +334,18 @@ try {
       auth = await login();
       lastLogin = Date.now();
     }
-    await Promise.all(Array.from({ length: observers }, (_, i) => observer(i)));
+    if (matrix) {
+      stage =
+        stages[
+          Math.min(3, Math.floor((4 * (now - begin)) / (duration * 1000)))
+        ];
+      stage.rounds++;
+    }
+    await Promise.all(
+      Array.from({ length: stage?.readers ?? observers }, (_, i) =>
+        observer(i),
+      ),
+    );
     if (real && scenario !== "baseline" && round % 6 === 0) {
       const result = await measure("command", () =>
         call(
@@ -317,10 +368,12 @@ try {
     }
     await ctx.tick?.(round);
     round++;
-    const interval = Math.max(
-      real || scenario === "protocol" ? 10000 : 1000,
-      observers * 1000,
-    );
+    const interval = matrix
+      ? 2000
+      : Math.max(
+          real || scenario === "protocol" ? 10000 : 1000,
+          observers * 1000,
+        );
     if (now - last >= 10000 || round === 1) {
       sample();
       if (server.store.activity) {
@@ -404,6 +457,13 @@ try {
       problem("audit or alert failure");
   }
   await ctx.verify?.();
+  for (const { readers, http } of report.matrix ?? []) {
+    if (Object.keys(http).length !== 9)
+      problem(readers + " readers missing requests");
+    for (const [key, h] of Object.entries(http))
+      if (h.target && h.p95 > h.target)
+        problem(readers + " readers " + key + " P95 above target");
+  }
   for (const [name, h] of Object.entries(latency.read()))
     if (h.target && h.p95 > h.target) problem(name + " P95 above target");
   report.state = done

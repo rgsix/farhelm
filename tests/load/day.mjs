@@ -49,13 +49,13 @@ function retainedEstimate({ from, to, groups }) {
 
 export function dailyEstimate(r) {
   if (
-    !["soak", "mixed", "protocol", "baseline"].includes(r.scenario) ||
+    !["soak", "mixed", "protocol", "baseline", "matrix"].includes(r.scenario) ||
     !["completed", "issues", "interrupted"].includes(r.state) ||
     !Number.isFinite(r.elapsed) ||
     r.elapsed < hour ||
     r.elapsed >= day ||
     !r.activity ||
-    !r.cpu_coverage
+    (r.scenario === "matrix" ? r.matrix?.length !== 4 : !r.cpu_coverage)
   )
     return [];
 
@@ -77,6 +77,12 @@ export function dailyEstimate(r) {
       `| ${name} | ${value.toFixed(precision)} | ${((value * day) / r.elapsed).toFixed(precision)} |`,
     );
   };
+  if (r.scenario === "matrix") {
+    add("表内 HTTP 请求", requests);
+    add("平台及观察者（核时）", (r.cores * r.elapsed) / hour, 3);
+    lines.push("", "按 1、5、10、20 人四档各占四分之一时间估算。");
+    return lines;
+  }
   add("心跳", a.heartbeats);
   add("last_seen 更新", r.last_seen_writes);
   add("整机样本", a.host_samples);

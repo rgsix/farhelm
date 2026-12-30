@@ -112,3 +112,29 @@ test("use complete time slots and apply a one-hour cap only to the raw series", 
     db.close();
   }
 });
+
+test("separate four simultaneous reader levels from the weighted daily total", () => {
+  const matrix = [1, 5, 10, 20].map((readers) => ({
+    readers,
+    rounds: 450,
+    http: {
+      page: {
+        count: 50 * readers,
+        p95: 25,
+        failures: 0,
+        limited: 0,
+        target: 150,
+      },
+    },
+  }));
+  const report = render({
+    ...soak,
+    scenario: "matrix",
+    cpu_coverage: undefined,
+    http: { page: { count: 16200 } },
+    matrix,
+  });
+  assert.match(report, /20 位观察者，450 轮/);
+  assert.match(report, /表内 HTTP 请求 \| 16200 \| 388800/);
+  assert.doesNotMatch(report, /心跳|整机样本/);
+});

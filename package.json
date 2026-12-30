@@ -24,6 +24,7 @@
     "test:services": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/services.mjs",
     "test:load:smoke": "node --test tests/load/report.test.mjs && npm --prefix apps/server run build && node tests/load/run.mjs smoke",
     "test:load:baseline": "npm --prefix apps/server run build && node tests/load/run.mjs baseline",
+    "test:load:matrix": "npm --prefix apps/server run build && node tests/load/run.mjs matrix",
     "test:load:devices": "npm --prefix apps/server run build && node tests/load/run.mjs devices",
     "test:load:metrics": "npm --prefix apps/server run build && node tests/load/run.mjs metrics",
     "test:load:alerts": "npm --prefix apps/server run build && node tests/load/run.mjs alerts",
