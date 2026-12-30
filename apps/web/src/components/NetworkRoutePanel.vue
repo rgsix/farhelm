@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
+import { useVisiblePoll } from "../composables/useVisiblePoll";
 import { api } from "../api/client";
 import type { Device, DeviceNetworkRoute } from "../api/types";
 import { routeDescription, routeReasons } from "../network-route";
@@ -23,8 +24,8 @@ const mode = computed(() =>
       ? "仅内网 / VPN"
       : "VPN 优先、公网备用",
 );
-let disposed = false,
-  timer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
+const startPolling = useVisiblePoll(refresh, 5000);
 function fill(s: DeviceNetworkRoute) {
   state.value = s;
   vpnIp.value = s.addresses.vpn_ip ?? "";
@@ -49,8 +50,7 @@ async function refresh() {
       else state.value = s;
     }
   } catch {
-  } finally {
-    if (!disposed) timer = setTimeout(refresh, 5000);
+    // Keep the current form until the next poll succeeds.
   }
 }
 onMounted(async () => {
@@ -60,11 +60,10 @@ onMounted(async () => {
   } catch (e) {
     if (!disposed) report(e);
   }
-  if (!disposed) timer = setTimeout(refresh, 5000);
+  startPolling();
 });
 onBeforeUnmount(() => {
   disposed = true;
-  clearTimeout(timer);
 });
 async function save() {
   if (busy.value || !state.value) return;

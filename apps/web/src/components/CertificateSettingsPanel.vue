@@ -305,6 +305,7 @@ async function check(renewNow = false) {
   }
 }
 async function poll() {
+  if (document.hidden) return;
   time.value = Date.now();
   if (busy.value || polling || !state.value || disposed) return;
   const request = generation;
@@ -327,6 +328,7 @@ async function poll() {
 }
 onMounted(() => {
   void load();
+  document.addEventListener("visibilitychange", poll);
   timer = setInterval(() => {
     void poll();
   }, 5000);
@@ -334,6 +336,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   ++generation;
+  document.removeEventListener("visibilitychange", poll);
   clearInterval(timer);
 });
 </script>

@@ -175,3 +175,39 @@ it("device address conflicts never overwrite platform settings", async () => {
   expect(request).toHaveBeenCalledTimes(2);
   w.unmount();
 });
+
+it("pauses both network panels when hidden and avoids overlapping refreshes", async () => {
+  vi.useFakeTimers();
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const request = vi
+    .spyOn(api, "request")
+    .mockImplementation(async (path) =>
+      path === "/settings/network"
+        ? structuredClone(global)
+        : structuredClone(state),
+    );
+  const settings = mount(NetworkSettingsPanel);
+  const route = mount(NetworkRoutePanel, { props: { device, admin: true } });
+  await flushPromises();
+  expect(request).toHaveBeenCalledTimes(2);
+  await settings.get("select").setValue("private_only");
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(request).toHaveBeenCalledTimes(2);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await flushPromises();
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(settings.get("select").element.value).toBe("private_only");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(request).toHaveBeenCalledTimes(6);
+  settings.unmount();
+  route.unmount();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(request).toHaveBeenCalledTimes(6);
+  vi.useRealTimers();
+});

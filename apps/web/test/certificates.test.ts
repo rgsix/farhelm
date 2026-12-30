@@ -464,3 +464,27 @@ it("saves the selected TLS verification method, shows 443 forwarding and preserv
   expect(w.find('[name="certificate-challenge"]').exists()).toBe(false);
   w.unmount();
 });
+
+it("pauses automatic certificate checks in the background and refreshes once on return", async () => {
+  vi.useFakeTimers();
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const requests = vi.spyOn(api, "request").mockResolvedValue(initial);
+  const w = mount(CertificateSettingsPanel, {
+    global: { stubs: { AgentCASyncPanel: true } },
+  });
+  await flushPromises();
+  expect(requests).toHaveBeenCalledTimes(1);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(requests).toHaveBeenCalledTimes(1);
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await flushPromises();
+  expect(requests).toHaveBeenCalledTimes(2);
+  w.unmount();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(requests).toHaveBeenCalledTimes(2);
+});

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from "vue";
+import { useVisiblePoll } from "../composables/useVisiblePoll";
 import { api } from "../api/client";
 import type {
   PlatformNetworkResponse,
@@ -15,8 +16,8 @@ const enabled = ref(false),
   vpnUrl = ref(""),
   vpnIp = ref(""),
   publicUrl = ref("");
-let disposed = false,
-  timer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
+const startPolling = useVisiblePoll(refresh, 5000);
 function fill(s: PlatformNetworkResponse) {
   state.value = s;
   enabled.value = s.settings.enabled;
@@ -68,17 +69,15 @@ async function refresh() {
       else state.value = s;
     }
   } catch {
-  } finally {
-    if (!disposed) timer = setTimeout(refresh, 5000);
+    // Keep the current form until the next poll succeeds.
   }
 }
 onMounted(async () => {
   await load();
-  if (!disposed) timer = setTimeout(refresh, 5000);
+  startPolling();
 });
 onBeforeUnmount(() => {
   disposed = true;
-  clearTimeout(timer);
 });
 async function save() {
   if (busy.value || !state.value) return;
