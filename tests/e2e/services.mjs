@@ -384,6 +384,9 @@ ExecReload=/usr/bin/echo reloaded-orders
   );
   const host = vm("hostname -I").split(" ")[0],
     sshPort = 38993;
+  // Ubuntu can socket-activate sshd. A fresh VM may have no runtime directory
+  // when this isolated listener starts before the distribution's service.
+  admin("test -d /run/sshd || install -d -m 0755 /run/sshd");
   admin(
     "/usr/sbin/sshd -f /dev/null -p " +
       sshPort +
