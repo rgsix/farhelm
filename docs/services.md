@@ -114,4 +114,6 @@ FLEET_TEST_SYSTEMD_MACHINE="$machine" npm run test:services
 )
 ```
 
+[v0.3.8 专项](acceptance/v0.3.8.md#ubuntu-与双架构升级回滚)另在 Ubuntu 24.04.5 LTS 的 ARM64 和转译 AMD64 虚拟机通过。Ubuntu 使用套接字激活 SSH 时，脚本会为独立的测试 sshd 按需准备 `/run/sshd`。
+
 原生 AMD64 systemd、其他发行版和主机授权组合、生产规模、高频日志长期跟踪、真实 journal 轮转及生产故障演练仍需在对应环境验收。上述本地结果不代表 CI 或生产发布验收。

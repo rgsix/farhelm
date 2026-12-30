@@ -48,6 +48,55 @@
 
 `npm run test:agent:upgrade:groups` 使用独立 HTTPS 服务、隔离数据库和真实浏览器验证设备组筛选、跨组全选、空组与未分组、可升级设备过滤、移动端布局，以及提交后批次中的具体设备 ID。设备和安装包均为离线测试数据，不执行实际 Agent 更新。前端组件测试另覆盖每批 100 台限制、分组成员变化及原批次重试。
 
-`npm run test:agent:upgrade` 使用独立 HTTPS 服务、真实浏览器、ARM64/x86_64 Linux 容器验证浏览器上传双架构包、选择保留的版本、停用不影响已排队任务、新安装使用上传包，以及前端批量提交、离线排队、活动终端及录制保留、阻止新操作、非 root 升级、身份与配置不变、重启持久化，以及可启动但工作进程崩溃的坏版本自动回退。需先构建服务端、安装 Playwright Chromium；另提供之前支持升级的版本包到 `FLEET_AGENT_BASELINE_DIST_DIR`（默认 `.test-output/upgrade-baseline`），新版包放在 `FLEET_AGENT_DIST_DIR`（默认 `.dev/agent-dist`）。基线必须与目标包不同，可在旧版源码下设置输出目录后运行构建脚本生成。
+### 双架构验收
 
-已验证 Docker 后台服务生命周期；尚未在真实主机验证 systemd 开机启动。无需将容器验证等同于生产验收。
+`npm run test:agent:upgrade` 启动隔离的 HTTPS 服务和浏览器，从同一批次升级 ARM64 和 AMD64，再让两台设备同时尝试故障包。检查离线排队、停用后已排队任务、终端录制、禁止新操作、重启后的版本选择、失败原因、审计和恢复后的命令执行。另在两个新容器中验证上传包安装。结果见 [v0.3.8 本地验收](acceptance/v0.3.8.md#ubuntu-与双架构升级回滚)。
+
+先构建服务端并安装 Playwright Chromium。在旧版和目标版源码目录分别运行 `npm run build:agent:installers`，将两套二进制与配套 JSON 清单存放在不同目录。基线需支持升级，目标版本须更高。默认使用 `farhelm-agent-build:arm64` 和 `farhelm-agent-build:amd64` 镜像。Docker 需要支持两种架构以及从容器访问宿主机的 `host.docker.internal`。
+
+```sh
+export FLEET_AGENT_BASELINE_DIST_DIR="$PWD/.test-output/upgrade-baseline"
+export FLEET_AGENT_DIST_DIR="$PWD/.dev/agent-dist"
+FLEET_TEST_TRIAL_FAILURE=crash FLEET_UPGRADE_REPORT_DIR="$PWD/.test-output/upgrade-crash" \
+  npm run test:agent:upgrade
+```
+
+- `crash` 为默认故障，工作进程立即退出。设为 `timeout` 时工作进程保持存活，等待守护进程执行 60 秒确认超时。两种模式都要求平台收到 `TRIAL_FAILED`，并确认回退后仍运行原先已确认的包。输出目录含 `agent-upgrade-e2e.json` 和浏览器截图。
+- 用 `FLEET_UPGRADE_IMAGE_ARM64` 和 `FLEET_UPGRADE_IMAGE_AMD64` 指定其他 Linux 镜像。镜像需含安装脚本所需命令、Bash、curl、procps、util-linux 及账号管理工具。脚本默认在各自镜像中使用 rustc 的 musl 目标编译 [故障程序](../tests/e2e/upgrade-trial.rs)。
+- 运行镜像不含 Rust 时，分别用 `FLEET_TEST_BROKEN_AGENT_BIN_ARM64` 和 `FLEET_TEST_BROKEN_AGENT_BIN_AMD64` 指定预编译的对应故障程序。编译时设置 `TRIAL_VERSION` 为目标补丁号加一的测试版本，`TRIAL_FAILURE` 与本轮故障一致。故障包仅用于隔离验收，切勿放入正式分发目录。
+
+#### 在一次性 Ubuntu 虚拟机验证 systemd
+
+默认两端使用 Docker 后台进程。下面示例在 OrbStack 新建两台隔离虚拟机安装 systemd 服务，测试会重启这两台机器，完成后由示例清理。新装上传包仍用 Docker。只在新建且允许销毁的测试机上写入标记，禁止指向现有服务器。若自行提供虚拟机，测试结束会停止并禁用服务，账号、文件和状态保留在测试机内。
+
+```bash
+(
+  set -eu
+  stamp=$(date +%s)
+  arm="fh-v033-verify-v038-arm-$stamp"
+  amd="fh-v033-verify-v038-amd-$stamp"
+  created=()
+  cleanup() {
+    for machine in "${created[@]}"; do
+      orb delete --force "$machine"
+    done
+  }
+  trap cleanup EXIT
+  for arch in arm64 amd64; do
+    machine="$arm"
+    if [ "$arch" = amd64 ]; then machine="$amd"; fi
+    orb create --isolated --user fleet --arch "$arch" --memory 3G --cpus 2 ubuntu:24.04 "$machine"
+    created+=("$machine")
+    orb run -m "$machine" -w /tmp -u root -- sh -ec '
+      test "$(cat /proc/1/comm)" = systemd
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y curl procps passwd util-linux
+      umask 077
+      printf farhelm-test-upgrade >/root/.fh-upgrade-disposable
+    '
+  done
+  FLEET_TEST_UPGRADE_VM_ARM64="$arm" FLEET_TEST_UPGRADE_VM_AMD64="$amd" \
+    FLEET_TEST_TRIAL_FAILURE=timeout FLEET_UPGRADE_REPORT_DIR="$PWD/.test-output/upgrade-timeout" \
+    npm run test:agent:upgrade
+)
+```

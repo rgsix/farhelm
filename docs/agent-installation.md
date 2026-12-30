@@ -99,4 +99,6 @@ API：
 
 `npm run test:agent:install` 使用独立 TLS 服务、真实浏览器和两个隔离 Linux 容器验证前端保存平台地址后立即生效、在线地址同步/活动终端保护/错误平台拒绝/重启持久化/离线补同步、生成命令、双架构安装/注册/在线、普通账号、权限、凭据清理、拒绝覆盖、网页终端与录制。需要先构建服务端、两个安装包，以及 Playwright Chromium。此测试覆盖容器后台启动，不能等同于真实主机开机或 systemd 生命周期验收。
 
+默认镜像为 `farhelm-agent-build:arm64` 和 `farhelm-agent-build:amd64`。可用 `FLEET_INSTALL_IMAGE_ARM64`、`FLEET_INSTALL_IMAGE_AMD64` 选择其他自备的 Linux 镜像，用 `FLEET_INSTALL_REPORT_DIR` 隔离验收报告。镜像除安装依赖外还需要 Bash、procps 和 binutils 的 `readelf`。测试会检查 ELF 程序头，检查工具无法执行时直接失败。Ubuntu 双架构安装与独立 systemd 验收见 [v0.3.8 记录](acceptance/v0.3.8.md#ubuntu-与双架构升级回滚)。
+
 `npm run test:ssh:install-agent` 验证 SSH 设备原地安装 Agent。本次在独立 Debian ARM64 容器、真实 Rust Agent、真实 sshd / OpenSSH 和 Chromium 上通过：过期命令失败不影响 SSH、前端绑定命令安装、保留同一设备 ID / 标签 / 用户组范围 / 加密凭据 / 历史录制、安装期间现有 SSH 会话不中断、新终端优先 Agent、停止 Agent 后新终端回退 SSH，两个通道均完成录制。桌面与手机宽度的表单均检查通过；该验证使用后台模式，不代表 systemd 或生产环境验收。

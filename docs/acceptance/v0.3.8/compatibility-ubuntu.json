@@ -1,0 +1,202 @@
+{
+  "platform": "macOS arm64 / OrbStack",
+  "guest": "Ubuntu 24.04.5 LTS",
+  "guest_systemd": "255.4-1ubuntu8.19",
+  "amd64_execution": "translated x86_64 on Apple Silicon",
+  "node": "24.21.0",
+  "rustc": "1.99.1",
+  "build": "cargo build --locked --release (Linux musl, cross-built on ARM64)",
+  "source": {
+    "baseline": "afb3494",
+    "candidate": "1aa08f4"
+  },
+  "architectures": [
+    {
+      "target": "aarch64-unknown-linux-musl",
+      "packages": [
+        {
+          "arch": "aarch64",
+          "upgrade_protocol": 1,
+          "version": "0.3.7",
+          "sha256": "5e229c1dc906bf0f1c9fe75f0615afe804c632abaceaf68e08ba921de9b98d05",
+          "size": 6928232
+        },
+        {
+          "arch": "aarch64",
+          "upgrade_protocol": 1,
+          "version": "0.3.8",
+          "sha256": "dbc5b2b45b54c56a736b2b946a82f4735d89e0ca1330f3d08cbc6604345bec80",
+          "size": 6934568
+        }
+      ],
+      "rust": {
+        "passed": 107,
+        "contract_passed": 2
+      },
+      "tasks": {
+        "passed": 25,
+        "failed": 0,
+        "skipped": 0,
+        "duration_ms": 77658.80949
+      },
+      "services": {
+        "systemd_lifecycle": "passed",
+        "journal_masking_and_cursor": "passed",
+        "pinned_ssh": "passed",
+        "failed_to_active": "passed"
+      }
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "packages": [
+        {
+          "arch": "x86_64",
+          "upgrade_protocol": 1,
+          "version": "0.3.7",
+          "sha256": "166449462f3e4f15ce7990201a5a9f042e3120aa944e1d0b28fd9663c4ff3095",
+          "size": 8008880
+        },
+        {
+          "arch": "x86_64",
+          "upgrade_protocol": 1,
+          "version": "0.3.8",
+          "sha256": "b6f84a0ccae9f5a31d3def9b2ca37dbfd1b28d6916fdfd96350d8cb28a02e5a6",
+          "size": 8019152
+        }
+      ],
+      "rust": {
+        "passed": 107,
+        "contract_passed": 2
+      },
+      "tasks": {
+        "passed": 25,
+        "failed": 0,
+        "skipped": 0,
+        "duration_ms": 85924.160915
+      },
+      "services": {
+        "systemd_lifecycle": "passed",
+        "journal_masking_and_cursor": "passed",
+        "pinned_ssh": "passed",
+        "failed_to_active": "passed"
+      }
+    }
+  ],
+  "installation": {
+    "ok": true,
+    "steps": [
+      "System settings: admin saved a new address through the browser; Agent installation uses it immediately without restarting the server; desktop/mobile layout verified",
+      "arm64: copy-generated command installed static Linux Agent, registered, connected, used non-root UID, cleared one-time credential, rejected overwrite",
+      "Browser: matching modal forms, mobile layout, generation, live registration progress, installed Agent terminal and durable recording",
+      "amd64: copy-generated command installed static Linux Agent, registered, connected, used non-root UID, cleared one-time credential, rejected overwrite",
+      "Address sync: verified TLS/platform identity and WSS before save, preserved active PTY and recording, switched idle Agents, rejected wrong platform without disconnecting, survived Agent restart, caught up offline Agent"
+    ],
+    "limitation": "Docker background mode verified; no real host boot/systemd lifecycle test."
+  },
+  "group_selection": {
+    "ok": true,
+    "checks": [
+      "Real browser and API filter optional overlapping device groups, ungrouped and empty groups",
+      "Select-all excludes SSH and ineligible Agent devices and preserves hidden selections",
+      "Cross-filter selection submits exactly three distinct device IDs in one offline batch",
+      "Desktop and mobile layout stays within viewport"
+    ],
+    "scope": "Isolated database and offline device/package fixtures; no actual Agent upgrade"
+  },
+  "trial_fixture": "Synthetic 0.3.9 metadata for fault injection only",
+  "upgrade_runs": [
+    {
+      "ok": true,
+      "steps": [
+        "One batch upgraded both architectures. The offline target queued, the live PTY drained with its recording, new sessions and commands were blocked, and both Workers survived supervisor restarts.",
+        "Disabling a release preserved its queued upgrade. Fresh installations used the uploaded packages for both architectures.",
+        "Both trials rolled back after crash. Confirmed versions, original device IDs, UID, identity, config, base binary and command execution survived a second restart. Desktop, mobile and audit checks passed."
+      ],
+      "failure": "crash",
+      "trial_version": "0.3.9",
+      "hosts": [
+        {
+          "arch": "aarch64",
+          "os": "Ubuntu 24.04.5 LTS",
+          "mode": "background",
+          "from": "0.3.7",
+          "to": "0.3.8",
+          "sha256": "dbc5b2b45b54c56a736b2b946a82f4735d89e0ca1330f3d08cbc6604345bec80",
+          "trial_status": "FAILED",
+          "reason": "TRIAL_FAILED",
+          "submitted_to_failure_ms": 2222,
+          "restarting_to_failure_ms": 2086,
+          "after_restart": "0.3.8",
+          "non_root_tasks": 3,
+          "rebooted_after_rollback": false
+        },
+        {
+          "arch": "x86_64",
+          "os": "Ubuntu 24.04.5 LTS",
+          "mode": "background",
+          "from": "0.3.7",
+          "to": "0.3.8",
+          "sha256": "b6f84a0ccae9f5a31d3def9b2ca37dbfd1b28d6916fdfd96350d8cb28a02e5a6",
+          "trial_status": "FAILED",
+          "reason": "TRIAL_FAILED",
+          "submitted_to_failure_ms": 2407,
+          "restarting_to_failure_ms": 2225,
+          "after_restart": "0.3.8",
+          "non_root_tasks": 3,
+          "rebooted_after_rollback": false
+        }
+      ]
+    },
+    {
+      "ok": true,
+      "steps": [
+        "One batch upgraded both architectures. The offline target queued, the live PTY drained with its recording, new sessions and commands were blocked, and both Workers survived supervisor restarts.",
+        "Disabling a release preserved its queued upgrade. Fresh installations used the uploaded packages for both architectures.",
+        "Both trials rolled back after timeout. Confirmed versions, original device IDs, UID, identity, config, base binary and command execution survived a second restart. Desktop, mobile and audit checks passed."
+      ],
+      "failure": "timeout",
+      "trial_version": "0.3.9",
+      "hosts": [
+        {
+          "arch": "aarch64",
+          "os": "Ubuntu 24.04.5 LTS",
+          "mode": "systemd",
+          "from": "0.3.7",
+          "to": "0.3.8",
+          "sha256": "dbc5b2b45b54c56a736b2b946a82f4735d89e0ca1330f3d08cbc6604345bec80",
+          "trial_status": "FAILED",
+          "reason": "TRIAL_FAILED",
+          "submitted_to_failure_ms": 62266,
+          "restarting_to_failure_ms": 62107,
+          "after_restart": "0.3.8",
+          "non_root_tasks": 3,
+          "rebooted_after_rollback": true
+        },
+        {
+          "arch": "x86_64",
+          "os": "Ubuntu 24.04.5 LTS",
+          "mode": "systemd",
+          "from": "0.3.7",
+          "to": "0.3.8",
+          "sha256": "b6f84a0ccae9f5a31d3def9b2ca37dbfd1b28d6916fdfd96350d8cb28a02e5a6",
+          "trial_status": "FAILED",
+          "reason": "TRIAL_FAILED",
+          "submitted_to_failure_ms": 62439,
+          "restarting_to_failure_ms": 62354,
+          "after_restart": "0.3.8",
+          "non_root_tasks": 3,
+          "rebooted_after_rollback": true
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "server": 352,
+    "web": 303,
+    "contracts": 552,
+    "rust": 107,
+    "rust_contracts": 2,
+    "ssh_pacing_repeats": 8,
+    "format": "passed"
+  }
+}
