@@ -470,20 +470,22 @@ onBeforeUnmount(() => {
 .tag-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px 10px;
   flex-wrap: wrap;
 }
 .device-group-filter {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   margin: 0;
   white-space: nowrap;
+  font-size: var(--text-xs);
 }
 .device-group-filter select {
-  width: 180px;
-  min-height: 42px;
+  width: 176px;
+  min-height: 36px;
+  padding-block: 6px;
   margin: 0;
 }
 .selected-count {
@@ -493,8 +495,8 @@ onBeforeUnmount(() => {
 .tag-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
-  background: #0b1522a6;
+  z-index: var(--z-modal, 90);
+  background: rgba(15, 23, 42, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;

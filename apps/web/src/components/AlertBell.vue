@@ -204,40 +204,41 @@ onBeforeUnmount(() => {
 }
 .bell-button {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
-  color: #475d6f;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: white;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
 .bell-button:hover,
 .bell-item:hover {
-  background: #eff7f6;
+  background: var(--surface-hover);
 }
 .bell-button b {
   position: absolute;
-  right: -7px;
+  right: -6px;
   top: -6px;
-  background: #b4382b;
-  color: white;
-  border-radius: 12px;
+  background: var(--danger-fg);
+  color: #ffffff;
+  border-radius: var(--radius-pill);
   padding: 1px 5px;
   font-size: 10px;
+  font-weight: 600;
 }
 .bell-menu {
   position: absolute;
-  top: 42px;
+  top: 40px;
   right: 0;
-  width: 350px;
+  width: 360px;
   max-height: min(70vh, 540px);
-  background: white;
-  z-index: 55;
+  background: var(--surface);
+  z-index: var(--z-popover, 50);
   overflow: auto;
   padding: 16px;
-  box-shadow: 0 12px 42px #14253626;
+  box-shadow: var(--shadow-pop);
 }
 .bell-menu header {
   display: flex;
@@ -277,7 +278,7 @@ onBeforeUnmount(() => {
   background: #c84335;
 }
 .bell-item i.ok {
-  background: var(--teal);
+  background: var(--ok-dot);
 }
 .bell-item i.seen {
   background: #dce3e9;

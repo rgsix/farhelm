@@ -357,9 +357,9 @@ onBeforeUnmount(() => {
 .full {
   position: fixed;
   inset: 0;
-  z-index: 5000;
+  z-index: var(--z-terminal, 110);
   padding: 18px;
-  background: white;
+  background: var(--surface);
   align-content: start;
   overflow: auto;
 }
@@ -384,13 +384,13 @@ label {
   min-width: 120px;
 }
 .logbody {
-  background: #12202c;
-  border-radius: 8px;
+  background: var(--surface-terminal);
+  border-radius: var(--radius-sm);
   padding: 0 12px;
   overflow: auto;
   max-height: 54vh;
   min-height: 120px;
-  color: #e5edf5;
+  color: #e2e8f0;
   overscroll-behavior: contain;
 }
 .full .logbody {

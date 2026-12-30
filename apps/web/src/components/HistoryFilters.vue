@@ -125,38 +125,47 @@ function clear() {
 
 <style scoped>
 .history-filters {
-  padding: 0 22px 18px;
+  padding: 14px 18px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px 12px;
   border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
 }
 .history-filters label {
   margin: 0;
+  font-size: var(--text-xs);
 }
 .history-filters input,
 .history-filters select {
-  padding-block: 8px;
+  padding-block: 7px;
   padding-left: 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
+  margin-top: 4px;
 }
 .history-filters input {
   padding-right: 10px;
 }
 .history-filter-actions {
-  grid-column: 1/-1;
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
+  padding-top: 2px;
 }
 .history-filters p {
-  grid-column: 1/-1;
+  grid-column: 1 / -1;
+}
+@media (min-width: 1440px) {
+  .history-filters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 @media (max-width: 800px) {
   .history-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 0 16px 16px;
+    padding: 12px 14px;
   }
 }
 @media (max-width: 560px) {
