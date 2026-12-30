@@ -1,0 +1,22 @@
+{
+  "completed_at": "2026-12-30T08:40:31.514Z",
+  "kernel": "7.0.0-1018-aws",
+  "node": "v24.21.0",
+  "arch": "x86_64",
+  "agent": {
+    "arch": "x86_64",
+    "upgrade_protocol": 1,
+    "version": "0.3.8",
+    "sha256": "b6f84a0ccae9f5a31d3def9b2ca37dbfd1b28d6916fdfd96350d8cb28a02e5a6",
+    "size": 8019152
+  },
+  "non_root": true,
+  "task_tests": 25,
+  "terminal_checks": 7,
+  "source": "016cf68fff38dcd41486d9add191fe6c3bb1e695",
+  "workflow_commit": "0b5e1c348c36aed993ae45f4780e22b00cfb7ec8",
+  "run": "https://github.com/rgsix/farhelm/actions/runs/52713523366",
+  "runner": "github-hosted",
+  "runner_arch": "X64",
+  "cpu": "Intel(R) Xeon(R) 6975P-C"
+}

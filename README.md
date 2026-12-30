@@ -4,9 +4,9 @@
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
-**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，当前正式版为 **v0.2.24**（Agent v0.2.24）。
+**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，平台与 Agent 当前正式版均为 **[v0.3.8](https://github.com/rgsix/farhelm/releases/tag/v0.3.8)**。
 
-**[v0.3.8 发布候选](docs/releases/v0.3.8.md)尚未发布。** 平台与 Agent 同为 v0.3.8，合并下列 v0.3 系列开发里程碑。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.8.md#升级顺序)。
+[v0.3.8 发布说明](docs/releases/v0.3.8.md)汇总了下列 v0.3 系列开发里程碑。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.8.md#升级顺序)。
 
 **v0.3.8** 新增管理员[平台运行状态](docs/platform-status.md)，优化普通心跳写入、任务补偿扫描、历史清理和告警查询。可按[负载复现手册](docs/load-testing.md)测量本地开销，结合[容量估算](docs/capacity-planning.md)核算存储和流量。规模、时长与未覆盖场景见[验收记录](docs/acceptance/v0.3.8.md)。
 
@@ -54,7 +54,7 @@ Agent 0.2.3 起可在设备「网络记录」中配置多个网络探测地址�
 
 项目名称为 **Farhelm（遥舵）**，npm 包为 `farhelm`、`@farhelm/server`、`@farhelm/web`，Rust Agent 包及可执行文件为 `farhelm-agent`。
 
-GitHub 仓库为 [chenrgSix/farhelm](https://github.com/chenrgSix/farhelm)，本地项目目录统一使用 `farhelm/`。新环境可用 `git clone https://github.com/chenrgSix/farhelm.git` 获取代码，然后进入 `farhelm/` 执行下方命令。
+GitHub 仓库为 [rgsix/farhelm](https://github.com/rgsix/farhelm)，本地项目目录统一使用 `farhelm/`。新环境可用 `git clone https://github.com/rgsix/farhelm.git` 获取代码，然后进入 `farhelm/` 执行下方命令。
 
 现有 `FLEET_*` 环境变量、服务端 `fleet.sqlite` 数据库文件、开发容器中的 `fleet` 账号和路径继续沿用。v1 签名域 `fleet-v1`、JSON Schema 的 `https://fleet.local/contracts/v1/` 标识与公开测试向量保持兼容；这些是已有配置、数据和协议的固定标识。历史验证日志保留当时的名称和输出。
 
@@ -134,7 +134,7 @@ Agent：FLEET_SERVER_URL（HTTPS origin）、FLEET_CA_CERT、FLEET_STATE_DIR（�
 
 GitHub Release 提供 Linux ARM64（aarch64）与 x86_64 Agent、各自的 JSON 清单、源码 ZIP 和 `SHA256SUMS`。Agent 二进制与同架构 JSON 清单配对上传到前端「Agent 升级」即可管理和批量安装。源码 ZIP 包含当前提交的逐文件校验清单，不包含本地 `.dev/`、凭据或未提交文件。
 
-维护者在干净提交上执行 `npm run package:source`，导出到 `.dev/releases/v<版本>/`；不会修改源码树。Linux 候选包需在匹配架构的主机上[验证二进制与终端](docs/acceptance/v0.3.8.md#候选安装包复验)。变更见 [CHANGELOG](CHANGELOG.md)。
+维护者在干净提交上执行 `npm run package:source`，导出到 `.dev/releases/v<版本>/`；不会修改源码树。Linux 安装包需在匹配架构的主机上[验证二进制与终端](docs/acceptance/v0.3.8.md#发布安装包复验)。变更见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开发与测试
 

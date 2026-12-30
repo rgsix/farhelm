@@ -8,10 +8,10 @@
 
 支持使用 systemd 的现代 glibc Linux，x86_64 / ARM64，建议 Debian 12+ / Ubuntu 22.04+。安装器自动准备必要命令、下载并校验 Node.js 24.21.0，使用普通 `farhelm` 用户构建前后端，配置 systemd 并执行健康检查。需要下载 GitHub 源码、Node.js 和 npm 依赖；不修改系统默认 Node，不需要预先安装 npm 或 Rust。
 
-当前 GitHub 仓库公开。复制下面的一条命令安装 v0.2.24，将 IP 改成自己的。命令使用 `--web-http` 启用 HTTP 网页和 HTTPS Agent。
+当前 GitHub 仓库公开。复制下面的一条命令安装 v0.3.8，将 IP 改成自己的。命令使用 `--web-http` 启用 HTTP 网页和 HTTPS Agent。
 
 ```bash
-( installer="$(mktemp)" && trap 'rm -f "$installer"' EXIT && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/chenrgSix/farhelm/v0.2.24/install.sh -o "$installer" && bash "$installer" --ref v0.2.24 --host 10.10.0.10 --web-http )
+( installer="$(mktemp)" && trap 'rm -f "$installer"' EXIT && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/rgsix/farhelm/v0.3.8/install.sh -o "$installer" && bash "$installer" --ref v0.3.8 --host 10.10.0.10 --web-http )
 ```
 
 不加 `--web-http` 时网页默认 HTTPS。私有仓库部署仍可先执行 `gh auth login`，通过 GitHub CLI 下载对应版本安装脚本。脚本在提权前读取当前用户的 gh 凭据，通过临时 0600 文件传给安装过程；不把访问令牌放进命令参数、服务配置或日志。也支持 `GH_TOKEN` / `GITHUB_TOKEN` / `--token-file`。私有仓库不支持匿名 curl 安装；不会为部署而修改仓库可见性。
@@ -60,7 +60,7 @@ sudo bash install.sh --source . --host 10.10.0.10 --ssh-only-http
 
 ```bash
 # 也可下载 Release 源码包后进入解压目录
-git clone https://github.com/chenrgSix/farhelm.git
+git clone --branch v0.3.8 https://github.com/rgsix/farhelm.git
 cd farhelm/deploy
 cp compose.env.example .env
 ```
@@ -164,7 +164,7 @@ v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页
 
 ## 已有部署迁移
 
-**[v0.3.8 发布候选](releases/v0.3.8.md)尚未发布。** 本页开头的安装命令仍指向已发布的 v0.2.24。重复运行一键安装器会保留已有安装。验收候选版时，先停服并[备份原部署](runbooks/recovery.md)，在隔离环境用数据副本启动新版，核对迁移、账号授权、设备身份与审计。迁移涉及新增权限、资源历史和告警统计。平台验证通过后再分批更新 Agent。
+**升级到 [v0.3.8](releases/v0.3.8.md) 前请先备份。** 一键安装器会保留已有安装，重复执行不会升级平台。先停服并[备份原部署](runbooks/recovery.md)，在隔离环境用数据副本启动新版，核对迁移、账号授权、设备身份与审计。迁移涉及新增权限、资源历史和告警统计。平台验证通过后再分批更新 Agent。
 
 ### 历史版本
 
