@@ -50,6 +50,12 @@ Agent 0.2.3 起可在设备「网络记录」中配置多个网络探测地址�
 
 服务端支持 [Linux 一键安装与 Docker Compose 部署](docs/server-deployment.md)，两种方式均直接提供前端、API 和 HTTPS，无需 Nginx。Compose 配置位于 [deploy/compose.yml](deploy/compose.yml)，在 `deploy/` 目录启动。当前仓库的 Compose 使用 Linux 宿主机网络，网页映射直接监听堡垒机 IP；网页、Agent 和 SSH 网关端口由 `deploy/.env` 指定。
 
+### 原生 systemd 升级
+
+在任意目录执行 `sudo farhelm-upgrade`（默认 `main`），也可用 `--ref <标签或分支>` 或 `--source <源码目录>` 指定版本。旧安装还没有这条命令时，在包含升级脚本的新版源码根目录执行 `sudo bash install.sh --upgrade --source .`。普通安装命令仍会保护已有部署。
+
+脚本先构建，再停服备份并切换版本，不改写 `server.env`。新版启动或健康检查失败会自动恢复旧程序和数据。**手动执行 `sudo farhelm-upgrade --rollback` 会丢弃上次升级后的数据变更**。请先结束活跃终端，参阅[备份、回滚和本机 Agent 升级说明](docs/server-deployment.md#原生升级与回滚)。
+
 ### 单机开箱纳管
 
 在包含此功能的源码根目录执行以下命令，替换主机地址和与主机架构匹配的可信 Linux Agent 路径。

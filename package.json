@@ -72,6 +72,7 @@
     "test:sessions:browser": "node tests/e2e/session-visibility.mjs",
     "test:server:bootstrap": "npm --prefix apps/server run build && node --test tests/deployment/bootstrap.test.mjs tests/deployment/local-enroll.test.mjs",
     "test:server:backup": "npm --prefix apps/server run build && node --test tests/deployment/backup.test.mjs",
+    "test:server:upgrade": "node --test tests/deployment/upgrade.test.mjs",
     "test:server:compose": "node tests/deployment/compose.mjs",
     "test:server:native": "bash tests/deployment/native.sh",
     "test:split-listeners": "npm --prefix apps/server run build && npm --prefix apps/web run build && node tests/e2e/separate-listeners.mjs",

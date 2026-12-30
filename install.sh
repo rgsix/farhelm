@@ -5,7 +5,9 @@ umask 077
 fail() { printf 'Farhelm: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
-Usage: bash install.sh [--host DOMAIN_OR_IP] [--web-port 8443] [--agent-port 8444] [--ssh-port 2222]
+Usage: bash install.sh --upgrade [--ref TAG_OR_BRANCH | --source DIRECTORY] [--agent-binary FILE] [--token-file FILE] [--skip-backup]
+       bash install.sh --rollback
+       bash install.sh [--host DOMAIN_OR_IP] [--web-port 8443] [--agent-port 8444] [--ssh-port 2222]
                        [--web-http] [--ssh-only-http] [--source DIRECTORY] [--ref main]
                        [--token-file FILE] [--manage-local] [--local-device-name NAME]
                        [--local-agent-user USER] [--local-stacks-dir DIR] [--agent-binary FILE]
@@ -23,6 +25,13 @@ glibc Linux with systemd, x86_64/ARM64. Existing completed installations are kep
 For private repositories, use an authenticated gh CLI, GH_TOKEN, or token file.
 EOF
 }
+if [[ ${1:-} == --upgrade || ${1:-} == --rollback ]]; then
+  updater=$(dirname -- "$0")/deploy/server/upgrade.sh
+  if [[ ! -f $updater ]]; then updater=/usr/local/bin/farhelm-upgrade; fi
+  [[ -f $updater ]] || fail "Run install.sh from a source tree containing deploy/server/upgrade.sh"
+  if [[ $1 == --upgrade ]]; then shift; fi
+  exec bash "$updater" "$@"
+fi
 public_host=""; web_port=8443; agent_port=8444; ssh_port=2222; source_dir=""; ref=main; token_file=""; device_access=agent-ssh; protocol=https
 manage_local=0; local_options=0; local_docker=0; local_user=farhelm-agent; local_name=""; local_stacks=""; agent_binary=""
 while (($#)); do
@@ -324,6 +333,11 @@ runtime_sources=(apps/server apps/web lib)
 (cd "$source_dir"; tar --exclude=node_modules --exclude=dist --exclude=__pycache__ --exclude=.DS_Store --exclude='.env*' -cf - "${runtime_sources[@]}") | (cd "$stage"; tar -xf -)
 cp "$source_dir/deploy/server/bootstrap.mjs" "$source_dir/deploy/server/healthcheck.mjs" "$stage/deploy/server/"
 if ((manage_local)); then cp "$source_dir/deploy/server/enroll-local.mjs" "$stage/deploy/server/"; fi
+if [[ -f $source_dir/deploy/server/upgrade.sh ]]; then
+  mkdir -p "$stage/scripts"
+  cp "$source_dir/deploy/server/upgrade.sh" "$source_dir/deploy/server/upgrade-backup.mjs" "$stage/deploy/server/"
+  cp "$source_dir/scripts/backup.py" "$stage/scripts/"
+fi
 chown -R farhelm:"$service_group" "$stage"
 printf 'Building server and web as the farhelm service account...\n'
 # The inner shell expands its own $1 after privilege drop.
@@ -401,6 +415,12 @@ for ((attempt=0; attempt<30; attempt++)); do
   sleep 1
 done
 ((ready)) || fail "Service health check failed. Inspect: journalctl -u farhelm. Data and configuration were kept."
+if [[ -f $source_dir/deploy/server/upgrade.sh ]]; then
+  # The root entry point must never come from the service-writable build tree.
+  [[ -d /usr/local/bin ]] || install -d -m 755 /usr/local/bin
+  install -o root -g root -m 644 "$source_dir/deploy/server/upgrade-backup.mjs" "$prefix/upgrade-backup.mjs"
+  install -o root -g root -m 755 "$source_dir/deploy/server/upgrade.sh" /usr/local/bin/farhelm-upgrade
+fi
 touch "$prefix/installed"
 printf '\nFarhelm installed; boot startup enabled.\nWeb entry: %s://%s:%s\nSSH gateway port: %s\nInitial credentials: sudo cat %s/bootstrap-admin.json\nConfiguration: %s\n' "$protocol" "$public_host" "$web_port" "$ssh_port" "$data" "$config"
 [[ $device_access != agent-ssh ]] || printf 'Agent HTTPS port: %s (automatic certificate renewal).\n' "$agent_port"

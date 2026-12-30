@@ -35,7 +35,7 @@ sudo journalctl -u farhelm -f
 - CA 公共证书：`/var/lib/farhelm/ca.crt`。网页选择 HTTPS 时，通过可信运维渠道复制到管理员电脑并信任一次；HTTP 网页无需浏览器信任 CA。不要复制 CA 私钥。新 Agent 的安装命令自动携带 CA。后续服务端证书续签不需要再次信任。
 - 服务端程序及独立 Node：`/opt/farhelm/current`、`/opt/farhelm/runtime`。
 - 环境配置：`/etc/farhelm/server.env`；持久化数据：`/var/lib/farhelm`。
-- 已完成的安装再次执行会保留现状，不覆盖数据、不重置密码、不重启服务。这是安装器，不是无停机升级器。
+- 已完成的安装再次执行会保留现状，不覆盖数据、不重置密码、不重启服务。升级请使用下方的 `farhelm-upgrade`。
 
 可选参数：
 
@@ -53,6 +53,29 @@ sudo bash install.sh --source . --host 10.10.0.10 --ssh-only-http
 未传 `--host` 时使用本机检测到的第一个 IP，无法检测时为 localhost；多网卡、NAT 或 VPN 场景应明确指定地址。内部 ACME HTTP 验证监听使用 8080，不可与网页、Agent 或 SSH 网关端口重叠。安装器不会修改防火墙规则。
 
 原生自启通过 `systemctl enable --now farhelm` 配置。源码下载和构建临时目录自动清理，前端 node_modules、npm 缓存和服务端开发依赖不会留在安装目录。安装失败不删除已经生成的数据；若已生成服务配置，可先查日志，再用 `systemctl restart farhelm` 恢复，不要删除数据库重新安装。
+
+### 原生升级与回滚
+
+适用于由 `install.sh` 安装、使用标准数据目录的 Linux systemd 部署。先结束活跃终端，确认磁盘有空间保存新构建、旧程序、离线备份和恢复副本。升级期间会短暂停服，数据量越大，备份耗时越长。请使用可信的源码、分支和 Agent 文件。
+
+新安装会提供 `/usr/local/bin/farhelm-upgrade`。**旧安装没有此命令时**，在包含本功能的新版源码根目录执行一次 `sudo bash install.sh --upgrade --source .`。以后在任意目录选择一条命令即可。
+
+```bash
+sudo farhelm-upgrade                         # 默认 main
+sudo farhelm-upgrade --ref main              # 也可以指定发布标签
+sudo farhelm-upgrade --source /srv/farhelm   # 本地源码，与 --ref 互斥
+sudo farhelm-upgrade --ref main --token-file /root/github-token
+sudo farhelm-upgrade --agent-binary ./farhelm-agent-linux-x86_64
+```
+
+1. 升级器以 `farhelm` 账号在 `/opt/farhelm/.upgrade.*` 下载、检查 Node.js 24 并构建 Server 和 Web。需要更换运行时时先核对官方 SHA-256。下载、校验或构建失败会清理暂存目录，运行中的服务不受影响。
+2. 构建成功后停止 `farhelm.service`。随带的 Node.js 使用 SQLite 备份接口保存主库和存在的历史库，复制设备身份、账号、2FA、密钥、证书、录制等数据及 `server.env` 副本，生成 `backup-manifest.json`。无需安装 Python。备份失败会重新启动原服务。
+3. 新程序切换到 `/opt/farhelm/current`，原程序保留在 `previous`。新版启动失败或 30 秒内未通过健康检查时，自动停服，校验并恢复升级前快照和程序，重启旧版并复查健康。命令仍返回失败，可用 `sudo journalctl -u farhelm` 排查。升级与回滚均不会改写 `/etc/farhelm/server.env`。
+4. 如果通过 `--manage-local` 安装了本机 Agent，可显式传 `--agent-binary`。使用 `--source` 时也会查找源码根目录或 `.dev/agent-dist/` 中的 `farhelm-agent-linux-x86_64`、`farhelm-agent-linux-aarch64` 以及 `agent/target/release/farhelm-agent`，只使用匹配架构的 Linux 文件。Server 健康后才会替换并重启本机 Agent。Agent 启动失败会恢复旧二进制并重启，Server 保持新版。没有匹配文件则维持 Agent 运行，可稍后在网页「Agent 升级」推送。
+
+快照保存在 `/var/lib/farhelm/backups/pre-upgrade-<UTC时间>-<随机后缀>`，目录为 `farhelm` 所有、权限 0700，默认保留最近五份。备份含敏感信息，请另做受控的异机备份。可选的 `--skip-backup` 仍会创建用于失败恢复的临时快照，成功后删除该快照，**此后无法手动回滚本次升级**。
+
+**手动回滚只支持上一版 Server，会丢弃上次升级以来的新增数据和设置**。如需保留这些变更，请先单独[备份](runbooks/recovery.md)。执行 `sudo farhelm-upgrade --rollback` 或 `sudo bash install.sh --rollback`。脚本在停服前检查 `previous` 和 `/opt/farhelm/rollback.json` 指向的配套快照，校验清单和各文件 SHA-256，恢复后验证服务健康。手动回滚不会降级本机 Agent。
 
 ### 单机开箱纳管
 
@@ -180,6 +203,8 @@ v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页
 
 ## 验证
 
+`npm run test:server:upgrade` 检查升级、备份校验、失败恢复和本机 Agent 替换。
+
 `npm run test:server:backup` 检查备份后重新初始化入口、HTTPS 启动、账号与历史录制、原 CA 签发能力及失败清理。`npm run test:server:bootstrap` 检查首次初始化、初始密码策略、CA 与账号持久化、HTTP 无证书启动、异常目录保护和中断恢复。`npm run test:server:compose` 使用隔离 Compose 项目和真实 sshd 检查网页/API、SSH 入口、终端录制及容器重建后的持久化；会清理测试项目和临时卷，不接触默认部署。
 
 `npm run test:server:bootstrap` 也会验证本机纳管的令牌、私有证书、Ed25519 注册、在线状态和参数校验。
@@ -192,7 +217,7 @@ v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页
 
 ## 已有部署迁移
 
-**升级到 [v0.3.8](releases/v0.3.8.md) 前请先备份。** 一键安装器会保留已有安装，重复执行不会升级平台。先停服并[备份原部署](runbooks/recovery.md)，在隔离环境用数据副本启动新版，核对迁移、账号授权、设备身份与审计。迁移涉及新增权限、资源历史和告警统计。平台验证通过后再分批更新 Agent。
+**升级到 [v0.3.8](releases/v0.3.8.md) 前请先备份。** 原生部署可使用[一键升级与自动回滚](#原生升级与回滚)。先停服并[备份原部署](runbooks/recovery.md)，在隔离环境用数据副本启动新版，核对迁移、账号授权、设备身份与审计。迁移涉及新增权限、资源历史和告警统计。平台验证通过后再分批更新 Agent。
 
 ### 历史版本
 
@@ -206,19 +231,19 @@ v0.2.21 先升级平台，再上传对应架构的 Agent 二进制及同名 JSON
 
 本版要求 Agent 支持每会话 sudo 限制；旧 Agent 无法落实时明确要求升级，不自动降级放行。纯 SSH／备用 SSH 的受限终端需要 Linux `/usr/bin/setpriv` 与 `/proc` 校验；无法确认限制时拒绝连接。普通 Agent 会话不受备用 SSH 的 root 身份配置影响，实际走 root SSH 时必须有该设备的 sudo 授权。设备提权开关仍是上限，已获授权会话保留密码代填、手工认证和免密 sudo；不修改 sudoers 或网络配置。共享 Linux UID 的终端进程限制不等于完整安全隔离，详见[授权边界](access-control.md#sudo-迁移与执行边界)。
 
-连接限额默认保持每用户 4、每设备默认 4、平台终端总数 32、SSH 总数 64、单 IP SSH 16；可在系统设置调整。每台设备默认继承，也可在「接入配置 → 终端限额」覆盖为 1–128。提高设备上限需新版 Agent；单用户与平台总量仍同时约束，降低值不主动断开已有会话。旧账号、加密凭据、普通连接授权、命令历史及回放保留；无需重新注册设备。一键安装器不能直接作为已有部署的升级命令。
+连接限额默认保持每用户 4、每设备默认 4、平台终端总数 32、SSH 总数 64、单 IP SSH 16；可在系统设置调整。每台设备默认继承，也可在「接入配置 → 终端限额」覆盖为 1–128。提高设备上限需新版 Agent；单用户与平台总量仍同时约束，降低值不主动断开已有会话。旧账号、加密凭据、普通连接授权、命令历史及回放保留；无需重新注册设备。
 
 v0.2.14 先升级平台，再上传对应架构的 Agent 二进制和同名 JSON 清单。网页、Farhelm SSH 和 API 只允许普通连接，旧 root 快捷连接、附加账号连接及配置 API 已移除；授权界面仅管理普通连接。旧账号、凭据、规则、命令历史及录制原样保留，不合并为普通连接授权，历史查询和回放继续沿用原权限。
 
-本版 Agent 增加 Bash 命令采集；升级后新建会话才能建立命令历史，旧会话不回填。SSH 目标的 Bash／Zsh 无需安装 Agent 即可采集。查询时间必填、单次最多 7 天，支持用户与命令模糊搜索和定位回放。未保存 sudo 密码时不会自动代填；代填仍需用户权限、设备提权开关和支持能力，系统免密 sudo 不需保存密码。EasyTier 可配置 CLI、RPC 和容器，采集只报告有证据的出口，不改网络配置或自动提权。升级前结束活跃终端，停服备份完整数据目录，保留数据库、证书、SSH 主机密钥和凭据加密密钥；一键安装器不能直接作为已有部署的升级命令。
+本版 Agent 增加 Bash 命令采集；升级后新建会话才能建立命令历史，旧会话不回填。SSH 目标的 Bash／Zsh 无需安装 Agent 即可采集。查询时间必填、单次最多 7 天，支持用户与命令模糊搜索和定位回放。未保存 sudo 密码时不会自动代填；代填仍需用户权限、设备提权开关和支持能力，系统免密 sudo 不需保存密码。EasyTier 可配置 CLI、RPC 和容器，采集只报告有证据的出口，不改网络配置或自动提权。升级前结束活跃终端，停服备份完整数据目录，保留数据库、证书、SSH 主机密钥和凭据加密密钥。
 
-v0.2.13 保留原有登录账号、加密凭据、用户／用户组／角色授权、设备范围和录制。升级服务端前结束终端并停服备份完整数据目录，保留 CA、SSH 主机密钥和加密密钥。先升级平台，再上传本次对应架构的 Agent 二进制与 JSON 清单，从「Agent 升级」更新设备。旧 Agent 的普通连接继续兼容；Agent 0.2.11 上线后，可在「设备 → 更多 → 接入配置 → 默认登录账号 → 终端提权」修改开关，配置重连、重启后保留。修改前需结束该设备的 Agent 终端。旧安装的开关默认沿用原配置，不自动启用提权。普通终端自动代填 sudo 密码需要平台与 Agent 均为 0.2.12，并沿用设备开关、默认登录账号授权和 `terminal.sudo` 权限；保存密码后重新连接普通终端即可。升级包不会自动授予 Linux sudo 权限，也不会改写 sudoers。原生安装脚本不覆盖已有部署，不能直接当作升级命令。
+v0.2.13 保留原有登录账号、加密凭据、用户／用户组／角色授权、设备范围和录制。升级服务端前结束终端并停服备份完整数据目录，保留 CA、SSH 主机密钥和加密密钥。先升级平台，再上传本次对应架构的 Agent 二进制与 JSON 清单，从「Agent 升级」更新设备。旧 Agent 的普通连接继续兼容；Agent 0.2.11 上线后，可在「设备 → 更多 → 接入配置 → 默认登录账号 → 终端提权」修改开关，配置重连、重启后保留。修改前需结束该设备的 Agent 终端。旧安装的开关默认沿用原配置，不自动启用提权。普通终端自动代填 sudo 密码需要平台与 Agent 均为 0.2.12，并沿用设备开关、默认登录账号授权和 `terminal.sudo` 权限；保存密码后重新连接普通终端即可。升级包不会自动授予 Linux sudo 权限，也不会改写 sudoers。
 
 v0.2.13 的 Agent 磁盘总占用采集需要同步升级 Agent；SSH 设备无需安装 Agent。查看设备详情时按需采集并使用共享缓存，定时采集默认每 24 小时，可在详情页改为 12、8、2 或 1 小时。
 
 以下为 v0.2.8 起独立接入口的迁移步骤：
 
-v0.2.8 更新服务端和网页，Agent 仍使用 v0.2.7，协议兼容；已有 Agent 无需为本次分离升级或重新注册。升级程序会重启服务，应先结束终端并停服备份，再保留原数据目录启动新版本。一键安装脚本不会覆盖已完成安装，不能当作升级命令。
+v0.2.8 更新服务端和网页，Agent 仍使用 v0.2.7，协议兼容；已有 Agent 无需为本次分离升级或重新注册。升级程序会重启服务，应先结束终端并停服备份，再保留原数据目录启动新版本。
 
 1. 保留网页端口，另开放 Agent HTTPS 端口（默认 8444）；Compose 使用新版 `deploy/compose.yml`，原生部署检查 `FLEET_AGENT_PORT`。旧 HTTPS 网页入口暂时兼容 Agent。
 2. 在「系统设置 → Agent 接入设置」点击「使用独立 Agent 地址并同步」，或填写实际可达的 `https://主机:Agent端口`。同步需等待活跃任务和终端结束，核对逐台同步结果及设备在线状态。NAT/外部代理应使用对外端口，并设置 `FLEET_AGENT_PUBLIC_PORT`；Compose 对应 `FARHELM_AGENT_PORT`。
