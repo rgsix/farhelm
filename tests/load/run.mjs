@@ -170,6 +170,7 @@ function raw(
             return reject(
               Object.assign(Error("HTTP " + res.statusCode), {
                 status: res.statusCode,
+                retryAfter: Number(res.headers["retry-after"]),
               }),
             );
           try {

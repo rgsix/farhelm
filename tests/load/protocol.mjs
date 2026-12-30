@@ -23,6 +23,7 @@ export async function connect(ctx) {
     ready: 0,
     attempts: 0,
     rate_limited: 0,
+    retry_hints: 0,
     renewals: 0,
     unexpected_disconnects: 0,
     samples_sent: 0,
@@ -128,10 +129,18 @@ export async function connect(ctx) {
       if (e.status === 429) p.rate_limited++;
       else if (active()) problem("protocol " + (e.status ?? e.name));
       // Back off after a burst. A renewal has only 30 seconds before expiry.
-      const delay = renew
-        ? 3000
-        : Math.min(60000, 5000 * 2 ** Math.min(c.failures++, 4));
-      c.retry = Date.now() + delay + (c.index % 31) * 100;
+      if (e.status === 429 && e.retryAfter > 0 && !renew) {
+        p.retry_hints++;
+        c.retry =
+          Date.now() +
+          Math.min(270, e.retryAfter) * 1000 +
+          ((c.index * 317) % 1000);
+      } else {
+        const delay = renew
+          ? 2000
+          : Math.min(60000, 5000 * 2 ** Math.min(c.failures++, 4));
+        c.retry = Date.now() + delay + (c.index % 31) * 100;
+      }
     } finally {
       c.busy = false;
     }
@@ -171,6 +180,10 @@ export async function connect(ctx) {
     while (active() && ready() !== clients.length) {
       if (Date.now() > end) throw Error("connection ramp timed out");
       p.ready = ready();
+      if (outage && p.outage_ms && Date.now() - (p.progress_at ?? 0) > 10000) {
+        p.progress_at = Date.now();
+        ctx.record();
+      }
       await sleep(500);
     }
     p.ready = ready();
@@ -235,6 +248,7 @@ export async function connect(ctx) {
     const resume = Date.now();
     for (const c of clients) c.paused = false;
     await waitAll();
+    delete p.progress_at;
     p.recovery_ms = Date.now() - resume;
     p.recovery_attempts = p.attempts - attempts;
     p.recovery_limited = p.rate_limited - limited;

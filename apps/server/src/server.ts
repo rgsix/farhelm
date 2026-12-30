@@ -140,6 +140,7 @@ import {
   passwordHash,
   passwordVerifyAsync,
   RateLimiter,
+  RetryLater,
 } from "./util.js";
 import {
   TERMINAL,
@@ -497,7 +498,10 @@ export async function buildServer(config: ServerConfig) {
         return reply.code(503).send({ v: 1, error: "AUDIT_STORAGE_FAILURE" });
       }
     }
-    if (err instanceof TerminalCreationCooldownError)
+    if (
+      err instanceof TerminalCreationCooldownError ||
+      err instanceof RetryLater
+    )
       reply.header("Retry-After", String(err.retryAfterSeconds));
     if (err instanceof ApiError)
       return reply.code(err.statusCode).send({
@@ -1618,6 +1622,10 @@ export async function buildServer(config: ServerConfig) {
     return { v: 1, enrollment_token: enrollmentToken, expires_at: expires };
   });
   app.post("/api/agent/challenge", async (req) => {
+    // Split authentication bursts into half-minute cohorts. Renewals occur
+    // roughly 270 s after issuance. Keep the independent minute limits below.
+    if ((req.body as { purpose?: unknown } | null)?.purpose === "auth")
+      rate.check("auth-burst:" + req.ip, 60, 30000, 530);
     rate.check("challenge-global", 1000);
     rate.check("challenge-ip:" + req.ip, 120);
     const b = object(req.body);

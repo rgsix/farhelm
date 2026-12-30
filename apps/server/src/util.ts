@@ -151,6 +151,11 @@ export function digest(value: unknown): string {
   if (!/^[0-9a-f]{64}$/.test(s)) fail(400, "INVALID_DIGEST");
   return s;
 }
+export class RetryLater extends ApiError {
+  constructor(readonly retryAfterSeconds: number) {
+    super(429, "RATE_LIMIT");
+  }
+}
 export class RateLimiter {
   private buckets = new Map<
     string,
@@ -159,7 +164,7 @@ export class RateLimiter {
       reset: number;
     }
   >();
-  check(key: string, limit: number, windowMs = 60000) {
+  check(key: string, limit: number, windowMs = 60000, spreadMs = 0) {
     const now = Date.now();
     let b = this.buckets.get(key);
     if (!b || b.reset <= now) {
@@ -171,6 +176,14 @@ export class RateLimiter {
       b = { count: 0, reset: now + windowMs };
       this.buckets.set(key, b);
     }
-    if (++b.count > limit) fail(429, "RATE_LIMIT");
+    if (++b.count > limit) {
+      if (spreadMs) {
+        // Hints distribute a burst across future windows. No quota is reserved:
+        // every retry must pass all checks again.
+        const delay = b.reset - now + (b.count - limit - 1) * spreadMs;
+        throw new RetryLater(Math.min(270, Math.ceil(delay / 1000)));
+      }
+      fail(429, "RATE_LIMIT");
+    }
   }
 }
