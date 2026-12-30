@@ -2,7 +2,7 @@ use crate::{
     address::{Receipt as AddressReceipt, State as AddressState, Update as AddressUpdate},
     config::Config,
     executor::{seal, Artifact},
-    identity::{response_json, Access, Identity},
+    identity::{response_json, Access, AuthThrottle, Identity},
     journal::Journal,
     network::{self, Monitor},
     now_ms,
@@ -178,6 +178,11 @@ pub async fn run(
         if let Err(error) = result {
             AddressState::load(&cfg, &journal)?.rollback(&journal)?;
             eprintln!("control connection unavailable: {error:#}");
+            if let Some(seconds) = error.downcast_ref::<AuthThrottle>().and_then(|e| e.0) {
+                let jitter = rand::thread_rng().gen_range(0..1000);
+                tokio::time::sleep(Duration::from_millis(seconds * 1000 + jitter)).await;
+                continue;
+            }
             failures = (failures + 1).min(6);
         } else {
             failures = 0;
@@ -679,7 +684,17 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 renewal.spawn(async move { identity.authenticate(&http,&cfg,&journal).await });
             }
             Some(result)=renewal.join_next(), if !renewal.is_empty()=>{
-                let renewed=result??;
+                let renewed=match result? {
+                    Ok(access)=>access,
+                    // A 429 does not invalidate the live channel. Retry on its
+                    // timer while heartbeats, task receipts and PTYs keep moving.
+                    Err(error) if error.is::<AuthThrottle>() && access.expires_at-now_ms()>5000=>{
+                        let ms=rand::thread_rng().gen_range(2000..5000);
+                        renew.as_mut().reset(Instant::now()+Duration::from_millis(ms));
+                        continue;
+                    }
+                    Err(error)=>return Err(error),
+                };
                 ensure!(renewed.device_id==access.device_id,"renewal changed device identity");
                 socket.send(Message::Text(envelope("agent.reauth",json!({"access_token":renewed.token}))?.into())).await?;
                 let remaining=(renewed.expires_at-now_ms()).max(1) as u64;

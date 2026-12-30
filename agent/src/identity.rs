@@ -16,6 +16,30 @@ use std::{
     path::Path,
 };
 
+// A throttle response is distinct from an unknown identity. Never fall
+// back to enrollment just because the authentication endpoint is busy.
+#[derive(Debug)]
+pub(crate) struct AuthThrottle(pub Option<u64>);
+impl std::fmt::Display for AuthThrottle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "authentication temporarily rate limited (429)")
+    }
+}
+impl std::error::Error for AuthThrottle {}
+
+fn check_throttle(status: reqwest::StatusCode, headers: &reqwest::header::HeaderMap) -> Result<()> {
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let seconds = headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .map(|n| n.min(270));
+        return Err(AuthThrottle(seconds).into());
+    }
+    Ok(())
+}
+
 pub struct Identity {
     key: SigningKey,
 }
@@ -103,6 +127,7 @@ impl Identity {
             .json(&req)
             .send()
             .await?;
+        check_throttle(response.status(), response.headers())?;
         // Do not echo authentication response bodies or secrets into logs.
         ensure!(
             response.status().is_success(),
@@ -148,7 +173,7 @@ impl Identity {
             .auth_only(http, cfg, journal, existing.as_deref())
             .await;
         // Key-only auth recovers an enrollment response lost after server commit.
-        if attempt.is_ok() {
+        if attempt.is_ok() || attempt.as_ref().is_err_and(|e| e.is::<AuthThrottle>()) {
             return attempt;
         }
         if existing.is_some() {
@@ -162,6 +187,7 @@ impl Identity {
             .proof(http, cfg, journal, "enroll", None, Some(token))
             .await?;
         let response=http.post(cfg.url("/api/agent/enroll")?).json(&serde_json::json!({"v":1,"challenge_id":challenge_id,"signature":signature,"name":cfg.name})).send().await?;
+        check_throttle(response.status(), response.headers())?;
         ensure!(
             response.status().is_success(),
             "enrollment rejected ({})",
@@ -191,6 +217,7 @@ impl Identity {
             .json(&serde_json::json!({"v":1,"challenge_id":challenge_id,"signature":signature}))
             .send()
             .await?;
+        check_throttle(response.status(), response.headers())?;
         ensure!(
             response.status().is_success(),
             "device authentication rejected ({})",
@@ -282,6 +309,26 @@ pub fn validate_challenge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retry_hints_are_bounded_and_only_apply_to_throttling() {
+        use reqwest::{
+            header::{HeaderMap, RETRY_AFTER},
+            StatusCode,
+        };
+        for (hint, expected) in [
+            ("0", None),
+            ("invalid", None),
+            ("3", Some(3)),
+            ("9999", Some(270)),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, hint.parse().unwrap());
+            let error = check_throttle(StatusCode::TOO_MANY_REQUESTS, &headers).unwrap_err();
+            assert_eq!(error.downcast_ref::<AuthThrottle>().unwrap().0, expected);
+            assert!(check_throttle(StatusCode::UNAUTHORIZED, &headers).is_ok());
+            assert!(check_throttle(StatusCode::OK, &headers).is_ok());
+        }
+    }
     #[test]
     fn rfc8032_vector() {
         let seed = hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
