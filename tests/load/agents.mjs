@@ -19,8 +19,10 @@ export async function realAgents(ctx) {
     execFileSync(binary, ["--build-info"], { encoding: "utf8" }),
   ).version;
   const children = [],
-    fixture = createServer((_, res) => {
-      res.writeHead(200);
+    fixture = createServer((req, res) => {
+      res.writeHead(
+        ctx.healthDown && ["/1", "/2"].includes(req.url) ? 503 : 200,
+      );
       res.end("ok");
     });
   fixture.listen(0, "127.0.0.1");
@@ -183,6 +185,8 @@ export async function realAgents(ctx) {
       (current.ticks - first.ticks) / hz / Math.max(1, r.elapsed) / r.count;
   };
   ctx.verify = () => verifyCoverage(ctx, ids, 0.999);
+  if (ctx.options.interactive)
+    await (await import("./interactive.mjs")).interactive(ctx, ids);
   return ids;
 }
 

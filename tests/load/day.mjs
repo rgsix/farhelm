@@ -100,6 +100,11 @@ export function dailyEstimate(r) {
     (r.agent_mean_cores * r.count * r.elapsed) / hour,
     3,
   );
+  if (r.interactive) {
+    add("终端回显次数", r.interactive.timings.echo.count);
+    add("文件往返次数", r.interactive.roundtrips);
+    add("校验通过的双向文件数据（MiB）", r.interactive.verified_bytes / MiB, 2);
+  }
   if (r.history_window) lines.push(...retainedEstimate(r.history_window));
   return lines;
 }

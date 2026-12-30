@@ -28,12 +28,14 @@ const real = ["baseline", "mixed", "soak"].includes(scenario);
 const options = {};
 for (const arg of process.argv.slice(3)) {
   const m = arg.match(
-    /^--(count|duration|warmup|observers|dense|synchronized|rounds)=(\d+)$/,
+    /^--(count|duration|warmup|observers|dense|synchronized|rounds|interactive)=(\d+)$/,
   );
   if (!m) throw Error("invalid load option");
   options[m[1]] = Number(m[2]);
 }
 if (
+  (options.interactive &&
+    (scenario !== "mixed" || options.interactive !== 1)) ||
   (options.dense ?? 0) > 1 ||
   (options.synchronized ?? 0) > 1 ||
   options.rounds === 0 ||
@@ -148,7 +150,13 @@ function raw(
         ca,
         headers: {
           ...(token ? { authorization: "Bearer " + token } : {}),
-          ...(payload ? { "content-type": "application/json" } : {}),
+          ...(payload
+            ? {
+                "content-type": Buffer.isBuffer(payload)
+                  ? "application/octet-stream"
+                  : "application/json",
+              }
+            : {}),
           ...extra,
         },
         signal: AbortSignal.timeout(15000),
@@ -165,7 +173,12 @@ function raw(
               }),
             );
           try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString()));
+            const body = Buffer.concat(chunks);
+            resolve(
+              res.headers["content-type"]?.includes("octet-stream")
+                ? body
+                : JSON.parse(body.toString()),
+            );
           } catch {
             reject(Error("invalid JSON response"));
           }
@@ -173,7 +186,13 @@ function raw(
       },
     );
     req.on("error", reject);
-    req.end(payload ? JSON.stringify(payload) : undefined);
+    req.end(
+      Buffer.isBuffer(payload)
+        ? payload
+        : payload
+          ? JSON.stringify(payload)
+          : undefined,
+    );
   });
 }
 const call = (path, ...args) => raw("/api/v1" + path, ...args);
@@ -341,11 +360,11 @@ try {
         ];
       stage.rounds++;
     }
-    await Promise.all(
-      Array.from({ length: stage?.readers ?? observers }, (_, i) =>
-        observer(i),
-      ),
+    const work = Array.from({ length: stage?.readers ?? observers }, (_, i) =>
+      observer(i),
     );
+    if (ctx.tick) work.push(ctx.tick(round));
+    await Promise.all(work);
     if (real && scenario !== "baseline" && round % 6 === 0) {
       const result = await measure("command", () =>
         call(
@@ -366,7 +385,7 @@ try {
       );
       if (result) tasks.push(result.task_id);
     }
-    await ctx.tick?.(round);
+
     round++;
     const interval = matrix
       ? 2000
