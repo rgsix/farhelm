@@ -187,6 +187,8 @@ export async function realAgents(ctx) {
   ctx.verify = () => verifyCoverage(ctx, ids, 0.999);
   if (ctx.options.interactive)
     await (await import("./interactive.mjs")).interactive(ctx, ids);
+  if (ctx.options.systemd)
+    await (await import("./systemd.mjs")).monitorService(ctx, ids.at(-1));
   return ids;
 }
 

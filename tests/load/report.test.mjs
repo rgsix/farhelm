@@ -47,6 +47,17 @@ test("project hourly protocol and real-agent scenarios, never the injected outag
   }
 });
 
+test("estimate the work of verified service reloads and journal requests only", () => {
+  const report = render({
+    ...soak,
+    scenario: "mixed",
+    service: { verified: 4, markers: 4, logs: 64 },
+  });
+  assert.match(report, /服务重载并复检次数 \| 4 \| 96/);
+  assert.match(report, /服务日志读取请求 \| 64 \| 1536/);
+  assert.doesNotMatch(render(soak), /服务日志读取请求/);
+});
+
 test("preserve the stop status and normalize by elapsed time, including overruns", () => {
   const report = render({
     ...soak,

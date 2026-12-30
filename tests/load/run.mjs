@@ -28,7 +28,7 @@ const real = ["baseline", "mixed", "soak"].includes(scenario);
 const options = {};
 for (const arg of process.argv.slice(3)) {
   const m = arg.match(
-    /^--(count|duration|warmup|observers|dense|synchronized|rounds|interactive)=(\d+)$/,
+    /^--(count|duration|warmup|observers|dense|synchronized|rounds|interactive|systemd)=(\d+)$/,
   );
   if (!m) throw Error("invalid load option");
   options[m[1]] = Number(m[2]);
@@ -36,6 +36,8 @@ for (const arg of process.argv.slice(3)) {
 if (
   (options.interactive &&
     (scenario !== "mixed" || options.interactive !== 1)) ||
+  (options.systemd &&
+    (!options.interactive || options.systemd !== 1 || options.count === 1)) ||
   (options.dense ?? 0) > 1 ||
   (options.synchronized ?? 0) > 1 ||
   options.rounds === 0 ||

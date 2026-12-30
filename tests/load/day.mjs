@@ -105,6 +105,10 @@ export function dailyEstimate(r) {
     add("文件往返次数", r.interactive.roundtrips);
     add("校验通过的双向文件数据（MiB）", r.interactive.verified_bytes / MiB, 2);
   }
+  if (r.service) {
+    add("服务重载并复检次数", r.service.verified);
+    add("服务日志读取请求", r.service.logs);
+  }
   if (r.history_window) lines.push(...retainedEstimate(r.history_window));
   return lines;
 }
