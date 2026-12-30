@@ -863,10 +863,21 @@ for (const kind of ["ssh", "agent"] as const) {
           await once(socket, "connect");
           return socket;
         };
+        // The fixture sees a request before its upstream TCP connect and
+        // SSH/Agent open confirmation. Revoke only after the intended channel
+        // is active, otherwise the test may cancel a pending open instead.
+        const opened = f.store.db.prepare(
+          "SELECT count(*) AS n FROM audit WHERE action='mapping.forward_opened'",
+        );
+        const waitForOpen = (n: number) =>
+          until(
+            () => f.requests.length === n && opened.get()?.n === n,
+            "mapping open confirmation " + n,
+          );
         await roundtrip(await connect(), randomBytes(512 * 1024));
         const channel = await connect();
         channel.resume();
-        await until(() => f.requests.length === 2);
+        await waitForOpen(2);
         const closed = once(channel, "close");
         mapping = (
           await f.mappingApi("PUT", "/" + mapping.id, {
@@ -899,7 +910,7 @@ for (const kind of ["ssh", "agent"] as const) {
         ).mapping;
         const running = await connect();
         running.resume();
-        await until(() => f.requests.length === 3);
+        await waitForOpen(3);
         const ended = once(running, "close");
         await f.setForwarding(false);
         await ended;
