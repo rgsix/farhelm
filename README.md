@@ -50,6 +50,18 @@ Agent 0.2.3 起可在设备「网络记录」中配置多个网络探测地址�
 
 服务端支持 [Linux 一键安装与 Docker Compose 部署](docs/server-deployment.md)，两种方式均直接提供前端、API 和 HTTPS，无需 Nginx。Compose 配置位于 [deploy/compose.yml](deploy/compose.yml)，在 `deploy/` 目录启动。当前仓库的 Compose 使用 Linux 宿主机网络，网页映射直接监听堡垒机 IP；网页、Agent 和 SSH 网关端口由 `deploy/.env` 指定。
 
+### 单机开箱纳管
+
+在包含此功能的源码根目录执行以下命令，替换主机地址和与主机架构匹配的可信 Linux Agent 路径。
+
+```bash
+sudo bash install.sh --source . --host 10.10.0.10 --manage-local --agent-binary ./farhelm-agent-linux-x86_64
+```
+
+登录网页后可在设备列表管理本机。默认的**纯控制端部署**只需 `sudo bash install.sh --source . --host 10.10.0.10`，不会创建本机 Agent 账号或注册设备。
+
+本机 Agent 使用独立的非 root 账号。可用 `--local-stacks-dir /srv/farhelm-stacks` 新建私有栈目录。仅在信任所有获准执行命令的运维人员时使用 `--local-agent-docker`，访问 Rootful Docker 套接字相当于拥有宿主机 root 权限。Compose 用户在网页「添加设备 → Agent 接入」生成命令，在宿主机执行。详见[单机安装和权限说明](docs/server-deployment.md#单机开箱纳管)。
+
 ## 项目名称与兼容性
 
 项目名称为 **Farhelm（遥舵）**，npm 包为 `farhelm`、`@farhelm/server`、`@farhelm/web`，Rust Agent 包及可执行文件为 `farhelm-agent`。

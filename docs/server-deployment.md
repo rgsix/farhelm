@@ -1,6 +1,6 @@
 # 服务端部署：一键安装与 Docker Compose
 
-两种方式都包含构建后的 Vue 网页、API、Agent 接入和 SSH 统一入口；Farhelm 直接提供 HTTP/HTTPS 网页、API 和独立 Agent HTTPS，无需安装 Nginx、单独启动 Vite 或安装 Rust。默认启用 Agent + SSH、HTTPS、平台私有 CA 自动签发/续签。Agent 二进制和 JSON 清单仍在登录后通过「Agent 升级 → 升级包管理」上传。
+两种方式都包含构建后的 Vue 网页、API、Agent 接入和 SSH 统一入口；Farhelm 直接提供 HTTP/HTTPS 网页、API 和独立 Agent HTTPS，无需安装 Nginx、单独启动 Vite 或安装 Rust。默认启用 Agent + SSH、HTTPS、平台私有 CA 自动签发/续签。为其他设备分发 Agent 时，二进制和 JSON 清单可在登录后通过「Agent 升级 → 升级包管理」上传。
 
 部署前选择客户端可达的域名或 IP，例如 `10.10.0.10`；不要照抄示例地址。EasyTier 由部署者单独安装，地址和网络策略在系统设置配置。
 
@@ -54,6 +54,30 @@ sudo bash install.sh --source . --host 10.10.0.10 --ssh-only-http
 
 原生自启通过 `systemctl enable --now farhelm` 配置。源码下载和构建临时目录自动清理，前端 node_modules、npm 缓存和服务端开发依赖不会留在安装目录。安装失败不删除已经生成的数据；若已生成服务配置，可先查日志，再用 `systemctl restart farhelm` 恢复，不要删除数据库重新安装。
 
+### 单机开箱纳管
+
+使用包含本功能的源码和同一版本的安装脚本。上方固定版本的发布命令仅用于纯控制端。以下示例都在源码根目录执行，请替换主机地址。
+
+| 部署方式 | 一行安装命令 | 登录后 |
+| --- | --- | --- |
+| 纯控制端（默认） | `sudo bash install.sh --source . --host 10.10.0.10` | 按需添加远端设备，不改动本机 Agent、账号和 Docker 权限 |
+| 单机开箱纳管 | `sudo bash install.sh --source . --host 10.10.0.10 --manage-local` | 本机 Agent 已注册并上线，在设备列表中选择本机即可管理 |
+
+单机模式需要匹配宿主机架构的 Linux Agent。可用 `--agent-binary FILE` 提供可信预编译文件，省去 Rust 构建。未提供时，安装器依次查找 `/var/lib/farhelm/agent-dist/farhelm-agent-linux-{x86_64,aarch64}`、该目录的 `farhelm-agent`、源码中的 `agent/target/release/farhelm-agent`。有系统级 Cargo 时会尝试以非 root 账号构建。也可先自行执行 `cargo build --manifest-path agent/Cargo.toml --release --locked`。缺少二进制时 Server 仍保留并运行，可补齐文件后带 `--manage-local --agent-binary FILE` 重试。
+
+例如，使用 ARM64 预编译文件、自定义显示名称和新建的栈目录：
+
+```bash
+sudo bash install.sh --source . --host 10.10.0.10 --manage-local --agent-binary ./farhelm-agent-linux-aarch64 --local-device-name node-1 --local-agent-user farhelm-agent --local-stacks-dir /srv/farhelm-stacks
+```
+
+- 名称默认取 `hostname -s`，不可用时取 `local-host`。运行账号默认新建 `farhelm-agent`，须与 `farhelm` 服务账号分离。Agent 和命令共享该 UID，只向可信人员授予执行权限。登录后建议立即启用双因素认证（2FA）。
+- `--local-stacks-dir` 指定新的私有目录（0700），必须是绝对路径，不能是根目录或包含 `..`。父目录需由 root 控制、允许 Agent 穿越且不经过符号链接。省略时使用 Agent 状态目录下的 `stacks`。
+- **仅在确有需要时追加 `--local-agent-docker`。** 安装器会提示风险，仅在宿主机已有 `docker` 组时加入该组。访问 Rootful Docker 套接字可取得宿主机 root 权限，包括访问控制端数据。指定栈目录不会授予 Docker 权限。
+- 可搭配 `--web-http`，不能搭配 `--ssh-only-http`。单机模式为私有证书加签 `127.0.0.1`，本机 Agent 固定通过回环地址连接独立 HTTPS 端口，校验 CA 和 IP，其他设备仍使用原来的平台地址。更换证书时须保留该 SAN 和受信任的 CA，切换公网证书前请先规划本机 Agent 的地址与信任迁移。
+- 安装器等待 Server 健康后，由 `farhelm` 签发有效期 10 分钟的一次性令牌。Agent 完成 Ed25519 注册并上线后，安装器清除 `/run` 中的临时凭据、重启 Agent 并确认私钥认证成功。`/etc/farhelm/agent.env` 不含令牌，`/etc/farhelm/agent-ca.crt` 仅含 CA 公共证书，身份保存在 `/var/lib/farhelm-agent`。
+- 已有 Agent 单元、配置或身份时停止安装，不自动覆盖。用 `sudo systemctl status farhelm-agent` 和 `sudo journalctl -u farhelm-agent` 排查，保留身份和日志。已有纯控制端可使用下方网页安装流程纳管宿主机。
+
 ## 方式二：Docker Compose
 
 主机安装 Docker Engine 和 Compose v2，Linux 上启用 Docker 开机启动。首次需要联网拉取基础镜像和 npm 依赖；镜像构建时完成前后端编译，运行时无需再安装依赖。
@@ -86,6 +110,8 @@ docker compose cp server:/var/lib/farhelm/ca.crt ./farhelm-ca.crt
 docker compose ps
 docker compose logs -f server
 ```
+
+**纳管 Compose 宿主机**。登录后在「Agent 升级 → 升级包管理」上传对应架构的二进制和 JSON 清单，选择「添加设备 → Agent 接入」，填写独立非 root 账号（如 `farhelm-agent`）和宿主机可达、证书覆盖的 Agent HTTPS 地址。在宿主机的 Bash 中执行生成的一次性命令，确认设备在线。无需向 Server 容器挂载 Docker 套接字或宿主机目录。详见 [Agent 一键安装](agent-installation.md)。
 
 从桥接模式迁移时，移除自定义 Compose 覆盖里的 `ports` 和桥接网络配置，并在宿主机防火墙上放行需要访问的端口。网页端口映射直接绑定宿主机 IP，无需重新创建容器；原桥接网络内的服务名需换成宿主机可达的地址。
 
@@ -155,6 +181,8 @@ v0.3.4 的[文件预览与传输](files.md#部署与主机范围)要求管理页
 ## 验证
 
 `npm run test:server:backup` 检查备份后重新初始化入口、HTTPS 启动、账号与历史录制、原 CA 签发能力及失败清理。`npm run test:server:bootstrap` 检查首次初始化、初始密码策略、CA 与账号持久化、HTTP 无证书启动、异常目录保护和中断恢复。`npm run test:server:compose` 使用隔离 Compose 项目和真实 sshd 检查网页/API、SSH 入口、终端录制及容器重建后的持久化；会清理测试项目和临时卷，不接触默认部署。
+
+`npm run test:server:bootstrap` 也会验证本机纳管的令牌、私有证书、Ed25519 注册、在线状态和参数校验。
 
 原生安装可用 `npm run test:server:native` 在一次性 Debian systemd 容器中复现：下载 Node、非 root 构建、实际安装、重启自启、连接录制、重复安装不重启及缓存清理。该测试容器为运行 systemd 使用 privileged，仅用于隔离测试，正式 Compose 不使用 privileged。测试依赖本机 Node 24+、项目 npm 依赖和 `farhelm-sshd-test:local` 测试镜像（可从 `tests/e2e/ssh-target/Dockerfile` 构建）。
 

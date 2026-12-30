@@ -73,6 +73,9 @@ export async function initialize(env = process.env) {
     ? new URL(`https://${isIP(host) === 6 ? `[${host}]` : host}:${agentPort}`)
         .origin
     : null;
+  // Only native local management needs a second SAN. Keep the public
+  // platform origin unchanged for every other Agent and for the web console.
+  const localAgent = initialEnv.FARHELM_MANAGE_LOCAL === "1";
   const credentialsPath = join(data, "bootstrap-admin.json");
   const credentials = existsSync(credentialsPath)
     ? JSON.parse(readFileSync(credentialsPath, "utf8"))
@@ -104,6 +107,7 @@ export async function initialize(env = process.env) {
         FLEET_AGENT_PUBLIC_PORT: String(agentPort),
         FLEET_DEVICE_ACCESS: mode.deviceAccess,
         FLEET_WEB_PROTOCOL: mode.webProtocol,
+        ...(localAgent && { FARHELM_MANAGE_LOCAL: "1" }),
       },
     }) + "\n",
   );
@@ -137,6 +141,7 @@ export async function initialize(env = process.env) {
             revision: 0,
             mode: "private",
             domain: host,
+            ...(localAgent && { additional_domains: ["127.0.0.1"] }),
             email: "",
             enabled: true,
             tos_agreed: false,
