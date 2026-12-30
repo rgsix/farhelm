@@ -25,6 +25,7 @@ async function port() {
   return p;
 }
 const webPort = await port(),
+  agentPort = await port(),
   sshPort = await port();
 const plain = `http://127.0.0.1:${webPort}`,
   secure = `https://127.0.0.1:${webPort}`;
@@ -59,6 +60,7 @@ const env = Object.fromEntries(
 Object.assign(env, {
   FLEET_HOST: "127.0.0.1",
   FLEET_PORT: String(webPort),
+  FLEET_AGENT_PORT: String(agentPort),
   FLEET_SSH_PORT: String(sshPort),
   FLEET_DEVICE_ACCESS: "ssh-only",
   FLEET_WEB_ENABLED: "1",
@@ -147,21 +149,21 @@ try {
     ignoreHTTPSErrors: true,
     viewport: { width: 1360, height: 1100 },
   });
-  const page = await context.newPage();
+  let page, panel;
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
   async function login(origin) {
+    // A reused tab restores its session when we return to the HTTP origin.
+    await page?.close();
+    page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    panel = page.getByRole("region", { name: "平台运行方式" });
     await page.goto(origin);
     await page.locator('input[name="username"]').fill("admin");
     await page.locator('input[name="password"]').fill(password);
     await page.getByRole("button", { name: "登录 →", exact: true }).click();
     await page.locator("nav").getByRole("button", { name: "系统设置" }).click();
-    await page
-      .getByRole("region", { name: "平台运行方式" })
-      .getByRole("button", { name: "刷新运行设置" })
-      .waitFor();
+    await panel.getByRole("button", { name: "刷新运行设置" }).waitFor();
   }
-  const panel = page.getByRole("region", { name: "平台运行方式" });
   async function confirm() {
     await panel.getByRole("button", { name: /确认保留此配置/ }).click();
     await panel.getByText("配置已生效并保存，平台重启后继续使用。").waitFor();
@@ -170,7 +172,16 @@ try {
   await panel
     .getByLabel("设备接入方式", { exact: true })
     .selectOption("agent-ssh");
-  await panel.getByText(/Agent 接入需要 HTTPS/).waitFor();
+  await panel
+    .getByText(new RegExp(`Agent 使用独立 HTTPS 入口.*端口\\s*${agentPort}）`))
+    .waitFor();
+  assert.equal(
+    await panel.getByLabel("网页协议", { exact: true }).inputValue(),
+    "http",
+  );
+  assert.ok(
+    await panel.getByRole("button", { name: "保存并应用" }).isEnabled(),
+  );
   await panel.getByLabel("网页协议", { exact: true }).selectOption("https");
   await panel.getByRole("button", { name: "保存并应用" }).click();
   await ready("https", "awaiting_confirmation");
@@ -179,6 +190,10 @@ try {
   assert.equal(
     (await api("https", "/me")).body.runtime.device_access,
     "agent-ssh",
+  );
+  assert.equal(
+    (await api("https", "/settings/deployment")).body.agent_https_port,
+    agentPort,
   );
   steps.push("Browser enabled Agent + HTTPS and confirmed over new entry");
   await panel
