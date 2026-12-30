@@ -129,6 +129,13 @@ const restoreError = ref("");
 const sessionStorageAvailable = ref(true);
 const passwordOpen = ref(false);
 const view = ref<View>(initialRoute?.view ?? "devices");
+const sidebarCollapsed = ref(false);
+const mobileNavOpen = ref(false);
+const effectiveSidebarCollapsed = computed(
+  () =>
+    sidebarCollapsed.value ||
+    (view.value === "devices" && !!detailDeviceId.value),
+);
 const alertState = ref(alertView()),
   alertId = ref<string>(),
   alertCount = ref(0),
@@ -414,6 +421,20 @@ const navigation = computed(
         : []),
     ] as const,
 );
+const navigationGroups = computed(() => {
+  const groups = [
+    { id: "infra", label: "基础设施" },
+    { id: "ops", label: "监控与执行" },
+    { id: "audit", label: "合规审计" },
+    { id: "system", label: "系统管理" },
+  ] as const;
+  return groups
+    .map((group) => ({
+      ...group,
+      items: navigation.value.filter((item) => item.group === group.id),
+    }))
+    .filter((group) => group.items.length > 0);
+});
 const titles = {
   alerts: ["告警中心", "定位异常设备，跟踪处理进度和恢复情况"],
   api: ["API Token", "管理 API 凭据与授权，接入脚本和 AI Skill"],
@@ -932,6 +953,7 @@ function openDevice(id: string, tab?: DetailPage) {
   navigateTo({ view: "devices", deviceId: id, tab });
 }
 function switchView(id: View) {
+  mobileNavOpen.value = false;
   if (!navigation.value.some((item) => item.id === id)) return;
   const unchanged = view.value === id && !detailDeviceId.value;
   navigateTo({ view: id, deviceId: null });
@@ -1121,7 +1143,19 @@ onBeforeUnmount(() => {
       <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
     </ChangePasswordPanel>
   </main>
-  <div v-else class="app-shell">
+  <div
+    v-else
+    class="app-shell"
+    :class="{
+      'sidebar-collapsed': effectiveSidebarCollapsed,
+      'mobile-nav-open': mobileNavOpen,
+    }"
+  >
+    <div
+      class="sidebar-backdrop"
+      aria-hidden="true"
+      @click="mobileNavOpen = false"
+    />
     <ChangePasswordPanel
       v-if="passwordOpen"
       :username="user.username"
@@ -1135,32 +1169,47 @@ onBeforeUnmount(() => {
           <span class="brand-mark">f<span>•</span></span
           ><span>Farhelm<small>遥舵控制台</small></span>
         </div>
+        <button
+          class="icon-button sidebar-toggle"
+          type="button"
+          :aria-label="effectiveSidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+          :title="effectiveSidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+          @click="sidebarCollapsed = !sidebarCollapsed"
+        >
+          <AppIcon name="panel-left" :size="16" />
+        </button>
       </div>
       <div class="sidebar-scroll">
-        <div class="nav-label">工作空间</div>
         <nav aria-label="主导航">
-          <button
-            v-for="item in navigation"
-            :key="item.id"
-            :class="{ active: view === item.id }"
-            :aria-current="view === item.id ? 'page' : undefined"
-            :title="item.label"
-            @click="switchView(item.id)"
+          <div
+            v-for="group in navigationGroups"
+            :key="group.id"
+            class="nav-group"
           >
-            <span class="nav-icon" aria-hidden="true"
-              ><AppIcon :name="item.icon" :size="17" /></span
-            ><span class="nav-text">{{ item.label }}</span
-            ><span
-              v-if="item.id === 'tasks' && tasksReady && activeCount"
-              class="nav-count"
-              >{{ activeCount }}</span
-            ><span
-              v-if="item.id === 'alerts' && alertCount"
-              class="nav-count"
-              title="未确认告警"
-              >{{ alertCount }}</span
+            <div class="nav-label">{{ group.label }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.id"
+              :class="{ active: view === item.id }"
+              :aria-current="view === item.id ? 'page' : undefined"
+              :title="item.label"
+              @click="switchView(item.id)"
             >
-          </button>
+              <span class="nav-icon" aria-hidden="true"
+                ><AppIcon :name="item.icon" :size="17" /></span
+              ><span class="nav-text">{{ item.label }}</span
+              ><span
+                v-if="item.id === 'tasks' && tasksReady && activeCount"
+                class="nav-count"
+                >{{ activeCount }}</span
+              ><span
+                v-if="item.id === 'alerts' && alertCount"
+                class="nav-count"
+                title="未确认告警"
+                >{{ alertCount }}</span
+              >
+            </button>
+          </div>
         </nav>
       </div>
       <div class="sidebar-footer">
@@ -1197,11 +1246,33 @@ onBeforeUnmount(() => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <div class="breadcrumb">
-          工作空间 <span>/</span>
-          {{
-            view === "devices" && detailDeviceId ? "设备详情" : titles[view][0]
-          }}
+        <div class="topbar-left">
+          <button
+            type="button"
+            class="icon-button mobile-menu-btn"
+            aria-label="打开导航菜单"
+            :aria-expanded="mobileNavOpen"
+            @click="mobileNavOpen = !mobileNavOpen"
+          >
+            <AppIcon name="menu" :size="18" />
+          </button>
+          <div v-if="view === 'devices' && detailDeviceId" class="breadcrumb">
+            <button
+              type="button"
+              class="text-button"
+              @click="switchView('devices')"
+            >
+              设备总览
+            </button>
+            <span>/</span>
+            <strong class="topbar-title">{{
+              detailDevice?.name ?? "设备详情"
+            }}</strong>
+          </div>
+          <div v-else class="topbar-title-group">
+            <h1 class="topbar-title">{{ titles[view][0] }}</h1>
+            <span class="topbar-subtitle">{{ titles[view][1] }}</span>
+          </div>
         </div>
         <div class="topbar-right">
           <AlertBell
@@ -1235,27 +1306,16 @@ onBeforeUnmount(() => {
             :disabled="refreshing"
             @click="refresh()"
           >
-            {{ refreshing ? "刷新中…" : "↻ 刷新" }}
+            <AppIcon name="refresh" :size="14" />
+            <template v-if="refreshing">刷新中…</template>
+            <template v-else><span class="sr-only">↻ </span>刷新</template>
           </button>
-        </div>
-      </header>
-      <main class="main-content">
-        <div v-if="!sessionStorageAvailable" class="notice" role="status">
-          浏览器未允许保存标签页会话，本次登录可正常使用，刷新后需重新登录。
-        </div>
-        <div
-          v-if="!(view === 'devices' && detailDeviceId)"
-          class="page-heading"
-        >
-          <div>
-            <div class="eyebrow">FARHELM / {{ view.toUpperCase() }}</div>
-            <h1>{{ titles[view][0] }}</h1>
-            <p>{{ titles[view][1] }}</p>
-          </div>
           <div class="heading-actions">
             <button
-              v-if="user.role === 'admin' && view === 'devices'"
-              class="button primary"
+              v-if="
+                user.role === 'admin' && view === 'devices' && !detailDeviceId
+              "
+              class="button primary small"
               :disabled="connectionOpen || addDeviceOpen || enrollOpen"
               @click="addDeviceOpen = true"
             >
@@ -1263,13 +1323,18 @@ onBeforeUnmount(() => {
             </button>
             <button
               v-if="isExecAllowed && view === 'tasks'"
-              class="button primary"
+              class="button primary small"
               :disabled="execOpen"
               @click="openExec()"
             >
-              新建命令任务 <span aria-hidden="true">↗</span>
+              新建命令任务
             </button>
           </div>
+        </div>
+      </header>
+      <main class="main-content">
+        <div v-if="!sessionStorageAvailable" class="notice" role="status">
+          浏览器未允许保存标签页会话，本次登录可正常使用，刷新后需重新登录。
         </div>
         <div v-if="sessionError" class="notice danger" role="alert">
           身份校验刷新失败：{{ sessionError }}。当前数据可能已过期，请重试刷新。
@@ -1521,35 +1586,24 @@ onBeforeUnmount(() => {
         >
           <div class="content-primary">
             <section class="panel list-panel">
-              <div
-                class="list-toolbar"
-                :class="{ 'device-list-heading': view === 'devices' }"
-              >
+              <div v-if="view !== 'devices'" class="list-toolbar">
                 <div>
                   <h2>
                     {{
-                      view === "devices"
-                        ? "设备清单"
-                        : view === "tasks"
-                          ? "执行历史"
-                          : view === "terminals"
-                            ? "终端会话"
-                            : "审计记录"
+                      view === "tasks"
+                        ? "执行历史"
+                        : view === "terminals"
+                          ? "终端会话"
+                          : "审计记录"
                     }}<span class="count">{{
-                      view === "devices"
-                        ? (pagedDevices.page.value?.total ??
-                          filteredDevices.length)
-                        : view === "tasks"
-                          ? tasks.length
-                          : view === "terminals"
-                            ? terminalSessions.length
-                            : audit.length
+                      view === "tasks"
+                        ? tasks.length
+                        : view === "terminals"
+                          ? terminalSessions.length
+                          : audit.length
                     }}</span>
                   </h2>
-                  <p v-if="view === 'devices'" class="field-hint">
-                    控制、私网与业务状态独立判断；未采集的状态为未知
-                  </p>
-                  <p v-else-if="view === 'tasks'" class="field-hint">
+                  <p v-if="view === 'tasks'" class="field-hint">
                     {{
                       hasPermission(user, "tasks.read_all")
                         ? "可查看授权设备上所有用户的任务及输出"
@@ -1612,7 +1666,9 @@ onBeforeUnmount(() => {
                 /></label>
               </div>
               <div v-if="!lastUpdated" class="empty-state">
-                <span class="empty-icon">◌</span>
+                <span class="empty-icon"
+                  ><AppIcon name="refresh" :size="20"
+                /></span>
                 <h3>{{ refreshing ? "正在连接服务端" : "尚未读取到数据" }}</h3>
                 <p>
                   {{
@@ -1624,7 +1680,9 @@ onBeforeUnmount(() => {
               </div>
               <template v-else-if="view === 'devices'"
                 ><div v-if="!filteredDevices.length" class="empty-state">
-                  <span class="empty-icon">▦</span>
+                  <span class="empty-icon"
+                    ><AppIcon name="devices" :size="20"
+                  /></span>
                   <h3>
                     {{
                       search || deviceGroupFilter
@@ -1687,14 +1745,11 @@ onBeforeUnmount(() => {
                           />
                         </th>
                         <th>设备</th>
-                        <th>连接状态</th>
+                        <th>连接与通道</th>
                         <th v-if="hasPermission(user, 'metrics.read')">
                           服务器资源
                         </th>
-                        <th>网络通道</th>
-                        <th>业务健康</th>
-                        <th>磁盘占用</th>
-                        <th>最近心跳 / 检查</th>
+                        <th>健康与磁盘</th>
                         <th>操作</th>
                       </tr>
                     </thead>
@@ -1714,81 +1769,115 @@ onBeforeUnmount(() => {
                         <td class="device-primary">
                           <div class="device-name">
                             <span class="device-icon" aria-hidden="true"
-                              >▤</span
-                            >
-                            <div>
-                              <button
-                                class="device-detail-link"
-                                :aria-label="`查看设备详情：${device.name}`"
-                                @click="openDevice(device.id)"
-                              >
-                                {{ device.name }}</button
-                              ><small>{{
-                                device.device_groups
-                                  ?.map((g) => g.name)
-                                  .join("、") || "未分组"
-                              }}</small
-                              ><small class="mono" :title="device.id"
-                                >{{ device.id.slice(0, 12) }}… ·
-                                {{
-                                  !agentEnabled
-                                    ? device.ssh_configured ||
-                                      device.connection_kind === "ssh"
-                                      ? "SSH 接入"
-                                      : "尚未配置 SSH"
-                                    : device.connection_kind === "ssh"
-                                      ? "SSH 接入"
-                                      : (device.ssh_configured
-                                          ? "Agent + 备用 SSH · "
-                                          : "Agent · ") +
-                                        (device.agent_version ?? "版本未知")
-                                }}</small
-                              >
+                              ><AppIcon name="server" :size="15"
+                            /></span>
+                            <div class="device-name-body">
+                              <div class="device-title-row">
+                                <button
+                                  class="device-detail-link"
+                                  :aria-label="`查看设备详情：${device.name}`"
+                                  @click="openDevice(device.id)"
+                                >
+                                  {{ device.name }}
+                                </button>
+                                <span v-if="device.revoked_at" class="revoked"
+                                  >访问已撤销</span
+                                >
+                              </div>
+                              <small class="device-meta-row" :title="device.id">
+                                <span>{{
+                                  device.device_groups
+                                    ?.map((g) => g.name)
+                                    .join("、") || "未分组"
+                                }}</span>
+                                <span
+                                  v-if="
+                                    agentEnabled &&
+                                    device.connection_kind !== 'ssh'
+                                  "
+                                  class="mono"
+                                  :title="
+                                    (device.ip_addresses ?? []).join(', ')
+                                  "
+                                >
+                                  ·
+                                  {{ device.ip_addresses?.[0] ?? "IP 尚未上报"
+                                  }}{{
+                                    (device.ip_addresses?.length ?? 0) > 1
+                                      ? ` +${device.ip_addresses!.length - 1}`
+                                      : ""
+                                  }}
+                                </span>
+                                <span class="mono">
+                                  ·
+                                  {{
+                                    !agentEnabled
+                                      ? device.ssh_configured ||
+                                        device.connection_kind === "ssh"
+                                        ? "SSH 接入"
+                                        : "尚未配置 SSH"
+                                      : device.connection_kind === "ssh"
+                                        ? "SSH 接入"
+                                        : (device.ssh_configured
+                                            ? "Agent + 备用 SSH · "
+                                            : "Agent · ") +
+                                          (device.agent_version ?? "版本未知")
+                                  }}
+                                </span>
+                              </small>
                             </div>
                           </div>
-                          <small
-                            v-if="
-                              agentEnabled && device.connection_kind !== 'ssh'
-                            "
-                            class="muted mono"
-                            :title="(device.ip_addresses ?? []).join(', ')"
-                          >
-                            {{ device.ip_addresses?.[0] ?? "IP 尚未上报"
-                            }}{{
-                              (device.ip_addresses?.length ?? 0) > 1
-                                ? ` +${device.ip_addresses!.length - 1}`
-                                : ""
-                            }}
-                          </small>
-                          <span v-if="device.revoked_at" class="revoked"
-                            >访问已撤销</span
-                          >
                         </td>
-                        <td data-label="连接状态">
-                          <div
-                            v-if="
-                              !agentEnabled || device.connection_kind === 'ssh'
-                            "
-                            class="small"
-                          >
-                            <span>按需连接</span><br /><span class="muted">{{
-                              device.ssh_status === "connected"
-                                ? "上次连接成功"
-                                : device.ssh_status === "failed"
-                                  ? "上次连接失败"
-                                  : "尚未测试"
-                            }}</span>
+                        <td data-label="连接与通道" class="small device-route">
+                          <div class="device-status-row">
+                            <div
+                              v-if="
+                                !agentEnabled ||
+                                device.connection_kind === 'ssh'
+                              "
+                              class="small"
+                            >
+                              <span>按需连接</span> ·
+                              <span class="muted">{{
+                                device.ssh_status === "connected"
+                                  ? "上次连接成功"
+                                  : device.ssh_status === "failed"
+                                    ? "上次连接失败"
+                                    : "尚未测试"
+                              }}</span>
+                            </div>
+                            <HealthBadge
+                              v-else
+                              :value="
+                                apiReady
+                                  ? device.control_online && !device.revoked_at
+                                  : null
+                              "
+                              good="在线"
+                              bad="离线"
+                            />
+                            <span
+                              class="muted device-heartbeat-inline"
+                              :title="
+                                '最近心跳 / 检查：' +
+                                formatTime(
+                                  !agentEnabled ||
+                                    device.connection_kind === 'ssh'
+                                    ? (device.ssh_checked_at ?? null)
+                                    : device.last_seen,
+                                )
+                              "
+                            >
+                              {{
+                                formatTime(
+                                  !agentEnabled ||
+                                    device.connection_kind === "ssh"
+                                    ? (device.ssh_checked_at ?? null)
+                                    : device.last_seen,
+                                )
+                              }}
+                            </span>
                           </div>
-                          <HealthBadge
-                            v-else
-                            :value="
-                              apiReady
-                                ? device.control_online && !device.revoked_at
-                                : null
-                            "
-                            good="在线"
-                            bad="离线"
-                          />
                           <small
                             v-if="
                               agentEnabled &&
@@ -1803,6 +1892,59 @@ onBeforeUnmount(() => {
                                 : "已配置备用 SSH"
                             }}
                           </small>
+                          <div class="device-route-row">
+                            <template v-if="device.network_route">
+                              <span
+                                v-if="device.connection_kind !== 'ssh'"
+                                class="muted"
+                                >Agent
+                                {{
+                                  device.network_route.agent?.connected
+                                    ? "当前"
+                                    : "最近"
+                                }}：{{
+                                  routeDescription(device.network_route.agent)
+                                }}</span
+                              >
+                              <span
+                                v-else-if="
+                                  device.connection_kind === 'ssh' ||
+                                  device.ssh_configured
+                                "
+                                class="muted"
+                                >SSH 最近：{{
+                                  routeDescription(device.network_route.ssh)
+                                }}</span
+                              >
+                              <small
+                                v-if="device.network_route.agent?.reason"
+                                class="muted block"
+                                >{{
+                                  routeReasons[
+                                    device.network_route.agent.reason
+                                  ] ?? device.network_route.agent.reason
+                                }}</small
+                              >
+                              <small
+                                v-if="device.network_route.ssh?.reason"
+                                class="muted block"
+                                >{{
+                                  routeReasons[
+                                    device.network_route.ssh.reason
+                                  ] ?? device.network_route.ssh.reason
+                                }}</small
+                              >
+                            </template>
+                            <button
+                              class="text-button"
+                              :disabled="!apiReady"
+                              @click="networkRouteTarget = device"
+                            >
+                              {{
+                                user.role === "admin" ? "内网地址" : "网络详情"
+                              }}
+                            </button>
+                          </div>
                         </td>
                         <td
                           v-if="hasPermission(user, 'metrics.read')"
@@ -1857,103 +1999,33 @@ onBeforeUnmount(() => {
                             }}
                           </button>
                         </td>
-                        <td data-label="网络通道" class="small device-route">
-                          <template v-if="device.network_route">
-                            <span v-if="device.connection_kind !== 'ssh'"
-                              >Agent
-                              {{
-                                device.network_route.agent?.connected
-                                  ? "当前"
-                                  : "最近"
-                              }}：{{
-                                routeDescription(device.network_route.agent)
-                              }}</span
-                            >
-                            <small
-                              v-if="
-                                device.connection_kind === 'ssh' ||
-                                device.ssh_configured
-                              "
-                              class="block"
-                              >SSH 最近：{{
-                                routeDescription(device.network_route.ssh)
-                              }}</small
-                            >
-                            <small
-                              v-if="device.network_route.agent?.reason"
-                              class="muted block"
-                              >{{
-                                routeReasons[
-                                  device.network_route.agent.reason
-                                ] ?? device.network_route.agent.reason
-                              }}</small
-                            >
-                            <small
-                              v-if="device.network_route.ssh?.reason"
-                              class="muted block"
-                              >{{
-                                routeReasons[device.network_route.ssh.reason] ??
-                                device.network_route.ssh.reason
-                              }}</small
-                            >
-                            <small class="muted block">{{
-                              device.network_route.policy?.mode ===
-                              "private_only"
-                                ? "仅内网 / VPN"
-                                : device.network_route.policy
-                                  ? "VPN 优先、公网备用"
-                                  : "沿用原配置"
-                            }}</small>
-                          </template>
-                          <button
-                            class="text-button"
-                            :disabled="!apiReady"
-                            @click="networkRouteTarget = device"
-                          >
-                            {{
-                              user.role === "admin" ? "内网地址" : "网络详情"
-                            }}
-                          </button>
-                        </td>
-                        <td data-label="业务健康">
+                        <td data-label="健康与磁盘" class="device-health-disk">
                           <HealthBadge
                             :value="apiReady ? device.business_healthy : null"
                             good="健康"
                             bad="异常"
                           />
-                        </td>
-                        <td data-label="磁盘占用">
-                          <button
-                            class="device-detail-link"
-                            :title="
-                              device.disk_usage
-                                ? `最近采集 ${formatTime(device.disk_usage.checked_at)}`
-                                : '查看设备详情后采集'
-                            "
-                            @click="openDevice(device.id)"
-                          >
-                            {{
-                              device.disk_usage
-                                ? `${diskPercent(device.disk_usage.used_bytes, device.disk_usage.total_bytes)}%`
-                                : "查看磁盘"
-                            }}</button
-                          ><small
-                            v-if="device.disk_usage?.stale"
-                            class="muted block"
-                            >旧数据</small
-                          >
-                        </td>
-                        <td
-                          class="small muted device-heartbeat"
-                          data-label="最近心跳 / 检查"
-                        >
-                          {{
-                            formatTime(
-                              !agentEnabled || device.connection_kind === "ssh"
-                                ? (device.ssh_checked_at ?? null)
-                                : device.last_seen,
-                            )
-                          }}
+                          <div class="device-disk-inline">
+                            <button
+                              class="device-detail-link small"
+                              :title="
+                                device.disk_usage
+                                  ? `最近采集 ${formatTime(device.disk_usage.checked_at)}`
+                                  : '查看设备详情后采集'
+                              "
+                              @click="openDevice(device.id, 'disks')"
+                            >
+                              磁盘
+                              {{
+                                device.disk_usage
+                                  ? `${diskPercent(device.disk_usage.used_bytes, device.disk_usage.total_bytes)}%`
+                                  : "—"
+                              }}
+                            </button>
+                            <small v-if="device.disk_usage?.stale" class="muted"
+                              >旧数据</small
+                            >
+                          </div>
                         </td>
                         <td class="device-actions-cell">
                           <DeviceActions
@@ -1981,7 +2053,9 @@ onBeforeUnmount(() => {
               ></template>
               <template v-else-if="view === 'tasks'"
                 ><div v-if="!filteredTasks.length" class="empty-state">
-                  <span class="empty-icon">≡</span>
+                  <span class="empty-icon"
+                    ><AppIcon name="tasks" :size="20"
+                  /></span>
                   <h3>
                     {{
                       historyState.filtered ? "没有匹配的任务" : "暂无执行记录"
@@ -2080,7 +2154,9 @@ onBeforeUnmount(() => {
               >
               <template v-else-if="view === 'terminals'">
                 <div v-if="!filteredSessions.length" class="empty-state">
-                  <span class="empty-icon">&gt;_</span>
+                  <span class="empty-icon"
+                    ><AppIcon name="terminals" :size="20"
+                  /></span>
                   <h3>
                     {{
                       historyState.filtered ? "没有匹配的会话" : "暂无终端会话"
@@ -2192,7 +2268,9 @@ onBeforeUnmount(() => {
               </template>
               <template v-else
                 ><div v-if="!filteredAudit.length" class="empty-state">
-                  <span class="empty-icon">◷</span>
+                  <span class="empty-icon"
+                    ><AppIcon name="audit" :size="20"
+                  /></span>
                   <h3>
                     {{
                       historyState.filtered
@@ -2507,19 +2585,19 @@ onBeforeUnmount(() => {
   }
   .device-table .device-route {
     white-space: normal;
-    min-width: 140px;
-    max-width: 180px;
+    min-width: 170px;
+    max-width: 240px;
     overflow-wrap: anywhere;
-  }
-  .device-table .device-heartbeat {
-    white-space: normal;
-    min-width: 78px;
   }
   .device-table .device-primary {
     white-space: normal;
-    min-width: 190px;
-    max-width: 245px;
+    min-width: 210px;
+    max-width: 300px;
     overflow-wrap: anywhere;
+  }
+  .device-table .device-health-disk {
+    white-space: normal;
+    min-width: 108px;
   }
   .device-table .device-actions-cell,
   .device-table th:last-child {
@@ -2532,10 +2610,49 @@ onBeforeUnmount(() => {
     background: var(--surface-subtle);
   }
 }
+.device-name-body {
+  min-width: 0;
+}
+.device-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.device-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.5;
+}
+.device-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.device-heartbeat-inline {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.device-route-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.device-disk-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
 .device-connection-note {
   display: block;
-  margin-top: 5px;
-  line-height: 1.5;
+  margin-top: 4px;
+  line-height: 1.45;
 }
 .audit-table td {
   vertical-align: top;

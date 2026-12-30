@@ -820,6 +820,14 @@ fieldset {
   align-items: center;
   flex-shrink: 0;
 }
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.heading-actions:empty {
+  display: none;
+}
 .main-content {
   width: 100%;
   max-width: 1680px;
