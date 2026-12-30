@@ -75,6 +75,7 @@ export function projectDocker(
         "engine_version",
         "api_version",
         "compose_version",
+        "stacks_dir",
         "container_count",
         "running_count",
         "image_count",
@@ -94,6 +95,8 @@ export function projectDocker(
         optional(r[k]);
       for (const k of ["container_count", "running_count", "image_count"])
         if (k in r) count(r[k]);
+      if ("stacks_dir" in r && r.stacks_dir !== null)
+        str(r.stacks_dir, 1, 4096);
       if ("message" in r) text(r.message);
       return r;
     }

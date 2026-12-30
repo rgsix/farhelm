@@ -7,7 +7,11 @@ use anyhow::Result;
 use http::{Engine, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
 fn valid_id(id: &str) -> bool {
@@ -49,9 +53,9 @@ fn default_tail() -> u16 {
     200
 }
 const FAILED: &str = "DOCKER_READ_FAILED";
-pub(crate) async fn reply(body: Value) -> Result<String> {
+pub(crate) async fn reply(body: Value, stacks_dir: PathBuf) -> Result<String> {
     let Request { request_id, query } = serde_json::from_value(body)?;
-    let data = match timeout(Duration::from_secs(8), read(query)).await {
+    let data = match timeout(Duration::from_secs(8), read(query, &stacks_dir)).await {
         Ok(Ok(value)) => value,
         Ok(Err(code)) => json!({"error":code}),
         Err(_) => json!({"error":"DOCKER_TIMEOUT"}),
@@ -88,7 +92,7 @@ async fn compose() -> Option<String> {
     let version = output.trim();
     (!version.is_empty() && !version.chars().any(char::is_control)).then(|| version.to_string())
 }
-async fn environment() -> Value {
+async fn environment(stacks_dir: &Path) -> Value {
     let probe = async {
         let engine = http::detect().await?;
         let version = engine.json("/version").await?;
@@ -123,6 +127,7 @@ async fn environment() -> Value {
             json!({"status":status,"socket_mode":null,"engine_version":null,"api_version":null})
         }
     };
+    data["stacks_dir"] = json!(stacks_dir);
     data["compose_version"] = json!(version.ok().flatten());
     data
 }
@@ -306,9 +311,9 @@ async fn inspect(engine: &Engine, id: &str) -> Response<Value> {
     }
     engine.json(&format!("/containers/{id}/json")).await
 }
-async fn read(q: Query) -> Response<Value> {
+async fn read(q: Query, stacks_dir: &Path) -> Response<Value> {
     if matches!(q, Query::Environment {}) {
-        return Ok(environment().await);
+        return Ok(environment(stacks_dir).await);
     }
     query_engine(&http::detect().await?, q).await
 }
@@ -425,6 +430,14 @@ async fn networks(engine: &Engine) -> Response<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn environment_reports_effective_stack_directory_regardless_of_engine_status() {
+        let body = json!({"request_id":uuid::Uuid::new_v4(),"query":{"kind":"environment"}});
+        let frame = reply(body, "/srv/compose".into()).await.unwrap();
+        let response: Value = serde_json::from_str(&frame).unwrap();
+        assert_eq!(response["body"]["data"]["stacks_dir"], "/srv/compose");
+    }
+
     #[test]
     fn tty_multiplex_and_truncation() {
         let body = b"\x01\0\0\0\0\0\0\x02hi\x02\0\0\0\0\0\0\x01!";

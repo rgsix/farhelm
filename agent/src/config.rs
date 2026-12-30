@@ -2,9 +2,10 @@ use anyhow::{bail, ensure, Context, Result};
 use fs2::FileExt;
 use std::{
     env,
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Arc,
 };
 use url::Url;
@@ -14,6 +15,7 @@ pub struct Config {
     pub server: Url,
     pub connect_ip: Option<std::net::IpAddr>,
     pub state: PathBuf,
+    pub stacks_dir: PathBuf,
     pub ca_pem: Option<Vec<u8>>,
     pub enrollment_token: Option<String>,
     pub name: String,
@@ -22,6 +24,36 @@ pub struct Config {
     pub heartbeat_ms: u64,
     pub fault: Option<String>,
 }
+fn stacks_dir(state: &Path, value: Option<&OsStr>) -> Result<PathBuf> {
+    let Some(value) = value.filter(|v| !v.is_empty()) else {
+        return Ok(state.join("stacks"));
+    };
+    let raw = value
+        .to_str()
+        .context("FLEET_STACKS_DIR must be valid UTF-8")?;
+    ensure!(
+        !raw.chars().any(char::is_control),
+        "FLEET_STACKS_DIR must not contain control characters"
+    );
+    let path = Path::new(raw);
+    ensure!(path.is_absolute(), "FLEET_STACKS_DIR must be absolute");
+    ensure!(
+        path.parent().is_some(),
+        "FLEET_STACKS_DIR must not be the filesystem root"
+    );
+    ensure!(
+        !path.components().any(|c| c == Component::ParentDir),
+        "FLEET_STACKS_DIR must not contain '..' components"
+    );
+    // Drop trailing separators and '.' so symlink_metadata checks the directory itself.
+    let dir: PathBuf = path.components().collect();
+    ensure!(
+        dir.as_os_str().len() <= 4096,
+        "FLEET_STACKS_DIR exceeds 4096 bytes"
+    );
+    Ok(dir)
+}
+
 impl Config {
     pub fn from_env() -> Result<Self> {
         let server = Url::parse(
@@ -39,6 +71,7 @@ impl Config {
         let state =
             PathBuf::from(env::var("FLEET_STATE_DIR").context("FLEET_STATE_DIR is required")?);
         ensure!(state.is_absolute(), "state directory must be absolute");
+        let stacks_dir = stacks_dir(&state, env::var_os("FLEET_STACKS_DIR").as_deref())?;
         let execution_enabled = match env::var("FLEET_EXECUTION_BACKEND")
             .as_deref()
             .unwrap_or("same-uid")
@@ -101,6 +134,7 @@ impl Config {
             server,
             connect_ip: None,
             state,
+            stacks_dir,
             ca_pem: env::var("FLEET_CA_CERT").ok().map(fs::read).transpose()?,
             enrollment_token: env::var("FLEET_ENROLLMENT_TOKEN").ok(),
             name: env::var("FLEET_DEVICE_NAME").unwrap_or_else(|_| "farhelm-device".into()),
@@ -226,13 +260,13 @@ pub fn sync_dir(path: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn config(state: &Path) -> Config {
+impl Config {
+    pub(crate) fn for_test(state: &Path) -> Config {
         Config {
             connect_ip: None,
             server: Url::parse("https://localhost:8443").unwrap(),
             state: state.into(),
+            stacks_dir: stacks_dir(state, None).unwrap(),
             ca_pem: None,
             enrollment_token: None,
             name: "test".into(),
@@ -242,11 +276,42 @@ mod tests {
             fault: None,
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stacks_dir_defaults_and_custom_paths() {
+        let state = Path::new("/var/lib/agent");
+        for value in [None, Some(OsStr::new(""))] {
+            assert_eq!(stacks_dir(state, value).unwrap(), state.join("stacks"));
+        }
+        assert_eq!(
+            stacks_dir(state, Some(OsStr::new("/srv/应用 stacks/./"))).unwrap(),
+            Path::new("/srv/应用 stacks")
+        );
+        for raw in [
+            "stacks",
+            "/",
+            "//./",
+            "/srv/../stacks",
+            "/srv/..",
+            "/srv/\0",
+            "/srv/\n",
+            "/srv/\u{85}",
+        ] {
+            let err = stacks_dir(state, Some(OsStr::new(raw))).unwrap_err();
+            assert!(err.to_string().contains("FLEET_STACKS_DIR"), "{raw:?}");
+        }
+    }
+
     #[test]
     fn single_instance_lock_rejects_second_owner() {
         let d = tempfile::tempdir().unwrap();
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
-        let c = config(d.path());
+        let c = Config::for_test(d.path());
         let first = c.prepare_state().unwrap();
         assert!(c.prepare_state().is_err());
         drop(first);
@@ -256,6 +321,6 @@ mod tests {
     fn missing_journal_does_not_create_new_identity() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("identity.key"), [0; 32]).unwrap();
-        assert!(config(d.path()).prepare_state().is_err());
+        assert!(Config::for_test(d.path()).prepare_state().is_err());
     }
 }

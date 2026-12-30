@@ -12,7 +12,11 @@ import { WebSocket } from "ws";
 import { buildServer } from "../src/server.js";
 import { canonical, hash, token } from "../src/util.js";
 import { rolePermissions } from "../src/permissions.js";
-import { containerId, DockerSession } from "../src/docker-session.js";
+import {
+  containerId,
+  DockerSession,
+  projectDocker,
+} from "../src/docker-session.js";
 import { validateDockerOutcome } from "../src/docker.js";
 import { assertValid } from "../../../tests/contracts/validate.mjs";
 
@@ -38,6 +42,7 @@ const responses: Record<string, any> = {
     engine_version: "28",
     api_version: "1.48",
     compose_version: null,
+    stacks_dir: "/srv/compose",
     container_count: 2,
     running_count: 1,
     image_count: 3,
@@ -294,6 +299,26 @@ test("Docker permissions are opt-in, scoped, and independently negotiated", asyn
     "DOCKER_AGENT_UPDATE_REQUIRED",
   );
 });
+test("Docker environment accepts missing, nullable and bounded stack paths", () => {
+  const legacy = {
+    status: "not_installed",
+    socket_mode: null,
+    engine_version: null,
+    api_version: null,
+    compose_version: null,
+  };
+  assert.deepEqual(projectDocker("environment", legacy), legacy);
+  for (const stacks_dir of [null, "/srv/compose", "x".repeat(4096)]) {
+    const data = { ...legacy, stacks_dir };
+    assert.deepEqual(projectDocker("environment", data), data);
+  }
+  for (const stacks_dir of ["", 1, "x".repeat(4097)]) {
+    assert.throws(() =>
+      projectDocker("environment", { ...legacy, stacks_dir }),
+    );
+  }
+});
+
 test("Docker reads filter and re-mask, bound log parameters and never audit output", async (t) => {
   const { api, connect, queries } = await fixture(t);
   await connect();

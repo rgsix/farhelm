@@ -59,6 +59,18 @@
             }
           ]
         },
+        "stacks_dir": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "container_count": {
           "type": "integer",
           "minimum": 0,

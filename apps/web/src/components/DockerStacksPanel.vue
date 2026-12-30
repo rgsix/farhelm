@@ -21,6 +21,7 @@ import StatusBadge from "./StatusBadge.vue";
 const props = defineProps<{
   user: User;
   device?: Device;
+  stacksDir?: string | null;
   refreshVersion?: number;
 }>();
 const emit = defineEmits<{
@@ -431,6 +432,7 @@ function action(row: Stack, operation: ComposeOperation) {
     :history="drawer.history"
     :device="device"
     :initial-device="filter[0]"
+    :stacks-dir="stacksDir"
     :user="user"
     :locked="locked"
     :error="problem"

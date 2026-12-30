@@ -113,7 +113,7 @@ Ctrl-C 停止本次开发服务。数据保留以便重新启动验证。开发�
 
 服务端：FLEET_HOST、FLEET_PORT、FLEET_AGENT_PORT、FLEET_AGENT_PUBLIC_PORT、FLEET_WEB_PROTOCOL、FLEET_DATA_DIR、FLEET_TLS_CERT、FLEET_TLS_KEY、FLEET_ADMIN_USER、FLEET_ADMIN_PASSWORD、FLEET_WEB_DIST。
 
-Agent：FLEET_SERVER_URL（HTTPS origin）、FLEET_CA_CERT、FLEET_STATE_DIR（绝对路径）、FLEET_ENROLLMENT_TOKEN（首次注册）、FLEET_DEVICE_NAME、FLEET_EXECUTION_BACKEND（same-uid 或 disabled）、FLEET_HEARTBEAT_MS。
+Agent：FLEET_SERVER_URL（HTTPS origin）、FLEET_CA_CERT、FLEET_STATE_DIR（绝对路径）、FLEET_STACKS_DIR（可选，Compose 私有根目录的绝对路径，默认 `<FLEET_STATE_DIR>/stacks`，修改后不会自动迁移已有服务栈）、FLEET_ENROLLMENT_TOKEN（首次注册）、FLEET_DEVICE_NAME、FLEET_EXECUTION_BACKEND（same-uid 或 disabled）、FLEET_HEARTBEAT_MS。
 
 身份与 journal 必须成对保留。丢失一方会停止自动恢复，需要人工核对，不能自动生成新身份继续旧任务。注册码只存摘要，一次性使用；原密钥可证明持有权恢复已注册的同一设备。访问 token 短期有效、只进 Authorization 头，撤销会关闭旧连接并拒绝新认证。
 

@@ -136,6 +136,7 @@ function server(overrides: Record<string, unknown> = {}) {
     "/devices/host%201/docker/environment": {
       status: "available",
       socket_mode: "rootless",
+      stacks_dir: "/srv/compose/",
     },
     "/devices/host%201/docker/containers": { items: [] },
     "/device-options": {
@@ -251,6 +252,10 @@ it("filters across devices and deploys with a nonblocking risk preview and a reg
   await flushPromises();
   await wrapper.get('[aria-label="目标设备 测试主机"]').setValue(true);
   await wrapper.get(".fields input").setValue("new-stack");
+  expect(wrapper.get("#stack-config").text()).toContain("FLEET_STACKS_DIR");
+  expect(wrapper.get("#stack-config").text()).toContain(
+    "<FLEET_STATE_DIR>/stacks/<服务栈名>/compose.yaml",
+  );
   const compose = yaml + "    privileged: true\n";
   await wrapper.get("textarea").setValue(compose);
   expect(wrapper.get(".notice-bar.warn").text()).toContain("特权模式");
@@ -302,6 +307,7 @@ it("reuses the stack view on one device, locks its target and validates the name
   ]);
   await click("服务栈");
   expect(request.paths()).toContain(list);
+  expect(wrapper.get("header .mono").text()).toBe("/srv/compose/");
   expect(wrapper.text()).not.toContain("所属设备");
   await click("部署服务栈", ".toolbar");
   expect(wrapper.find(".device-picker").exists()).toBe(false);
@@ -311,6 +317,9 @@ it("reuses the stack view on one device, locks its target and validates the name
   expect(request.writes()).toHaveLength(0);
   expect(wrapper.text()).toContain("小写字母");
   await wrapper.get(".fields input").setValue("demo2");
+  expect(wrapper.get("#stack-config").text()).toContain(
+    "落盘路径：/srv/compose/demo2/compose.yaml",
+  );
   await submit();
   expect(request.writes()[0]).toMatchObject({
     path: list,
@@ -327,6 +336,9 @@ it.each([false, true])(
       await click("服务栈");
     } else await hub();
     await click("编辑 / 部署");
+    expect(wrapper.get("#stack-config").text()).toContain(
+      single ? "/srv/compose/demo/compose.yaml" : "FLEET_STACKS_DIR",
+    );
     expect(wrapper.text()).toContain("保留原密钥");
     expect(wrapper.text()).toContain("请核对挂载");
     expect(wrapper.find('[aria-label="变量值 1"]').exists()).toBe(false);
@@ -573,6 +585,44 @@ it("verifies Compose output and does not offer command cancellation", async () =
   });
   expect(button("请求取消任务")).toBeUndefined();
 });
+it("shares a pending environment read and refreshes the path without blocking stored stacks", async () => {
+  let resolve!: (response: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  const environment = "/devices/host%201/docker/environment";
+  const request = server({
+    [environment]: vi
+      .fn()
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce(
+        Response.json({ status: "not_installed", stacks_dir: "/new" }),
+      )
+      .mockReturnValueOnce(
+        Response.json({ error: "AGENT_OFFLINE" }, { status: 409 }),
+      ),
+  });
+  wrapper = mount(DockerPanel, { props: { device, user: admin }, global });
+  await click("服务栈");
+  await click("编辑 / 部署");
+  expect(wrapper.get("#stack-config").text()).toContain("FLEET_STACKS_DIR");
+  resolve(Response.json({ status: "available", stacks_dir: "/old" }));
+  await flushPromises();
+  expect(request.paths().filter((path) => path === environment)).toHaveLength(
+    1,
+  );
+  expect(wrapper.get("#stack-config").text()).toContain(
+    "/old/demo/compose.yaml",
+  );
+  await click("刷新", "header");
+  expect(wrapper.get("#stack-config").text()).toContain(
+    "/new/demo/compose.yaml",
+  );
+  await click("刷新", "header");
+  expect(wrapper.get("#stack-config").text()).toContain("FLEET_STACKS_DIR");
+  expect(wrapper.text()).not.toContain("/new");
+});
+
 it("opens stored definitions while the device is offline", async () => {
   const request = server({
     "/devices/host%201/docker/environment": () =>
@@ -587,6 +637,7 @@ it("opens stored definitions while the device is offline", async () => {
   await click("服务栈");
   await click("编辑 / 部署");
   expect(wrapper.get<HTMLTextAreaElement>("textarea").element.value).toBe(yaml);
+  expect(wrapper.get("#stack-config").text()).toContain("FLEET_STACKS_DIR");
   expect(request.writes()).toHaveLength(0);
 });
 it("redeploys an unchanged definition without creating a revision and follows progress", async () => {

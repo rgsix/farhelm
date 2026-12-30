@@ -8,6 +8,7 @@ export interface DockerEnvironment {
   engine_version: string | null;
   api_version: string | null;
   compose_version: string | null;
+  stacks_dir?: string | null;
   running_count?: number;
   container_count?: number;
   image_count?: number;

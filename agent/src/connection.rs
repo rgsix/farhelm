@@ -830,7 +830,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                             }
                             "agent.docker.query"=>{
                                 ensure!(docker_reads.len()<4,"docker query overflow");
-                                docker_reads.spawn(crate::docker::reply(envelope.body));
+                                docker_reads.spawn(crate::docker::reply(envelope.body, cfg.stacks_dir.clone()));
                             }
                             "agent.services.query"=>{
                                 ensure!(service_reads.len()<10,"service query overflow");

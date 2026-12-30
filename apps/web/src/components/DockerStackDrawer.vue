@@ -32,6 +32,7 @@ import ComposeDiff from "./ComposeDiff.vue";
 
 const props = defineProps<{
   device?: Device;
+  stacksDir?: string | null;
   initialDevice?: string;
   template?: AppTemplate;
   row?: Stack;
@@ -73,6 +74,12 @@ const name = ref(props.template?.slug ?? ""),
   description = ref(props.template?.description ?? ""),
   note = ref(""),
   yaml = ref(props.template?.compose_yaml ?? "");
+const validName = computed(() => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(name.value));
+const composePath = computed(() => {
+  if (!props.stacksDir) return;
+  const root = props.stacksDir.replace(/\/+$/, "");
+  return `${root}/${validName.value ? name.value : "<服务栈名>"}/compose.yaml`;
+});
 const savedTemplate = ref("");
 const draft = shallowRef<TemplateDraft>();
 const parameters = new Map(props.template?.params.map((p) => [p.key, p]));
@@ -231,7 +238,7 @@ function deploy() {
   const id = deviceId.value;
   if (!id || readOnly.value || (props.row && !detail.value)) return;
   validation.value = "";
-  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name.value)) {
+  if (!validName.value) {
     validation.value =
       "请以小写字母或数字开头，仅使用小写字母、数字、下划线和短横线。";
     return;
@@ -385,6 +392,16 @@ function indent(event: KeyboardEvent) {
                 :readonly="readOnly"
             /></label>
           </div>
+          <p v-if="composePath" class="meta">
+            落盘路径：<span class="mono">{{ composePath }}</span>
+          </p>
+          <p v-else class="meta">
+            位于目标设备 Agent 的
+            <span class="mono">FLEET_STACKS_DIR</span>（默认
+            <span class="mono"
+              >&lt;FLEET_STATE_DIR&gt;/stacks/&lt;服务栈名&gt;/compose.yaml</span
+            >）
+          </p>
           <section>
             <div class="row-actions">
               <label for="compose-yaml">Compose YAML</label

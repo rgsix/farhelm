@@ -805,7 +805,10 @@ mod tests {
         assert_eq!(vault::reconcile_vault(&state)?, 1);
         let vault = Vault::open(&state, &scope)?;
         assert_eq!(fs::read(vault.path.join(vault.object(id)?))?, b"original");
-        let root = Root::get(&json!({"root":p.join("data"),"kind":"probe"}), &state)?;
+        let root = Root::get(
+            &json!({"root":p.join("data"),"kind":"probe"}),
+            &Config::for_test(&state),
+        )?;
         let (files, _lease) = Files::new(&j);
         let err = files
             .mutate(&root, &vault, &cmd, "test", || Ok(()))
@@ -823,7 +826,10 @@ mod tests {
         let vault = Vault::open(&state, &Uuid::new_v4().to_string())?;
         let j = Journal::open(&state.join("journal"))?;
         let (files, lease) = Files::new(&j);
-        let root = Root::get(&json!({"root":root,"kind":"probe"}), &state)?;
+        let root = Root::get(
+            &json!({"root":root,"kind":"probe"}),
+            &Config::for_test(&state),
+        )?;
         Ok((root, vault, files, lease))
     }
     fn msg(r: &Root, s: &Vault, p: Value) -> Result<Value> {

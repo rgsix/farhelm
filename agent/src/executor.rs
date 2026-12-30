@@ -536,6 +536,7 @@ mod execution_tests {
             connect_ip: None,
             server: url::Url::parse("https://localhost:8443").unwrap(),
             state: d.path().into(),
+            stacks_dir: d.path().join("stacks"),
             ca_pem: None,
             enrollment_token: None,
             name: "test".into(),

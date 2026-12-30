@@ -43,6 +43,7 @@ const tabs = (
 ).map((id) => ({ id, label: dockerKinds[id] }));
 const tab = ref("containers");
 const env = ref<DockerEnvironment>();
+let environmentRequest: Promise<DockerEnvironment> | undefined;
 const notice = ref("");
 const error = ref("");
 const loading = ref(false);
@@ -105,15 +106,21 @@ watch(
         notice.value = sshHint;
         return;
       }
-      if (page === "stacks") return;
+      // Stored stacks remain usable offline. Share an in-flight probe on tab changes.
+      if (page === "stacks" && version === previous && !environmentRequest)
+        return;
       if (version !== previous || env.value?.status !== "available")
         env.value = undefined;
       if (!env.value) {
-        const data = await api.request<DockerEnvironment>(
-          base + "/environment",
-        );
+        environmentRequest ??= api
+          .request<DockerEnvironment>(base + "/environment")
+          .finally(() => {
+            environmentRequest = undefined;
+          });
+        const data = await environmentRequest;
         if (!current) return;
         env.value = data;
+        if (page === "stacks") return;
         if (data.status !== "available") {
           notice.value = environmentHints[data.status];
           return;
@@ -136,7 +143,7 @@ watch(
         if (current) volumes.value = data.items;
       }
     } catch (e) {
-      if (!current) return;
+      if (!current || page === "stacks") return;
       if (env.value?.status === "available") error.value = dockerError(e);
       else notice.value = dockerError(e);
     } finally {
@@ -182,6 +189,12 @@ function remove() {
           >镜像 <strong>{{ env.image_count ?? "—" }}</strong></span
         >
       </template>
+      <span v-if="env"
+        >Compose 目录
+        <strong class="mono">{{
+          env.stacks_dir ?? "默认（Agent 状态目录/stacks）"
+        }}</strong></span
+      >
       <button
         v-if="device.connection_kind !== 'ssh'"
         class="button secondary small"
@@ -236,6 +249,7 @@ function remove() {
       :user="user"
       :key="JSON.stringify([user.permissions, user.device_scope, user.role])"
       :refresh-version="revision"
+      :stacks-dir="env?.stacks_dir"
       @task="emit('task', $event)"
     />
     <template v-else-if="env?.status === 'available'">

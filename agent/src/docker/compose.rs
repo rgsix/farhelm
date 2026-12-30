@@ -355,7 +355,7 @@ fn failed() -> Value {
 }
 
 async fn execute(
-    state: &Path,
+    cfg: &Config,
     t: &ComposeTask,
     bundle: Option<Bundle>,
     journal: &Journal,
@@ -369,8 +369,15 @@ async fn execute(
         .find(|e| e.path.exists())
         .map(|e| e.path)
         .unwrap_or_else(|| PathBuf::from("/var/run/docker.sock"));
-    let root = state.join("stacks");
-    directory(&root)?;
+    let root = &cfg.stacks_dir;
+    // A symlink in a custom parent must not redirect writes outside the protected tree.
+    if let Some(parent) = root.parent().filter(|p| *p != cfg.state) {
+        ensure!(
+            parent.canonicalize()? == parent,
+            "FLEET_STACKS_DIR must not traverse symlinks"
+        );
+    }
+    directory(root)?;
     let dir = root.join(&t.stack_name);
     if bundle.is_some() {
         directory(&dir)?;
@@ -379,7 +386,7 @@ async fn execute(
     }
     let lock = File::open(&dir)?;
     fs2::FileExt::try_lock_exclusive(&lock)?;
-    let spool = state.join("artifacts");
+    let spool = cfg.state.join("artifacts");
     let stdout = spool.join(format!("{}.stdout", t.task_id));
     let stderr = spool.join(format!("{}.stderr", t.task_id));
     let mut out = create_capture(&stdout)?;
@@ -388,7 +395,7 @@ async fn execute(
     journal.compose_artifacts(&t.task_id, &stdout, &stderr)?;
     let mut mask = Vec::new();
     let auth = if let Some(b) = bundle {
-        let auth = auth_dir(state, &b.registries, &mut mask)?;
+        let auth = auth_dir(&cfg.state, &b.registries, &mut mask)?;
         atomic(&dir, ".env", dotenv(&b.env).as_bytes())?;
         atomic(&dir, "compose.yaml", b.compose_yaml.as_bytes())?;
         mask.extend(b.env.into_iter().map(|e| e.value));
@@ -438,7 +445,7 @@ async fn execute(
     }
     drop(auth);
     if code == Some(0) && t.remove_files {
-        validate_private_dir(&root)?;
+        validate_private_dir(root)?;
         validate_private_dir(&dir)?;
         // Relative bind mounts may contain application data. Only unlink
         // files managed by this Agent and remove the directory if empty.
@@ -449,7 +456,7 @@ async fn execute(
             Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
             result => result?,
         }
-        sync_dir(&root)?;
+        sync_dir(root)?;
     }
     masked(&mut output, &mask);
     masked(&mut errors, &mask);
@@ -506,7 +513,7 @@ pub(crate) fn assign(
             if now_ms() >= t.expires_at {
                 return failed();
             }
-            execute(&cfg.state, &t, bundle, &journal, start, Path::new("docker"))
+            execute(&cfg, &t, bundle, &journal, start, Path::new("docker"))
                 .await
                 .unwrap_or_else(|_| unknown(start))
         };
@@ -550,14 +557,15 @@ mod tests {
             .unwrap()
             .unwrap()
     }
-    fn fixture(script: &str) -> (tempfile::TempDir, Journal, PathBuf) {
+    fn fixture(script: &str) -> (tempfile::TempDir, Config, Journal, PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let j = Journal::open(&root.path().join("journal")).unwrap();
         directory(&root.path().join("artifacts")).unwrap();
         let docker = root.path().join("docker-test");
         fs::write(&docker, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
         fs::set_permissions(&docker, fs::Permissions::from_mode(0o700)).unwrap();
-        (root, j, docker)
+        let cfg = Config::for_test(root.path());
+        (root, cfg, j, docker)
     }
     #[test]
     fn validation_and_recovery_never_journal_or_repeat_the_bundle() {
@@ -613,7 +621,7 @@ mod tests {
     }
     #[tokio::test]
     async fn private_files_fixed_argv_combined_capture_limit_and_successful_down() {
-        let (root, j, docker) = fixture(
+        let (root, cfg, j, docker) = fixture(
             r#"
 echo "$*" >> ../../calls
 if [ "$6" != down ]; then
@@ -627,7 +635,7 @@ printf 'errors' >&2"#,
         let mut t = task();
         t.operation = "pull_up".into();
         t.max_output_bytes = 28;
-        let result = execute(root.path(), &t, Some(bundle()), &j, begin(&j, &t), &docker)
+        let result = execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         assert_eq!(result["status"], "SUCCEEDED");
@@ -668,7 +676,7 @@ printf 'errors' >&2"#,
         t.task_id = Uuid::new_v4().to_string();
         t.remove_files = true;
         t.remove_volumes = true;
-        let result = execute(root.path(), &t, None, &j, begin(&j, &t), &docker)
+        let result = execute(&cfg, &t, None, &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         assert_eq!(result["status"], "SUCCEEDED");
@@ -676,11 +684,56 @@ printf 'errors' >&2"#,
         assert_eq!(fs::read_to_string(root.path().join("calls")).unwrap(),"compose -p orders-api -f compose.yaml pull\ncompose -p orders-api -f compose.yaml up -d --remove-orphans\ncompose -p orders-api -f compose.yaml down -v\n");
     }
     #[tokio::test]
+    async fn custom_root_keeps_captures_and_auth_in_state_and_rejects_symlinks() {
+        let (state, mut cfg, j, docker) = fixture("test -f compose.yaml && test -f .env");
+        let storage = tempfile::tempdir().unwrap();
+        cfg.stacks_dir = storage.path().join("custom");
+        let mut t = task();
+        let result = execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
+            .await
+            .unwrap();
+        assert_eq!(result["status"], "SUCCEEDED");
+        let dir = cfg.stacks_dir.join(&t.stack_name);
+        assert_eq!(
+            fs::read_to_string(dir.join("compose.yaml")).unwrap(),
+            bundle().compose_yaml
+        );
+        assert!(dir.join(".env").is_file());
+        assert!(!state.path().join("stacks").exists());
+        assert!(state.path().join("compose-auth").is_dir());
+        let stdout = j.artifacts(&t.task_id).unwrap().0.unwrap();
+        assert!(Path::new(&stdout).starts_with(state.path().join("artifacts")));
+
+        t.task_id = Uuid::new_v4().to_string();
+        t.operation = "down".into();
+        t.remove_files = true;
+        execute(&cfg, &t, None, &j, begin(&j, &t), &docker)
+            .await
+            .unwrap();
+        assert!(!dir.exists());
+
+        let link = storage.path().join("link");
+        symlink(&cfg.stacks_dir, &link).unwrap();
+        for path in [link.join("nested"), link] {
+            cfg.stacks_dir = path;
+            let mut t = task();
+            t.task_id = Uuid::new_v4().to_string();
+            assert!(
+                execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(!dir.exists());
+        assert!(!storage.path().join("custom/nested").exists());
+    }
+
+    #[tokio::test]
     async fn failed_pull_stops_before_up_and_failed_down_preserves_files() {
-        let (root, j, docker) = fixture("echo \"$6\" >> ../../calls; exit 2");
+        let (root, cfg, j, docker) = fixture("echo \"$6\" >> ../../calls; exit 2");
         let mut t = task();
         t.operation = "pull_up".into();
-        let result = execute(root.path(), &t, Some(bundle()), &j, begin(&j, &t), &docker)
+        let result = execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         assert_eq!(result["status"], "FAILED");
@@ -688,7 +741,7 @@ printf 'errors' >&2"#,
         t.operation = "down".into();
         t.remove_files = true;
         assert_eq!(steps(&t), vec![vec!["down"]]);
-        let result = execute(root.path(), &t, None, &j, begin(&j, &t), &docker)
+        let result = execute(&cfg, &t, None, &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         assert_eq!(result["status"], "FAILED");
@@ -707,9 +760,9 @@ printf 'errors' >&2"#,
             }]),
             "K=\"a\\n\\\"$$USER\\\\\"\n"
         );
-        let (root, j, docker) = fixture("exit 0");
+        let (root, cfg, j, docker) = fixture("exit 0");
         let mut t = task();
-        execute(root.path(), &t, Some(bundle()), &j, begin(&j, &t), &docker)
+        execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         let dir = root.path().join("stacks/orders-api");
@@ -717,7 +770,7 @@ printf 'errors' >&2"#,
         t.operation = "down".into();
         t.remove_files = true;
         t.task_id = Uuid::new_v4().to_string();
-        execute(root.path(), &t, None, &j, begin(&j, &t), &docker)
+        execute(&cfg, &t, None, &j, begin(&j, &t), &docker)
             .await
             .unwrap();
         assert_eq!(fs::read_to_string(dir.join("data")).unwrap(), "keep");
@@ -725,11 +778,11 @@ printf 'errors' >&2"#,
     }
     #[tokio::test]
     async fn timeout_drops_auth_and_symlinked_stack_cannot_escape() {
-        let (root, j, docker) = fixture("sleep 60");
+        let (root, cfg, j, docker) = fixture("sleep 60");
         let mut t = task();
         let result = timeout(
             Duration::from_millis(250),
-            execute(root.path(), &t, Some(bundle()), &j, begin(&j, &t), &docker),
+            execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker),
         )
         .await;
         assert!(result.is_err());
@@ -744,7 +797,7 @@ printf 'errors' >&2"#,
         t.task_id = Uuid::new_v4().to_string();
         t.stack_name = "other".into();
         assert!(
-            execute(root.path(), &t, Some(bundle()), &j, begin(&j, &t), &docker)
+            execute(&cfg, &t, Some(bundle()), &j, begin(&j, &t), &docker)
                 .await
                 .is_err()
         );

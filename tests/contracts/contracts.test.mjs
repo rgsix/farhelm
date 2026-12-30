@@ -417,6 +417,27 @@ test("file stage discard is scoped and carries no content or plan", () => {
   assert.equal(valid(q), false);
 });
 
+test("Docker environment supports old and new Agent stack paths on both transports", () => {
+  const result = read("fixtures/valid/docker-result.json");
+  const { v, device_id, ...data } = read("fixtures/valid/docker-response.json");
+  data.status = "not_installed";
+  data.socket_mode = data.engine_version = data.api_version = null;
+  result.body.data = data;
+  for (const [stacks_dir, valid] of [
+    [undefined, true],
+    [null, true],
+    ["/srv/stacks", true],
+    ["", false],
+    [42, false],
+    ["x".repeat(4097), false],
+  ]) {
+    if (stacks_dir === undefined) delete data.stacks_dir;
+    else data.stacks_dir = stacks_dir;
+    assert.equal(validate("docker-result", result), valid);
+    assert.equal(validate("docker-response", { v, device_id, ...data }), valid);
+  }
+});
+
 test("Docker controls bind force and the container to the immutable digest", () => {
   const task = read("fixtures/valid/docker-control.json");
   assertValid("task", task);

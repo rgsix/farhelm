@@ -200,6 +200,18 @@ it("routes Docker under runtime and enforces read permission, device scope and r
   expect(wrapper.emitted("navigate")?.at(-1)).toEqual(["files"]);
 });
 
+it.each([undefined, null])(
+  "shows the default Compose directory for a legacy Agent (%s)",
+  async (stacks_dir) => {
+    server({ environment: { ...env, stacks_dir } });
+    await open();
+    expect(wrapper.get("header").text()).toContain("Compose 目录");
+    expect(wrapper.get("header .mono").text()).toBe(
+      "默认（Agent 状态目录/stacks）",
+    );
+  },
+);
+
 it.each([
   ["not_installed", "未检测到 Docker"],
   ["permission_denied", "套接字权限"],
@@ -207,9 +219,12 @@ it.each([
 ])(
   "handles environment %s without querying containers",
   async (status, hint) => {
-    const request = server({ environment: { status, socket_mode: null } });
+    const request = server({
+      environment: { status, socket_mode: null, stacks_dir: "/srv/compose" },
+    });
     await open();
     expect(wrapper.text()).toContain(hint);
+    expect(wrapper.get("header .mono").text()).toBe("/srv/compose");
     expect(request).toHaveBeenCalledTimes(1);
   },
 );

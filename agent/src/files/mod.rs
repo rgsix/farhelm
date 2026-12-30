@@ -157,15 +157,16 @@ struct Root {
     path: String,
 }
 impl Root {
-    fn get(v: &Value, state: &Path) -> Result<Self> {
+    fn get(v: &Value, cfg: &Config) -> Result<Self> {
         let s = param(v, "root")?;
         let p = Path::new(s);
         ensure!(s.starts_with('/') && s.len() > 1, "FILE_PROTECTED");
         validate(&s[1..])?;
-        let state = state.canonicalize()?;
+        let state = cfg.state.canonicalize()?;
         let vault = vault::location(&state);
         for blocked in [
             vault.as_path(),
+            cfg.stacks_dir.as_path(),
             state.as_path(),
             Path::new("/proc"),
             Path::new("/sys"),
@@ -438,15 +439,15 @@ impl Files {
         &self,
         v: Value,
         input: Option<Vec<u8>>,
-        state: &Path,
+        cfg: &Config,
         device: &str,
-        write: bool,
         confirm: impl FnOnce() -> Result<()>,
     ) -> Result<(Value, Option<Vec<u8>>)> {
         ensure!(
             supported() && self.alive.load(Ordering::Acquire),
             "FILE_UNSUPPORTED"
         );
+        let write = cfg.execution_enabled;
         let kind = param(&v, "kind")?;
         if matches!(kind, "block" | "commit" | "cancel") {
             return self.streams.lock().unwrap().step(&v, input, &self.alive);
@@ -456,13 +457,13 @@ impl Files {
             self.stages.lock().unwrap().discard(&v)?;
             return Ok((json!({"cancelled":true}), None));
         }
-        let root = Root::get(&v, state)?;
+        let root = Root::get(&v, cfg)?;
         if matches!(
             kind,
             "stage" | "prepare" | "apply" | "catalog" | "archive" | "storage"
         ) {
             ensure!(write, "FILE_UNSUPPORTED");
-            return self.change(&root, &v, input, state, device, confirm);
+            return self.change(&root, &v, input, &cfg.state, device, confirm);
         }
         let path = param(&v, "path")?;
         let result = match kind {
@@ -537,14 +538,7 @@ impl Files {
                     Ok(())
                 })
             };
-            self.execute(
-                body,
-                input,
-                &cfg.state,
-                &access.device_id,
-                cfg.execution_enabled,
-                confirm,
-            )
+            self.execute(body, input, &cfg, &access.device_id, confirm)
         })
         .await??;
         if let Some(bytes) = output {
@@ -593,18 +587,39 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     #[test]
+    fn custom_compose_storage_is_protected_even_before_first_deploy() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut cfg = Config::for_test(&tmp.path().join("state"));
+        fs::create_dir(&cfg.state)?;
+        let parent = tmp.path().join("storage");
+        fs::create_dir(&parent)?;
+        cfg.stacks_dir = parent.join("stacks");
+        for root in [&parent, &cfg.stacks_dir, &cfg.stacks_dir.join("demo")] {
+            let result = Root::get(&json!({"root":root,"kind":"probe"}), &cfg);
+            assert_eq!(result.err().unwrap().to_string(), "FILE_PROTECTED");
+        }
+        let sibling = parent.join("stacks-other");
+        fs::create_dir(&sibling)?;
+        Root::get(&json!({"root":sibling,"kind":"probe"}), &cfg)?;
+        Ok(())
+    }
+
+    #[test]
     fn boundaries() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().join("files");
         fs::create_dir(&root)?;
         let r = Root::get(
             &json!({"root":root,"kind":"probe"}),
-            tmp.path().join(".").parent().unwrap().join("..").as_path(),
+            &Config::for_test(tmp.path().join(".").parent().unwrap().join("..").as_path()),
         );
         assert!(r.is_err());
         let state = tmp.path().join("private");
         fs::create_dir(&state)?;
-        let r = Root::get(&json!({"root":root,"kind":"probe"}), &state)?;
+        let r = Root::get(
+            &json!({"root":root,"kind":"probe"}),
+            &Config::for_test(&state),
+        )?;
         for p in [
             "..",
             "/root",
