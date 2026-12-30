@@ -633,6 +633,12 @@ export class Store {
         ),
       ),
     );
+    this.db.exec(
+      readFileSync(
+        new URL("../migrations/065_alert_activity_counts.sql", import.meta.url),
+        "utf8",
+      ),
+    );
     this.instance = (
       this.db
         .prepare("SELECT value FROM meta WHERE key='server_instance'")

@@ -551,3 +551,33 @@ test("upgrading a pre-index database backfills events once and tracks notificati
     0,
   );
 });
+
+test("global event counts follow live kind grants, revocations and visibility changes", async (t) => {
+  const { e, call, reader, admin, use } = apiSetup(t);
+  const counts = async (expected: number) => {
+    const history = await call("/alerts/overview?range=7d");
+    assert.equal(
+      history.buckets.reduce(
+        (sum: number, b: { opened: number }) => sum + b.opened,
+        0,
+      ),
+      expected,
+    );
+    assert.equal(history.recent.length, expected);
+    assert.equal((await call("/notifications")).unread, expected);
+  };
+  await counts(2);
+  use({ ...reader, device_scope: "*" });
+  await counts(1);
+  e.store.db.exec("UPDATE devices SET revoked_at=1 WHERE id='one'");
+  await counts(0);
+  use(admin);
+  await counts(0);
+  e.store.db.exec("UPDATE devices SET revoked_at=NULL WHERE id='one'");
+  await counts(2);
+  use({ ...admin, device_scope: [] });
+  await counts(0);
+  use(admin);
+  e.store.db.exec("DELETE FROM devices WHERE id='one'");
+  await counts(0);
+});

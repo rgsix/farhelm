@@ -82,6 +82,24 @@ export function registerAlertApi(
 ) {
   const engine = sources.engine,
     { store, db } = engine;
+  function activityScope(u: User) {
+    // Activity comes from events with a cascading FK chain to devices.
+    // Recheck revocation and kind grants for every request. Any revoked or
+    // scoped fleet keeps the explicit visible-device predicate.
+    if (
+      u.device_scope === "*" &&
+      !db
+        .prepare("SELECT 1 FROM devices WHERE revoked_at IS NOT NULL LIMIT 1")
+        .get()
+    ) {
+      return {
+        sql: "x.kind IN (SELECT value FROM json_each(?))",
+        args: [JSON.stringify(permittedKinds(u))],
+        global: true,
+      };
+    }
+    return { ...activityFilter(u), global: false };
+  }
   function auth(
     req: FastifyRequest,
     reply: FastifyReply,
@@ -300,7 +318,7 @@ export function registerAlertApi(
         )
         .get(...args, today)?.n,
     );
-    const activity = activityFilter(u);
+    const activity = activityScope(u);
     const events =
       " FROM alert_activity x WHERE " + activity.sql + " AND x.at>=?";
     const buckets = Array.from({ length: days === 1 ? 24 : days }, (_, i) => ({
@@ -308,16 +326,30 @@ export function registerAlertApi(
       opened: 0,
       recovered: 0,
     }));
-    for (const p of db
-      .prepare(
-        "SELECT CAST((x.at-?)/? AS INTEGER) i,x.event,COUNT(*) n" +
+    if (activity.global) {
+      const count = db.prepare(
+        "SELECT count(*) n" +
           events +
-          " AND x.event IN ('opened','recovered') GROUP BY i,x.event",
-      )
-      .all(from, step, ...activity.args, from)) {
-      const bucket = buckets[Math.min(buckets.length - 1, Number(p.i))];
-      if (bucket) bucket[p.event as "opened" | "recovered"] = Number(p.n);
-    }
+          " AND x.event IN ('opened','recovered') AND x.event=? AND x.at<?",
+      );
+      for (const bucket of buckets) {
+        for (const event of ["opened", "recovered"] as const) {
+          bucket[event] = Number(
+            count.get(...activity.args, bucket.at, event, bucket.at + step)?.n,
+          );
+        }
+      }
+    } else
+      for (const p of db
+        .prepare(
+          "SELECT CAST((x.at-?)/? AS INTEGER) i,x.event,COUNT(*) n" +
+            events +
+            " AND x.event IN ('opened','recovered') GROUP BY i,x.event",
+        )
+        .all(from, step, ...activity.args, from)) {
+        const bucket = buckets[Math.min(buckets.length - 1, Number(p.i))];
+        if (bucket) bucket[p.event as "opened" | "recovered"] = Number(p.n);
+      }
     const kinds = db
       .prepare(
         "SELECT a.kind,COUNT(*) n" +
@@ -385,7 +417,7 @@ export function registerAlertApi(
     const source =
       " FROM alert_notifications n JOIN alert_events e ON e.id=n.id JOIN alerts a ON a.id=e.alert_id JOIN devices d ON d.id=a.device_id LEFT JOIN alert_notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE " +
       sql;
-    const activity = activityFilter(u);
+    const activity = activityScope(u);
     const stats = db
       .prepare(
         "SELECT COUNT(*) total,COALESCE(MAX(x.id),0) cursor FROM alert_activity x WHERE x.notified=1 AND " +
