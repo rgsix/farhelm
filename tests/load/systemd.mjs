@@ -154,10 +154,17 @@ export async function monitorService(ctx, id) {
       );
       stats.markers++;
     }
-    stats.timings = timings.read();
   }
-  ctx.tick = (round) =>
-    Promise.all([tick(round), round % 6 === 0 && probe(round)]);
+  ctx.tick = async (round) => {
+    const jobs = [tick(round)];
+    if (round % 6 === 0) jobs.push(probe(round));
+    try {
+      await Promise.all(jobs);
+    } finally {
+      await Promise.allSettled(jobs);
+      stats.timings = timings.read();
+    }
+  };
   ctx.verify = async () => {
     await verify();
     if ((await call(base + "/alerts?kind=service_gap&history=1")).total)

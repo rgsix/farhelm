@@ -171,13 +171,39 @@ function raw(
         res.on("data", (b) => chunks.push(b));
         res.on("error", reject);
         res.on("end", () => {
-          if (res.statusCode !== 200)
+          if (res.statusCode !== 200) {
+            // Store only known error identifiers. Never record arbitrary response
+            // bodies, routes or device-specific details in shared load reports.
+            let serviceError;
+            if (res.statusCode === 409) {
+              try {
+                const code = JSON.parse(Buffer.concat(chunks).toString()).error;
+                if (
+                  [
+                    "SERVICE_LOG_UNAVAILABLE",
+                    "SERVICE_CURSOR_EXPIRED",
+                    "SERVICE_READ_FAILED",
+                    "SERVICE_LOG_DENIED",
+                    "SERVICE_BUSY",
+                    "SERVICE_CHANGED",
+                    "SERVICE_PROTECTED",
+                    "AGENT_OFFLINE",
+                    "DEVICE_OFFLINE",
+                  ].includes(code)
+                )
+                  serviceError = code;
+              } catch {
+                // Keep the HTTP status even for non-JSON responses.
+              }
+            }
             return reject(
               Object.assign(Error("HTTP " + res.statusCode), {
                 status: res.statusCode,
+                serviceError,
                 retryAfter: Number(res.headers["retry-after"]),
               }),
             );
+          }
           try {
             const body = Buffer.concat(chunks);
             resolve(
@@ -370,7 +396,14 @@ try {
       observer(i),
     );
     if (ctx.tick) work.push(ctx.tick(round));
-    await Promise.all(work);
+    try {
+      await Promise.all(work);
+    } catch (error) {
+      // Finish in-flight observers before teardown can reset their sockets.
+      await Promise.allSettled(work);
+      sample();
+      throw error;
+    }
     if (real && scenario !== "baseline" && round % 6 === 0) {
       const result = await measure("command", () =>
         call(
@@ -499,7 +532,11 @@ try {
   if (report.state !== "completed") process.exitCode = 1;
 } catch (e) {
   report.state = "failed";
-  problem(e.status ? "HTTP " + e.status : (e.code ?? e.name));
+  problem(
+    e.status
+      ? ["HTTP", e.status, e.serviceError].filter(Boolean).join(" ")
+      : (e.code ?? e.name),
+  );
   process.exitCode = 1;
   console.error(
     e.name,
