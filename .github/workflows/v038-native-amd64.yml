@@ -1,0 +1,111 @@
+name: v0.3.8 native AMD64 acceptance
+
+on:
+  push:
+    branches: [acceptance/v0.3.8-native-amd64]
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE: 016cf68fff38dcd41486d9add191fe6c3bb1e695
+  AGENT_SHA256: b6f84a0ccae9f5a31d3def9b2ca37dbfd1b28d6916fdfd96350d8cb28a02e5a6
+
+jobs:
+  candidate:
+    name: Candidate ELF, tasks, PTY and OpenSSH
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify host and candidate source
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS/$RUNNER_ARCH/$(uname -m)" = Linux/X64/x86_64
+          test "$(id -u)" -ne 0
+          git merge-base --is-ancestor "$CANDIDATE" HEAD
+          git diff --exit-code "$CANDIDATE" HEAD -- . ':(exclude).github'
+          uname -srmo
+          grep PRETTY_NAME /etc/os-release
+          lscpu | grep -E 'Architecture:|Vendor ID:|Model name:|Hypervisor vendor:'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.21.0
+          architecture: x64
+          package-manager-cache: false
+      - name: Verify the exact package used in Ubuntu rollback tests
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/candidate"
+          mkdir -p "$dist"
+          file=farhelm-agent-linux-x86_64
+          xz -dc ".github/fixtures/v0.3.8/$file.xz" > "$dist/$file"
+          cp ".github/fixtures/v0.3.8/$file.json" "$dist/"
+          printf '%s  %s\n' "$AGENT_SHA256" "$dist/$file" | sha256sum -c -
+          jq -e --arg sha "$AGENT_SHA256" '.version == "0.3.8" and .arch == "x86_64" and .sha256 == $sha' "$dist/$file.json"
+          chmod 755 "$dist/$file"
+          echo "FLEET_AGENT_DIST_DIR=$dist" >> "$GITHUB_ENV"
+      - name: Build platform from locked dependencies
+        env:
+          npm_config_replace_registry_host: always
+          npm_config_registry: https://registry.npmjs.org
+        run: |
+          npm --prefix apps/server ci --no-audit --no-fund
+          npm --prefix tests/contracts ci --no-audit --no-fund
+          npm --prefix apps/server run build
+      - name: Test the non-root release Agent
+        run: |
+          set -euo pipefail
+          node tests/deployment/agent-release.mjs x86_64
+          report=.test-output/release-agent-x86_64.json
+          jq -e --arg sha "$AGENT_SHA256" '
+            .non_root and .arch == "x86_64" and .agent.sha256 == $sha and
+            .task_tests == 25 and .terminal_checks == 7
+          ' "$report"
+          jq --arg source "$CANDIDATE" --arg commit "$GITHUB_SHA" \
+             --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+             --arg environment "$RUNNER_ENVIRONMENT" --arg arch "$RUNNER_ARCH" \
+             --arg cpu "$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)" \
+             '. + {source: $source, workflow_commit: $commit, run: $run,
+                   runner: $environment, runner_arch: $arch, cpu: $cpu}' \
+             "$report" | tee native-amd64.json
+          {
+            echo '### v0.3.8 native x86_64 on Ubuntu 24.04'
+            echo '```json'
+            cat native-amd64.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: v0.3.8-native-amd64
+          path: native-amd64.json
+          if-no-files-found: error
+          retention-days: 14
+
+  rust:
+    name: Native Rust unit and contract tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run locked tests as a non-root user
+        env:
+          RUST_TEST_THREADS: '1'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS/$RUNNER_ARCH/$(uname -m)" = Linux/X64/x86_64
+          test "$(id -u)" -ne 0
+          rustc -vV
+          rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
+          cargo test --manifest-path agent/Cargo.toml --locked | tee "$RUNNER_TEMP/rust-tests.log"
+          grep -F 'test result: ok. 107 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/rust-tests.log"
+          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/rust-tests.log"
+          grep '^test result:' "$RUNNER_TEMP/rust-tests.log" >> "$GITHUB_STEP_SUMMARY"
