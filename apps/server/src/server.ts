@@ -82,6 +82,8 @@ import { validateServiceOutcome } from "./service-control.js";
 import { FileSession } from "./file-session.js";
 import { registerFiles } from "./files.js";
 import { validateFileOutcome } from "./file-transfers.js";
+import { registerDocker, validateDockerOutcome } from "./docker.js";
+import { DockerSession } from "./docker-session.js";
 import { registerServices } from "./services.js";
 import { SshNetwork } from "./ssh-network.js";
 import { SshProcesses } from "./ssh-processes.js";
@@ -175,6 +177,7 @@ interface Connection {
   health: boolean;
   disk: boolean;
   files?: FileSession;
+  docker?: DockerSession;
   services?: ServiceSession;
   diagnostics?: DiagnosticSession;
   netSockets?: SocketSession;
@@ -1979,6 +1982,36 @@ export async function buildServer(config: ServerConfig) {
       return { ...actor, session: fileSession(actor.id) };
     },
   });
+  const dockerControl = registerDocker(app, {
+    store,
+    rate,
+    availableStorage,
+    access(req, permission) {
+      const user = permitted(req, permission);
+      if (!hasPermission(user, "devices.read") || user.api_token_id)
+        fail(403, "PERMISSION_DENIED");
+      const id = str((req.params as any).id, 1, 128);
+      requireScope(user, id);
+      const device = requireDevice(id);
+      if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+      if (device.connection_kind === "ssh") fail(409, "DOCKER_AGENT_REQUIRED");
+      return { id, user };
+    },
+    session(id, manage) {
+      const c = connections.get(id);
+      if (
+        !c?.ready ||
+        !live(c) ||
+        Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+        !networkRoutes.allowed(id)
+      )
+        fail(409, "AGENT_OFFLINE");
+      if (!c.docker || !(manage ? c.docker.manage : c.docker.read))
+        fail(409, "DOCKER_AGENT_UPDATE_REQUIRED");
+      if (manage && upgrades.active(id)) fail(409, "DOCKER_BUSY");
+      return c.docker;
+    },
+  });
   const serviceControl = registerServices(app, {
     sshRead: (id, q) => deviceConnections.readSnapshot(id, q),
     upgrading: (id) => !!upgrades.active(id),
@@ -3003,6 +3036,8 @@ export async function buildServer(config: ServerConfig) {
     requireScope(user, row.device_id);
     if (user.role !== "admin" && row.actor_id !== user.id)
       fail(403, "TASK_OWNER_REQUIRED");
+    if (JSON.parse(row.task_json).action === "docker.container")
+      fail(409, "DOCKER_TASK_NOT_CANCELLABLE");
     if (JSON.parse(row.task_json).action === "process.signal")
       fail(409, "PROCESS_TASK_NOT_CANCELLABLE");
     if (JSON.parse(row.task_json).action !== "exec")
@@ -3168,6 +3203,7 @@ export async function buildServer(config: ServerConfig) {
     const payload = object(b.payload);
     if (b.kind !== "finished") keys(payload, []);
     else if ("file_result" in payload) validateFileOutcome(payload);
+    else if ("docker_result" in payload) validateDockerOutcome(payload);
     else if ("service_result" in payload) validateServiceOutcome(payload);
     else if ("outcome" in payload) validateOutcome(payload);
     else {
@@ -3269,17 +3305,21 @@ export async function buildServer(config: ServerConfig) {
       const action = JSON.parse(row.task_json).action,
         isSignal = action === "process.signal",
         isFile = typeof action === "string" && action.startsWith("file."),
+        isDocker = action === "docker.container",
         isService = action === "service.control";
       if (
         event.kind === "finished" &&
         (isFile !== "file_result" in event.payload ||
           isSignal !== "outcome" in event.payload ||
+          isDocker !== "docker_result" in event.payload ||
           isService !== "service_result" in event.payload)
       )
         fail(409, "TASK_RESULT_MISMATCH");
       if (event.kind === "finished" && isFile) {
         if (previousStatus !== "RUNNING") fail(409, "FILE_WITHOUT_START");
         fileControl.completed(row.id, String(event.payload.status));
+      } else if (event.kind === "finished" && isDocker) {
+        if (previousStatus !== "RUNNING") fail(409, "DOCKER_WITHOUT_START");
       } else if (event.kind === "finished" && isService) {
         if (previousStatus !== "RUNNING") fail(409, "SERVICE_WITHOUT_START");
         serviceControl.completed(row.id, String(event.payload.service_result));
@@ -3436,6 +3476,15 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-file-changes"] === "v1",
               )
             : undefined,
+        docker:
+          req.headers["x-farhelm-docker-read"] === "v1" ||
+          req.headers["x-farhelm-docker-manage"] === "v1"
+            ? new DockerSession(
+                (type, body) => send(c, type, body),
+                req.headers["x-farhelm-docker-read"] === "v1",
+                req.headers["x-farhelm-docker-manage"] === "v1",
+              )
+            : undefined,
         services:
           req.headers["x-farhelm-services"] === "v1"
             ? new ServiceSession(
@@ -3518,6 +3567,7 @@ export async function buildServer(config: ServerConfig) {
         if (old.processes) processControl.close(old.processes);
         if (old.services) serviceControl.close(old.services);
         old.files?.close();
+        if (old.docker) dockerControl.close(old.docker);
         old.services?.close();
         old.diagnostics?.close();
         old.netSockets?.close();
@@ -3533,6 +3583,7 @@ export async function buildServer(config: ServerConfig) {
         if (c.processes) processControl.close(c.processes);
         if (c.services) serviceControl.close(c.services);
         c.files?.close();
+        if (c.docker) dockerControl.close(c.docker);
         c.services?.close();
         c.diagnostics?.close();
         c.netSockets?.close();
@@ -3749,6 +3800,9 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "agent.files.result") {
             if (!c.ready || !c.files) fail(400, "FILES_NOT_NEGOTIATED");
             c.files.receive(b);
+          } else if (env.type === "agent.docker.result") {
+            if (!c.ready || !c.docker?.read) fail(400, "DOCKER_NOT_NEGOTIATED");
+            c.docker.receive(b);
           } else if (env.type === "agent.services.result") {
             if (!c.ready || !c.services) fail(400, "SERVICES_NOT_NEGOTIATED");
             c.services.receive(b);
@@ -3941,6 +3995,7 @@ export async function buildServer(config: ServerConfig) {
       if (ticks % 60 === 1) trimNetwork(store, now);
       processControl.tick(now);
       serviceControl.tick(now);
+      dockerControl.tick(now);
       fileControl.tick(now);
       for (const c of connections.values()) {
         c.services?.expire();

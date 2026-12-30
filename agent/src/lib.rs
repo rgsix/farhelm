@@ -3,6 +3,7 @@ pub mod address;
 pub mod config;
 pub mod connection;
 pub mod disk;
+mod docker;
 pub mod easytier;
 pub mod executor;
 mod files;

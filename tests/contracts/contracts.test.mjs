@@ -416,3 +416,29 @@ test("file stage discard is scoped and carries no content or plan", () => {
   q.body.content = "forbidden";
   assert.equal(valid(q), false);
 });
+
+test("Docker controls bind force and the container to the immutable digest", () => {
+  const task = read("fixtures/valid/docker-control.json");
+  assertValid("task", task);
+  assert.equal(taskHash(task), task.payload_hash);
+  assert.notEqual(taskHash({ ...task, force: true }), task.payload_hash);
+  assert.notEqual(
+    taskHash({ ...task, container_id: "other" }),
+    task.payload_hash,
+  );
+  assert.equal(validate("task", { ...task, operation: "stop" }), false);
+  const payload = read("fixtures/valid/docker-outcome.json");
+  assert.equal(
+    validate("docker-outcome", { ...payload, status: "SUCCEEDED" }),
+    false,
+  );
+  assert.equal(
+    validate("docker-outcome", { ...payload, audit_complete: true }),
+    false,
+  );
+  const logs = read("fixtures/valid/docker-query.json");
+  for (const tail of [0, 2001, "100"]) {
+    logs.body.query.tail = tail;
+    assert.equal(validate("docker-query", logs), false);
+  }
+});

@@ -83,6 +83,16 @@ export const permissionCatalog: {
     description: "永久清理回收站和历史版本，无法撤销",
   },
   {
+    id: "docker.read",
+    label: "查看 Docker",
+    description: "查看环境、容器、日志、镜像、网络和卷，日志可能含敏感信息",
+  },
+  {
+    id: "docker.manage",
+    label: "管理 Docker 容器",
+    description: "启动、停止、重启和删除容器，包括强制删除",
+  },
+  {
     id: "services.read",
     label: "查看服务",
     description: "查看系统服务列表、运行状态和服务详情",

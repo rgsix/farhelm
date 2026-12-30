@@ -63,6 +63,9 @@
       "$ref": "process-signal.schema.json"
     },
     {
+      "$ref": "docker-control.schema.json"
+    },
+    {
       "$ref": "service-control.schema.json"
     },
     {

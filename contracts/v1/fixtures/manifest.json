@@ -2748,5 +2748,45 @@
     "path": "valid/terminal-recording-export.json",
     "schema": "terminal-recording-export.schema.json",
     "valid": true
+  },
+  {
+    "path": "valid/docker-action.json",
+    "schema": "docker-action.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-force.json",
+    "schema": "docker-action.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-control.json",
+    "schema": "docker-control.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-id.json",
+    "schema": "docker-control.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-outcome.json",
+    "schema": "docker-outcome.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-query.json",
+    "schema": "docker-query.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-result.json",
+    "schema": "docker-result.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-response.json",
+    "schema": "docker-response.schema.json",
+    "valid": true
   }
 ]

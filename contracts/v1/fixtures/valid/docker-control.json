@@ -1,0 +1,12 @@
+{
+  "task_id": "eef459fe-b43d-4720-8e15-b15231174e3e",
+  "actor_id": "ops",
+  "device_id": "dev-1",
+  "action": "docker.container",
+  "operation": "remove",
+  "force": false,
+  "container_id": "orders-api",
+  "created_at": 1234,
+  "expires_at": 31234,
+  "payload_hash": "63d00d37313ff18c254c2a4bd5b12dce1bd6757f83ca6c1a09dc1c23c0d0f742"
+}

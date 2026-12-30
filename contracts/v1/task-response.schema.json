@@ -5,6 +5,121 @@
   "oneOf": [
     {
       "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "actor_username": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "device_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "actor_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "action": {
+          "const": "docker.container"
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expires_at": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "$ref": "common.schema.json#/$defs/task_status"
+        },
+        "last_seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "docker-outcome.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "enum": [
+            "start",
+            "stop",
+            "restart",
+            "remove"
+          ]
+        },
+        "container_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
+        },
+        "force": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "task_id",
+        "device_id",
+        "actor_id",
+        "action",
+        "created_at",
+        "expires_at",
+        "payload_hash",
+        "status",
+        "last_seq",
+        "cancel_requested",
+        "result",
+        "operation",
+        "container_id"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": { "force": {} },
+        "required": [
+          "force"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "const": "remove"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
       "additionalProperties": false,
       "properties": {
         "v": {

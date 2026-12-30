@@ -51,6 +51,9 @@ enum CaptureFailure {
 pub trait ExecutionBackend: Send + Sync {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()>;
     fn name(&self) -> &'static str;
+    async fn docker(&self, _id: &str, _op: &str, _force: bool) -> &'static str {
+        "not_sent"
+    }
     async fn service(&self, _unit: &str, _operation: &str) -> &'static str {
         "not_sent"
     }
@@ -77,6 +80,9 @@ impl ExecutionBackend for Disabled {
 impl ExecutionBackend for SameUid {
     async fn execute(&self, cfg: &Config, journal: &Journal, task: &Task) -> Result<()> {
         run_same_uid(cfg, journal, task, &self.0).await
+    }
+    async fn docker(&self, id: &str, op: &str, force: bool) -> &'static str {
+        crate::docker::control::submit(id, op, force).await
     }
     async fn service(&self, unit: &str, operation: &str) -> &'static str {
         crate::services::control::submit(unit, operation).await

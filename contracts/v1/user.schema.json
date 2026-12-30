@@ -58,12 +58,12 @@
           "processes.read",
           "processes.terminate",
           "services.restart",
-          "services.manage",
+          "services.manage", "docker.read", "docker.manage",
           "processes.force_terminate"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 38
+      "maxItems": 40
     },
     "role_ids": {
       "type": "array",

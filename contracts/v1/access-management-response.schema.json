@@ -72,7 +72,7 @@
               "processes.read",
               "processes.terminate",
               "services.restart",
-              "services.manage",
+              "services.manage", "docker.read", "docker.manage",
               "processes.force_terminate"
             ]
           },
@@ -89,7 +89,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 38
+      "maxItems": 40
     },
     "users": {
       "type": "array",
@@ -178,12 +178,12 @@
                 "processes.read",
                 "processes.terminate",
                 "services.restart",
-                "services.manage",
+                "services.manage", "docker.read", "docker.manage",
                 "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 38
+            "maxItems": 40
           },
           "effective_device_scope": {
             "anyOf": [
@@ -278,12 +278,12 @@
                 "processes.read",
                 "processes.terminate",
                 "services.restart",
-                "services.manage",
+                "services.manage", "docker.read", "docker.manage",
                 "processes.force_terminate"
               ]
             },
             "uniqueItems": true,
-            "maxItems": 38
+            "maxItems": 40
           },
           "builtin": {
             "type": "boolean"
@@ -509,12 +509,12 @@
               "processes.read",
               "processes.terminate",
               "services.restart",
-              "services.manage",
+              "services.manage", "docker.read", "docker.manage",
               "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 38
+          "maxItems": 40
         },
         "effective_device_scope": {
           "anyOf": [
@@ -605,12 +605,12 @@
               "processes.read",
               "processes.terminate",
               "services.restart",
-              "services.manage",
+              "services.manage", "docker.read", "docker.manage",
               "processes.force_terminate"
             ]
           },
           "uniqueItems": true,
-          "maxItems": 38
+          "maxItems": 40
         },
         "builtin": {
           "type": "boolean"

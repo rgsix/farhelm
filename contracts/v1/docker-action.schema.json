@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-action.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "operation": {
+      "enum": [
+        "start",
+        "stop",
+        "restart",
+        "remove"
+      ]
+    },
+    "force": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "operation"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": { "force": {} },
+    "required": [
+      "force"
+    ]
+  },
+  "then": {
+    "properties": {
+      "operation": {
+        "const": "remove"
+      }
+    }
+  }
+}

@@ -36,6 +36,9 @@
           "$ref": "process-outcome.schema.json"
         },
         {
+          "$ref": "docker-outcome.schema.json"
+        },
+        {
           "$ref": "service-outcome.schema.json"
         },
         {
@@ -70,6 +73,9 @@
               },
               {
                 "$ref": "process-outcome.schema.json"
+              },
+              {
+                "$ref": "docker-outcome.schema.json"
               },
               {
                 "$ref": "service-outcome.schema.json"

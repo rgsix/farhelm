@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "device_id": "dev-1",
+  "status": "available",
+  "socket_mode": "rootless",
+  "engine_version": "28",
+  "api_version": "1.48",
+  "compose_version": null
+}

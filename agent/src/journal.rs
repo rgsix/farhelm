@@ -209,7 +209,7 @@ impl Journal {
         Ok(())
     }
     pub fn upgrade_idle(&self) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
+        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
     }
     // A signal is never picked up by the exec scheduler. The intent and both
     // receipts are durable before the only possible call to pidfd_send_signal.
@@ -261,6 +261,8 @@ impl Journal {
                 id,
                 if kind == "SIGNAL" {
                     "PROCESS_SIGNAL"
+                } else if kind == "DOCKER" {
+                    "DOCKER_CONTAINER"
                 } else if kind == "FILE" {
                     if request.contains("\"file.upload\"") {
                         "FILE_UPLOAD"
@@ -282,7 +284,7 @@ impl Journal {
         let pending = {
             let c = self.0.lock().unwrap();
             let mut q = c.prepare(
-                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE','FILE')",
+                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE','FILE','DOCKER')",
             )?;
             let rows = q.query_map([], |r| {
                 Ok((
@@ -296,6 +298,8 @@ impl Journal {
         for (id, start, kind) in pending {
             let result = if kind == "FILE" {
                 crate::files::outcome(start, "UNKNOWN")
+            } else if kind == "DOCKER" {
+                crate::docker::control::outcome("unknown", start)
             } else if kind == "SERVICE" {
                 crate::services::control::unknown(start)
             } else {
@@ -404,7 +408,7 @@ impl Journal {
             ),
             "invalid terminal state"
         );
-        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
+        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
         append(&tx, id, "finished", payload)?;
         tx.commit()?;
         Ok(())

@@ -268,6 +268,14 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-services", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-docker-read", "v1".parse()?);
+        if cfg.execution_enabled && crate::docker::control::supported() {
+            request
+                .headers_mut()
+                .insert("x-farhelm-docker-manage", "v1".parse()?);
+        }
         if crate::services::supported() {
             request
                 .headers_mut()
@@ -479,6 +487,7 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let (services, _service_guard) = crate::services::Services::open(cfg.execution_enabled);
     let (files, _files_guard) = crate::files::Files::new(journal);
     let mut file_reads = tokio::task::JoinSet::<Result<String>>::new();
+    let mut docker_reads = tokio::task::JoinSet::<Result<String>>::new();
     let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
     let local_ip = match socket.get_ref() {
         tokio_tungstenite::MaybeTlsStream::Plain(s) => Some(s),
@@ -619,6 +628,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                 if let Ok(mut cache)=processes.try_lock(){cache.expire();}
             }
             Some(reply)=file_reads.join_next(), if !file_reads.is_empty()=>{
+                socket.send(Message::Text(reply??.into())).await?;
+            }
+            Some(reply)=docker_reads.join_next(), if !docker_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
             }
             Some(reply)=service_reads.join_next(), if !service_reads.is_empty()=>{
@@ -787,6 +799,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                     file_reads.spawn(files.clone().reply(envelope.body,cfg.clone(),access.clone(),http.clone()));
                                 }
                             }
+                            "agent.docker.query"=>{
+                                ensure!(docker_reads.len()<4,"docker query overflow");
+                                docker_reads.spawn(crate::docker::reply(envelope.body));
+                            }
                             "agent.services.query"=>{
                                 ensure!(service_reads.len()<10,"service query overflow");
                                 let service=services.clone();
@@ -916,6 +932,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 let reply = script_io.reply(req)?;
                                 let frame = crate::protocol::envelope("script.io.result", reply)?;
                                 socket.send(Message::Text(frame.into())).await?;
+                            }
+                            "task.assign" if envelope.body["action"]=="docker.container"=>{
+                                crate::docker::control::assign(envelope.body,&access.device_id,journal,cfg.execution_enabled)?;
                             }
                             "task.assign" if envelope.body["action"]=="service.control"=>{
                                 services.assign(envelope.body,&access.device_id,journal)?;

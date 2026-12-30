@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "type": "agent.docker.query",
+  "body": {
+    "request_id": "eef459fe-b43d-4720-8e15-b15231174e3e",
+    "query": {
+      "kind": "logs",
+      "container_id": "orders-api",
+      "tail": 200,
+      "timestamps": false
+    }
+  }
+}

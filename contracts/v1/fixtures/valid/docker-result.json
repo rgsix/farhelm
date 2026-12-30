@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "type": "agent.docker.result",
+  "body": {
+    "request_id": "eef459fe-b43d-4720-8e15-b15231174e3e",
+    "data": {
+      "text": "hello",
+      "truncated": false
+    }
+  }
+}

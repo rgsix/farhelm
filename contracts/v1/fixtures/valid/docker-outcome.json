@@ -1,0 +1,7 @@
+{
+  "status": "UNKNOWN",
+  "docker_result": "unknown",
+  "started_at": 2000,
+  "finished_at": 3000,
+  "audit_complete": false
+}

@@ -13,6 +13,8 @@ export const PERMISSIONS = [
   "files.backup",
   "files.restore",
   "files.purge",
+  "docker.read",
+  "docker.manage",
   "services.read",
   "services.restart",
   "services.manage",
@@ -59,6 +61,7 @@ export function rolePermissions(role: Role): Permission[] {
             !p.startsWith("alerts.") &&
             !p.startsWith("processes.") &&
             !p.startsWith("files.") &&
+            !p.startsWith("docker.") &&
             !p.startsWith("services.") &&
             p !== "logs.read" &&
             p !== "terminal.sudo" &&

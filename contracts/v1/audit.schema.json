@@ -2,6 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fleet.local/contracts/v1/audit.schema.json",
   "$defs": {
+    "docker_read":{"anyOf": [{"type": "object", "properties": {"kind": {"enum": ["environment", "containers", "images", "networks", "volumes"]}}, "required": ["kind"], "additionalProperties": false}, {"type": "object", "properties": {"kind": {"enum": ["detail", "logs"]}, "container_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"}}, "required": ["kind", "container_id"], "additionalProperties": false}]},
+    "docker_requested":{"type": "object", "properties": {"container_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"}, "operation": {"enum": ["start", "stop", "restart", "remove"]}, "force": {"type": "boolean"}, "payload_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "required": ["container_id", "operation", "force", "payload_hash"], "additionalProperties": false},
+    "docker_unconfirmed":{"$ref": "common.schema.json#/$defs/empty"},
     "alert_action":{"type":"object","additionalProperties":false,"required":["operation","reference"],"properties":{"operation":{"enum":["acknowledge","comments","silence","cancel_silence","add_rule","update_rule","delete_rule"]},"reference":{"type":"string","minLength":1,"maxLength":128}}},
     "diagnostic": {"type":"object","additionalProperties":false,"required":["run_id","kind","state","revision"],"properties":{"kind":{"enum":["health","probe"]},"run_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"state":{"enum":["running","complete","unknown","changed","timeout","unavailable"]}}},
     "network_requested": {"type":"object","additionalProperties":false,"required":["view"],"properties":{"view":{"enum":["listeners","connections/ports","connections/summary","connections/peers","connections/processes","collect"]}}}},
@@ -56,6 +59,7 @@
         "device.enrolled",
         "device.revoked",
         "file.configured", "file.read", "file.transfer", "file.denied", "file.change",
+        "docker.read", "docker.requested", "docker.unconfirmed",
         "service.read", "service.configured", "service.logs", "service.requested", "service.unconfirmed",
         "process.signal_requested",
         "process.unconfirmed",
@@ -169,6 +173,9 @@
         {"$ref":"audit.schema.json#/$defs/diagnostic"},
         {"$ref":"file-change-audit.schema.json"},
         {"$ref":"file-audit.schema.json"},
+        {"$ref": "audit.schema.json#/$defs/docker_read"},
+        {"$ref": "audit.schema.json#/$defs/docker_requested"},
+        {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"},
         {"$ref":"service-audit.schema.json"},
         {"$ref":"process-signal-audit.schema.json"},
         {"$ref":"device-script-audit-detail.schema.json"},
@@ -364,7 +371,7 @@
               "$ref": "common.schema.json#/$defs/timestamp"
             },
             "payload": {
-              "oneOf": [{"$ref":"result.schema.json"},{"$ref":"process-outcome.schema.json"},{"$ref":"service-outcome.schema.json"},{"$ref":"file-outcome.schema.json"}]
+              "oneOf": [{"$ref":"result.schema.json"},{"$ref":"process-outcome.schema.json"},{"$ref":"docker-outcome.schema.json"},{"$ref":"service-outcome.schema.json"},{"$ref":"file-outcome.schema.json"}]
             }
           },
           "required": ["event_id", "seq", "at", "payload"]
@@ -820,12 +827,12 @@
                       "files.preview",
                       "files.download",
                       "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
-                      "services.manage",
+                      "services.manage", "docker.read", "docker.manage",
                       "processes.force_terminate"
                     ]
                   },
                   "uniqueItems": true,
-                  "maxItems": 38
+                  "maxItems": 40
                 },
                 "member_ids": {
                   "type": "array",
@@ -1505,6 +1512,9 @@
     "detail"
   ],
   "allOf": [
+    {"if": {"properties": {"action": {"const": "docker.read"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_read"}}}},
+    {"if": {"properties": {"action": {"const": "docker.requested"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_requested"}}}},
+    {"if": {"properties": {"action": {"const": "docker.unconfirmed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"}}}},
     {"if":{"properties":{"action":{"const":"file.change"}}},"then":{"properties":{"detail":{"$ref":"file-change-audit.schema.json"}}}},
     {"if":{"properties":{"action":{"enum":["file.read","file.configured","file.denied","file.transfer"]}}},"then":{"properties":{"detail":{"$ref":"file-audit.schema.json"}}}},
     {"if":{"properties":{"action":{"enum":["service.read","service.configured","service.logs","service.requested"]}}},"then":{"properties":{"detail":{"$ref":"service-audit.schema.json"}}}},
@@ -1874,7 +1884,7 @@
                 "$ref": "common.schema.json#/$defs/timestamp"
               },
               "payload": {
-                "oneOf": [{"$ref":"result.schema.json"},{"$ref":"process-outcome.schema.json"},{"$ref":"service-outcome.schema.json"},{"$ref":"file-outcome.schema.json"}]
+                "oneOf": [{"$ref":"result.schema.json"},{"$ref":"process-outcome.schema.json"},{"$ref":"docker-outcome.schema.json"},{"$ref":"service-outcome.schema.json"},{"$ref":"file-outcome.schema.json"}]
               }
             },
             "required": ["event_id", "seq", "at", "payload"]
@@ -2664,12 +2674,12 @@
                         "files.preview",
                         "files.download",
                         "files.upload", "files.write", "files.delete", "files.permissions", "files.backup", "files.restore", "files.purge",
-                        "services.manage",
+                        "services.manage", "docker.read", "docker.manage",
                         "processes.force_terminate"
                       ]
                     },
                     "uniqueItems": true,
-                    "maxItems": 38
+                    "maxItems": 40
                   },
                   "member_ids": {
                     "type": "array",

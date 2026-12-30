@@ -6,6 +6,22 @@ use sha2::{Digest, Sha256};
 pub const MAX_FRAME: usize = 64 * 1024;
 pub const MAX_OUTPUT: u64 = 1024 * 1024;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DockerTask {
+    pub task_id: String,
+    pub actor_id: String,
+    pub device_id: String,
+    pub action: String,
+    pub operation: String,
+    pub container_id: String,
+    #[serde(default)]
+    pub force: bool,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub payload_hash: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Task {

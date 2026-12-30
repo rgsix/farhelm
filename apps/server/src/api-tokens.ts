@@ -66,6 +66,7 @@ export class ApiTokens {
       permission === "alerts.manage" ||
       permission === "network.peers" ||
       permission === "network.diagnose" ||
+      permission.startsWith("docker.") ||
       permission === "services.manage" ||
       permission === "services.restart" ||
       permission === "processes.terminate" ||

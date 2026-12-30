@@ -223,3 +223,33 @@ Agent 在控制连接声明 `X-Farhelm-Network-Details: v1`，仅收到空体 `a
 `latest` 为最近约 5 秒采样，启动首轮前为 null。`timeline` 每分钟取 CPU 核数、常驻内存和循环指标峰值，业务帧字节和 HTTP 请求数取总和。路由分位数为近似桶上界，最多取最近 60 个自然分钟，含当前分钟。错误为 5xx，限流另计。文件字节按可用的 Content-Length 累计。空间读取失败为 null。历史库按对象样本计数，`rows` 包括排队和已发送待确认，`unconfirmed` 表示 Worker 退出时结果未知。以上数据不作为任务或审计回执。
 
 普通 Agent 心跳继续按内存接收时间判断在线和超时。上线及版本变化立即持久化，日常的 `last_seen` 约每 30 秒分批写回，正常断开时刷新。异常退出会影响最后在线时间的展示精度。重启后仅凭新的已认证连接显示在线。任务、审计和权限校验不使用该检查点。
+
+## Docker Engine management (M1)
+
+Use the authenticated Agent control connection. The optional WebSocket upgrade headers `X-Farhelm-Docker-Read: v1` and `X-Farhelm-Docker-Manage: v1` negotiate independent capabilities without increasing the 16-entry hello limit. Only an execution-enabled non-root Agent offers management. An online Agent missing the required header yields HTTP 409 `DOCKER_AGENT_UPDATE_REQUIRED`. Offline devices return `AGENT_OFFLINE`. SSH-only devices return `DOCKER_AGENT_REQUIRED`. There is no SSH fallback, automatic group grant, sudo, socket permission change or TCP Engine connection.
+
+All routes under `/api/v1/devices/:id/docker/` require a current user session, device scope and `devices.read`. Only the built-in administrator receives both new permissions by default. Custom grants are independent. API tokens cannot acquire them. Responses use `Cache-Control: no-store`. The server limits each actor to 120 reads and 30 mutations per minute.
+
+### Read queries
+
+Each GET requires `docker.read` and writes a `docker.read` audit record containing the query kind and target where applicable. Keep filters, log text and environment values out of the audit trail. Recheck access and socket identity after every asynchronous read. Pair [agent.docker.query](contracts/v1/docker-query.schema.json) and [agent.docker.result](contracts/v1/docker-result.schema.json) by request UUID on that socket only. Allow four outstanding queries, an eight-second Agent deadline and a ten-second server deadline. Each Engine response is limited to 4 MiB. Each control message is limited to 64 KiB including framing. Oversized inventories return `DOCKER_OUTPUT_LIMIT` without silently dropping rows.
+
+The [GET response](contracts/v1/docker-response.schema.json) includes `v: 1`, `device_id` and the fields below. HTTP timestamps are Unix milliseconds or null where unavailable. Engine RFC 3339 timestamps in inspect and volume results are normalized on the server.
+
+| GET suffix | Query kind | Additional response fields and parameters |
+| --- | --- | --- |
+| `environment` | `environment` | `status` is available, not_installed, permission_denied or unreachable. Includes nullable socket_mode, engine_version, api_version and compose_version. Successful probes include container_count, running_count and image_count. |
+| `containers` | `containers` | `items` includes stopped containers. Optional q searches ID, name, image and Compose labels case-insensitively. state and project are exact filters. Ports are display strings. managed means both Compose project and service labels are present. |
+| `containers/:containerId` | `detail` | Container fields plus mounts (type, source, destination, rw), networks (names), restart_policy, started_at and env (KEY=value strings). |
+| `containers/:containerId/logs` | `logs` | `text` and `truncated`. tail defaults to 200 (1–2000). since is an optional Unix timestamp in **seconds**. timestamps accepts true or false and defaults to false. |
+| `images` | `images` | `items` with id, repo_tags, size in bytes, created_at and containers (-1 when unavailable). |
+| `networks` | `networks` | `items` with id, name, driver, scope, internal, subnets and container_count. |
+| `volumes` | `volumes` | `items` with name, driver, mountpoint, created_at and scope. |
+
+Probe a local unix:// DOCKER_HOST, /var/run/docker.sock, then docker.sock in XDG_RUNTIME_DIR or /run/user/&lt;uid&gt;. Use fixed Engine routes over HTTP/1.1. Compose detection runs only `docker compose version --short` with a two-second timeout. Both Agent and server mask values as `******` when a variable name contains PASSWORD, SECRET, TOKEN, KEY, PASS, CREDENTIAL, AUTH, PRIVATE, COOKIE or DSN ignoring ASCII case. Other values and arbitrary log text can still be sensitive. Inspect Config.Tty first and use the inspected ID for logs. TTY bytes are raw. Otherwise concatenate stdout and stderr payloads in order after validating the eight-byte headers and big-endian payload lengths. Keep the newest 48 KiB of UTF-8 text or less if JSON escaping requires it.
+
+### Container tasks
+
+POST `containers/:containerId/actions` requires `docker.manage`, a 1–128 character Idempotency-Key and a [versioned body](contracts/v1/docker-action.schema.json) with operation start, stop, restart or remove. Only remove accepts boolean force (default false). DELETE always sends v=0 to retain volumes. Container names and IDs match `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$`. Use the full ID when available. The response contains v, task_id and status. Same-actor replays return the existing task even offline. Reusing a key for another request returns `IDEMPOTENCY_CONFLICT`.
+
+Persist the [docker.container assignment](contracts/v1/docker-control.schema.json), canonical payload hash, idempotency record and docker.requested audit atomically before delivery. Retry delivery only to the original authorized socket until acceptance or the 30-second admission deadline. The Agent journals intent, accepted and started before its single Engine attempt. Duplicate assignments never repeat the effect. A [finished receipt](contracts/v1/docker-outcome.schema.json) reports docker_result done (SUCCEEDED), failed or not_sent (FAILED), or unknown (UNKNOWN with incomplete audit). Keep ordered receipts until durable event.ack. Recover unfinished Agent intents as UNKNOWN. Loss of the original socket, server restart or an unresolved attempt after 70 seconds yields docker.unconfirmed and UNKNOWN. Late ordered receipts may resolve this projection. Never redispatch from the exec queue or automatically retry an Engine mutation. Existing task history permissions and device scope govern GET /api/v1/tasks and GET /api/v1/tasks/:id. Cancellation and output uploads are unsupported.
