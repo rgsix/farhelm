@@ -209,7 +209,7 @@ impl Journal {
         Ok(())
     }
     pub fn upgrade_idle(&self) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
+        Ok(self.0.lock().unwrap().query_row("SELECT NOT EXISTS(SELECT 1 FROM tasks WHERE status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER','COMPOSE')) AND NOT EXISTS(SELECT 1 FROM outbox)",[],|r|r.get(0))?)
     }
     // A signal is never picked up by the exec scheduler. The intent and both
     // receipts are durable before the only possible call to pidfd_send_signal.
@@ -261,6 +261,8 @@ impl Journal {
                 id,
                 if kind == "SIGNAL" {
                     "PROCESS_SIGNAL"
+                } else if kind == "COMPOSE" {
+                    "DOCKER_COMPOSE"
                 } else if kind == "DOCKER" {
                     "DOCKER_CONTAINER"
                 } else if kind == "FILE" {
@@ -284,7 +286,7 @@ impl Journal {
         let pending = {
             let c = self.0.lock().unwrap();
             let mut q = c.prepare(
-                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE','FILE','DOCKER')",
+                "SELECT task_id,started_at,status FROM tasks WHERE status IN ('SIGNAL','SERVICE','FILE','DOCKER','COMPOSE')",
             )?;
             let rows = q.query_map([], |r| {
                 Ok((
@@ -298,6 +300,8 @@ impl Journal {
         for (id, start, kind) in pending {
             let result = if kind == "FILE" {
                 crate::files::outcome(start, "UNKNOWN")
+            } else if kind == "COMPOSE" {
+                crate::docker::compose::unknown(start)
             } else if kind == "DOCKER" {
                 crate::docker::control::outcome("unknown", start)
             } else if kind == "SERVICE" {
@@ -408,7 +412,7 @@ impl Journal {
             ),
             "invalid terminal state"
         );
-        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
+        ensure!(tx.execute("UPDATE tasks SET status=?,result=? WHERE task_id=? AND status IN ('ACCEPTED','RUNNING','SIGNAL','SERVICE','FILE','DOCKER','COMPOSE')",params![status,serde_json::to_string(&payload)?,id])?==1,"task already terminal or missing");
         append(&tx, id, "finished", payload)?;
         tx.commit()?;
         Ok(())
@@ -464,6 +468,15 @@ impl Journal {
             });
         }
         Ok(result)
+    }
+    pub(crate) fn compose_artifacts(&self, id: &str, out: &Path, err: &Path) -> Result<()> {
+        ensure!(
+            self.0.lock().unwrap().execute(
+                "UPDATE tasks SET stdout_path=?,stderr_path=? WHERE task_id=? AND status='COMPOSE'",
+                params![out.to_string_lossy(), err.to_string_lossy(), id]
+            )? == 1
+        );
+        Ok(())
     }
     pub fn artifacts(&self, id: &str) -> Result<(Option<String>, Option<String>)> {
         Ok(self.0.lock().unwrap().query_row(

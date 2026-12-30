@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "name": "ghcr",
+  "server_address": "ghcr.io",
+  "username": "fixture",
+  "secret": "fixture-only"
+}

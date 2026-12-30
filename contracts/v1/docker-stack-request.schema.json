@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-stack-request.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024
+        },
+        "compose_yaml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "registry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 65536
+              },
+              "secret": {
+                "type": "boolean"
+              },
+              "keep": {
+                "const": false
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "v",
+        "name",
+        "compose_yaml"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024
+        },
+        "compose_yaml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "registry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 0,
+                    "maxLength": 65536
+                  },
+                  "secret": {
+                    "type": "boolean"
+                  },
+                  "keep": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "secret": {
+                    "type": "boolean"
+                  },
+                  "keep": {
+                    "const": true
+                  },
+                  "value": {
+                    "const": ""
+                  }
+                },
+                "required": [
+                  "key",
+                  "keep"
+                ]
+              }
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "v",
+        "revision"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "target_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "v",
+        "target_revision"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "operation": {
+          "enum": [
+            "deploy",
+            "pull_up",
+            "restart",
+            "stop",
+            "down"
+          ]
+        },
+        "remove_volumes": {
+          "type": "boolean"
+        },
+        "delete_stack": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "operation"
+      ],
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "deploy",
+              "pull_up",
+              "restart",
+              "stop"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "remove_volumes": false,
+          "delete_stack": false
+        }
+      }
+    }
+  ]
+}

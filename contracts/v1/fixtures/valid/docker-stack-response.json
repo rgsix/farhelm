@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "revision": {
+    "revision": 1,
+    "note": "",
+    "task_id": "7ab4bbed-f8b7-4bb4-aefc-853575bf07ed",
+    "created_by": "ops",
+    "created_at": 1234,
+    "stack_id": "15be4c10-f74b-4153-a831-665101cd915e",
+    "compose_yaml": "services: {}",
+    "env": [
+      {
+        "key": "DB_PASSWORD",
+        "secret": true,
+        "value": "",
+        "has_value": true
+      }
+    ],
+    "registry_ids": []
+  }
+}

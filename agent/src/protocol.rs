@@ -8,6 +8,28 @@ pub const MAX_OUTPUT: u64 = 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ComposeTask {
+    pub task_id: String,
+    pub actor_id: String,
+    pub device_id: String,
+    pub action: String,
+    pub operation: String,
+    pub stack_id: String,
+    pub stack_name: String,
+    #[serde(default)]
+    pub remove_volumes: bool,
+    #[serde(default)]
+    pub remove_files: bool,
+    pub bundle_sha256: Option<String>,
+    pub timeout_ms: u64,
+    pub max_output_bytes: u64,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub payload_hash: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DockerTask {
     pub task_id: String,
     pub actor_id: String,

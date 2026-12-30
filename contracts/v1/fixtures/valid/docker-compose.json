@@ -1,0 +1,15 @@
+{
+  "task_id": "7ab4bbed-f8b7-4bb4-aefc-853575bf07ed",
+  "actor_id": "ops",
+  "device_id": "dev-1",
+  "action": "docker.compose",
+  "operation": "deploy",
+  "stack_id": "15be4c10-f74b-4153-a831-665101cd915e",
+  "stack_name": "orders-api",
+  "created_at": 1234,
+  "expires_at": 31234,
+  "timeout_ms": 300000,
+  "max_output_bytes": 1048576,
+  "bundle_sha256": "ebf8ef3d5bed17b46823b0de1bc449283533813c62c7ddcd59faeea8451e7533",
+  "payload_hash": "5ee7319fb3417753f9678cb0eab0a96eccbde6ed9350e05279a9e3a5c428a595"
+}

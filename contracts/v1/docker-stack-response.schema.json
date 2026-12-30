@@ -1,0 +1,560 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-stack-response.schema.json",
+  "$defs": {
+    "env": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 65536
+              },
+              "secret": {
+                "const": false
+              }
+            },
+            "required": [
+              "key",
+              "value",
+              "secret"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+              },
+              "value": {
+                "const": ""
+              },
+              "secret": {
+                "const": true
+              },
+              "has_value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key",
+              "value",
+              "secret",
+              "has_value"
+            ]
+          }
+        ]
+      },
+      "maxItems": 256
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "device_name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "registry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 16
+        },
+        "current_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "last_task_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_operation": {
+          "anyOf": [
+            {
+              "enum": [
+                "deploy",
+                "pull_up",
+                "restart",
+                "stop",
+                "down"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_status": {
+          "enum": [
+            "CREATED",
+            "SENT",
+            "ACCEPTED",
+            "RUNNING",
+            "UNKNOWN",
+            "FAILED",
+            "SUCCEEDED"
+          ]
+        },
+        "created_by": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "required": [
+        "id",
+        "device_id",
+        "device_name",
+        "name",
+        "description",
+        "template_id",
+        "template_version",
+        "registry_ids",
+        "current_revision",
+        "last_task_id",
+        "last_operation",
+        "last_status",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "revision",
+        "warnings"
+      ]
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "device_name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "registry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 16
+        },
+        "current_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "last_task_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_operation": {
+          "anyOf": [
+            {
+              "enum": [
+                "deploy",
+                "pull_up",
+                "restart",
+                "stop",
+                "down"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_status": {
+          "enum": [
+            "CREATED",
+            "SENT",
+            "ACCEPTED",
+            "RUNNING",
+            "UNKNOWN",
+            "FAILED",
+            "SUCCEEDED"
+          ]
+        },
+        "created_by": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "compose_yaml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "env": {
+          "$ref": "#/$defs/env"
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "note": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 1024
+              },
+              "task_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_by": {
+                "$ref": "common.schema.json#/$defs/id"
+              },
+              "created_at": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              }
+            },
+            "required": [
+              "revision",
+              "note",
+              "task_id",
+              "created_by",
+              "created_at"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "device_id",
+        "device_name",
+        "name",
+        "description",
+        "template_id",
+        "template_version",
+        "registry_ids",
+        "current_revision",
+        "last_task_id",
+        "last_operation",
+        "last_status",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "revision",
+        "warnings",
+        "compose_yaml",
+        "env",
+        "revisions"
+      ]
+    },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_by": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "compose_yaml": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "env": {
+          "$ref": "#/$defs/env"
+        },
+        "stack_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "registry_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "revision",
+        "note",
+        "task_id",
+        "created_by",
+        "created_at",
+        "compose_yaml",
+        "env",
+        "stack_id",
+        "registry_ids"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/summary"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "items"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "stack": {
+          "$ref": "#/$defs/detail"
+        }
+      },
+      "required": [
+        "v",
+        "stack"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        }
+      },
+      "required": [
+        "v",
+        "revision"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "stack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/summary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "$ref": "common.schema.json#/$defs/task_status"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "required": [
+        "v",
+        "stack",
+        "task_id",
+        "status",
+        "warnings"
+      ]
+    }
+  ]
+}

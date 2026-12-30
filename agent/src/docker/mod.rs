@@ -1,3 +1,4 @@
+pub(crate) mod compose;
 pub(crate) mod control;
 mod http;
 

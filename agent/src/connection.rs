@@ -100,6 +100,7 @@ pub async fn run(
     probes: crate::network_probes::Probes,
     script_io: crate::script_io::ScriptIo,
 ) -> Result<i32> {
+    crate::docker::compose::cleanup(&cfg.state)?;
     let identity = Arc::new(identity);
 
     let mut failures = 0u32;
@@ -275,6 +276,9 @@ async fn connect(
             request
                 .headers_mut()
                 .insert("x-farhelm-docker-manage", "v1".parse()?);
+            request
+                .headers_mut()
+                .insert("x-farhelm-docker-compose", "v1".parse()?);
         }
         if crate::services::supported() {
             request
@@ -453,11 +457,36 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     // only the platform-approved resume exchange can replay them.
     while terminal_events.try_recv().is_ok() {}
     let mut socket = connect(cfg, &access, tls, "/agent/ws", Some(resume_id)).await?;
+    let mut capabilities = vec![
+        "script.lines.v1",
+        "disk.usage.v1",
+        "agent.route.v1",
+        "agent.trust.v1",
+        "agent.network.probes.v1",
+        "agent.network.v1",
+        "tcp.forward.v1",
+        "terminal.pty.v1",
+        "terminal.policy.v1",
+        "terminal.sudo.v1",
+        "terminal.sudo.nopasswd.v1",
+        "terminal.sudo.command.v1",
+        "terminal.config.v1",
+        "health.probes.v1",
+        "agent.address.v1",
+    ];
+    // Keep the original v1 16-entry bound for older servers. Supervised
+    // clients also negotiate Compose through the dedicated upgrade header.
+    if upgrade::supervised() {
+        capabilities.push("agent.upgrade.v1");
+    } else if cfg.execution_enabled && crate::docker::control::supported() {
+        capabilities.push("docker_compose");
+    }
+    let (_compose_session, disconnected) = tokio::sync::watch::channel(());
     socket
         .send(Message::Text(
             envelope(
                 "agent.hello",
-                json!({"agent_version":env!("CARGO_PKG_VERSION"),"capabilities":if upgrade::supervised(){vec!["script.lines.v1","disk.usage.v1","agent.route.v1","agent.trust.v1","agent.network.probes.v1","agent.network.v1","tcp.forward.v1","terminal.pty.v1","terminal.policy.v1","terminal.sudo.v1","terminal.sudo.nopasswd.v1","terminal.sudo.command.v1","terminal.config.v1","health.probes.v1","agent.address.v1","agent.upgrade.v1"]}else{vec!["script.lines.v1","disk.usage.v1","agent.route.v1","agent.trust.v1","agent.network.probes.v1","agent.network.v1","tcp.forward.v1","terminal.pty.v1","terminal.policy.v1","terminal.sudo.v1","terminal.sudo.nopasswd.v1","terminal.sudo.command.v1","terminal.config.v1","health.probes.v1","agent.address.v1"]},"server_url":cfg.server.origin().ascii_serialization(),"runtime":{"arch":std::env::consts::ARCH,"sha256":running_hash},"trusted_ca_fingerprints":crate::trust::fingerprints(cfg)?}),
+                json!({"agent_version":env!("CARGO_PKG_VERSION"),"capabilities":capabilities,"server_url":cfg.server.origin().ascii_serialization(),"runtime":{"arch":std::env::consts::ARCH,"sha256":running_hash},"trusted_ca_fingerprints":crate::trust::fingerprints(cfg)?}),
             )?
             .into(),
         ))
@@ -932,6 +961,9 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 let reply = script_io.reply(req)?;
                                 let frame = crate::protocol::envelope("script.io.result", reply)?;
                                 socket.send(Message::Text(frame.into())).await?;
+                            }
+                            "task.assign" if envelope.body["action"]=="docker.compose"=>{
+                                crate::docker::compose::assign(envelope.body,cfg,journal,&http,&access,disconnected.clone())?;
                             }
                             "task.assign" if envelope.body["action"]=="docker.container"=>{
                                 crate::docker::control::assign(envelope.body,&access.device_id,journal,cfg.execution_enabled)?;

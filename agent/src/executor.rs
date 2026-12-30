@@ -350,7 +350,7 @@ fn enough_disk(path: &Path, reserve: u64) -> Result<bool> {
     let stat = unsafe { stat.assume_init() };
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize) >= reserve)
 }
-async fn reap_group(pgid: i32) {
+pub(crate) async fn reap_group(pgid: i32) {
     // Linux subreaper mode is enabled at agent startup. Only reap this task's group.
     for _ in 0..20 {
         let mut status = 0;
@@ -363,7 +363,7 @@ async fn reap_group(pgid: i32) {
         }
     }
 }
-fn create_capture(path: &Path) -> Result<File> {
+pub(crate) fn create_capture(path: &Path) -> Result<File> {
     Ok(OpenOptions::new()
         .read(true)
         .write(true)

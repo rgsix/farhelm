@@ -2788,5 +2788,55 @@
     "path": "valid/docker-response.json",
     "schema": "docker-response.schema.json",
     "valid": true
+  },
+  {
+    "path": "valid/docker-bundle.json",
+    "schema": "docker-bundle.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-compose.json",
+    "schema": "docker-compose.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-compose-env.json",
+    "schema": "docker-compose.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/docker-compose-path.json",
+    "schema": "docker-compose.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-registry.json",
+    "schema": "docker-registry.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-stack-request.json",
+    "schema": "docker-stack-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-stack-action.json",
+    "schema": "docker-stack-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-registry-response.json",
+    "schema": "docker-registry-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-stack-response.json",
+    "schema": "docker-stack-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-stack-secret.json",
+    "schema": "docker-stack-response.schema.json",
+    "valid": false
   }
 ]

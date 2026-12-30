@@ -4,6 +4,9 @@
   "title": "Farhelm v1 task",
   "oneOf": [
     {
+      "$ref": "docker-compose.schema.json"
+    },
+    {
       "type": "object",
       "additionalProperties": false,
       "properties": {

@@ -22,7 +22,7 @@ pub(super) struct Engine {
     pub mode: &'static str,
 }
 
-fn candidates() -> Vec<Engine> {
+pub(super) fn candidates() -> Vec<Engine> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

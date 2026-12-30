@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "name": "orders-api",
+  "compose_yaml": "services:\n  api:\n    image: ghcr.io/example/api\n",
+  "env": [
+    {
+      "key": "MODE",
+      "value": "test"
+    }
+  ]
+}

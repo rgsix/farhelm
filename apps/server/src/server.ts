@@ -82,6 +82,8 @@ import { validateServiceOutcome } from "./service-control.js";
 import { FileSession } from "./file-session.js";
 import { registerFiles } from "./files.js";
 import { validateFileOutcome } from "./file-transfers.js";
+import { Credentials } from "./credentials.js";
+import { registerDockerStacks } from "./docker-stacks.js";
 import { registerDocker, validateDockerOutcome } from "./docker.js";
 import { DockerSession } from "./docker-session.js";
 import { registerServices } from "./services.js";
@@ -178,6 +180,7 @@ interface Connection {
   disk: boolean;
   files?: FileSession;
   docker?: DockerSession;
+  dockerCompose?: boolean;
   services?: ServiceSession;
   diagnostics?: DiagnosticSession;
   netSockets?: SocketSession;
@@ -326,6 +329,9 @@ export async function buildServer(config: ServerConfig) {
           redact: [
             "req.headers.authorization",
             "req.body.password",
+            "req.body.secret",
+            "req.body.env",
+            "req.body.compose_yaml",
             "req.body.current_password",
             "req.body.new_password",
             "req.body.input.text",
@@ -929,7 +935,16 @@ export async function buildServer(config: ServerConfig) {
         : undefined;
     },
   });
+  const secrets = new Credentials(
+    store.dataDir,
+    !!db
+      .prepare(
+        "SELECT 1 FROM device_connections UNION ALL SELECT 1 FROM docker_registries UNION ALL SELECT 1 FROM docker_stack_revisions WHERE env_enc IS NOT NULL LIMIT 1",
+      )
+      .get(),
+  );
   const deviceConnections = registerDeviceConnections(app, {
+    secrets,
     routes: networkRoutes,
     store,
     admin,
@@ -1982,35 +1997,84 @@ export async function buildServer(config: ServerConfig) {
       return { ...actor, session: fileSession(actor.id) };
     },
   });
+  function dockerAccount(
+    req: FastifyRequest,
+    permission: "docker.read" | "docker.manage",
+  ) {
+    const user = permitted(req, permission);
+    if (!hasPermission(user, "devices.read") || user.api_token_id)
+      fail(403, "PERMISSION_DENIED");
+    return user;
+  }
+  function dockerAccess(
+    req: FastifyRequest,
+    permission: "docker.read" | "docker.manage",
+  ) {
+    const user = dockerAccount(req, permission);
+    const id = str((req.params as any).id, 1, 128);
+    requireScope(user, id);
+    const device = requireDevice(id);
+    if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
+    if (device.connection_kind === "ssh") fail(409, "DOCKER_AGENT_REQUIRED");
+    return { id, user };
+  }
+  function dockerConnection(id: string) {
+    const c = connections.get(id);
+    if (
+      !c?.ready ||
+      !live(c) ||
+      Date.now() - c.lastHeartbeat > heartbeatTimeout ||
+      !networkRoutes.allowed(id)
+    )
+      fail(409, "AGENT_OFFLINE");
+    return c;
+  }
   const dockerControl = registerDocker(app, {
     store,
     rate,
     availableStorage,
-    access(req, permission) {
-      const user = permitted(req, permission);
-      if (!hasPermission(user, "devices.read") || user.api_token_id)
-        fail(403, "PERMISSION_DENIED");
-      const id = str((req.params as any).id, 1, 128);
-      requireScope(user, id);
-      const device = requireDevice(id);
-      if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
-      if (device.connection_kind === "ssh") fail(409, "DOCKER_AGENT_REQUIRED");
-      return { id, user };
-    },
+    access: dockerAccess,
     session(id, manage) {
-      const c = connections.get(id);
-      if (
-        !c?.ready ||
-        !live(c) ||
-        Date.now() - c.lastHeartbeat > heartbeatTimeout ||
-        !networkRoutes.allowed(id)
-      )
-        fail(409, "AGENT_OFFLINE");
+      const c = dockerConnection(id);
       if (!c.docker || !(manage ? c.docker.manage : c.docker.read))
         fail(409, "DOCKER_AGENT_UPDATE_REQUIRED");
       if (manage && upgrades.active(id)) fail(409, "DOCKER_BUSY");
       return c.docker;
     },
+  });
+  const stacks = registerDockerStacks(app, {
+    store,
+    rate,
+    secrets,
+    availableStorage,
+    access: dockerAccess,
+    account: dockerAccount,
+    requireScope,
+    deviceAuth,
+    sessionHash: bearer,
+    authorized(sessionHash, actor, device) {
+      const row = db
+        .prepare(
+          "SELECT u.* FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND u.enabled=1",
+        )
+        .get(sessionHash, actor, Date.now());
+      if (!row) return false;
+      const user = store.user(row);
+      return (
+        !user.must_change_password &&
+        hasPermission(user, "docker.manage") &&
+        hasPermission(user, "devices.read") &&
+        inScope(user, device) &&
+        requireDevice(device).connection_kind === "agent"
+      );
+    },
+    session(id) {
+      const c = dockerConnection(id);
+      if (!c.dockerCompose) fail(409, "DOCKER_COMPOSE_AGENT_UPDATE_REQUIRED");
+      if (upgrades.active(id)) fail(409, "DOCKER_BUSY");
+      return c;
+    },
+    send: (id, task) => send(dockerConnection(id), "task.assign", task),
   });
   const serviceControl = registerServices(app, {
     sshRead: (id, q) => deviceConnections.readSnapshot(id, q),
@@ -3036,7 +3100,11 @@ export async function buildServer(config: ServerConfig) {
     requireScope(user, row.device_id);
     if (user.role !== "admin" && row.actor_id !== user.id)
       fail(403, "TASK_OWNER_REQUIRED");
-    if (JSON.parse(row.task_json).action === "docker.container")
+    if (
+      ["docker.container", "docker.compose"].includes(
+        JSON.parse(row.task_json).action,
+      )
+    )
       fail(409, "DOCKER_TASK_NOT_CANCELLABLE");
     if (JSON.parse(row.task_json).action === "process.signal")
       fail(409, "PROCESS_TASK_NOT_CANCELLABLE");
@@ -3140,7 +3208,9 @@ export async function buildServer(config: ServerConfig) {
         row.dispatch_state !== "expired_unconfirmed"
       )
         fail(409, "TASK_TERMINAL");
-      if (JSON.parse(row.task_json).action !== "exec")
+      if (
+        !["exec", "docker.compose"].includes(JSON.parse(row.task_json).action)
+      )
         fail(409, "PROCESS_TASK_NO_OUTPUT");
       const task = JSON.parse(row.task_json) as Task;
       const total = db
@@ -3328,6 +3398,21 @@ export async function buildServer(config: ServerConfig) {
         db.prepare("DELETE FROM process_pending WHERE task_id=?").run(row.id);
       } else if (event.kind === "finished") {
         const p = event.payload;
+        if (
+          action === "docker.compose" &&
+          (previousStatus !== "RUNNING" ||
+            !["SUCCEEDED", "FAILED", "UNKNOWN"].includes(String(p.status)) ||
+            (p.status === "SUCCEEDED" &&
+              (p.exit_code !== 0 || p.cleanup !== "process_group")) ||
+            (p.status !== "UNKNOWN" && p.cleanup === "unconfirmed") ||
+            (p.reason !== null &&
+              ![
+                "SPAWN_FAILED",
+                "COMPOSE_FAILED",
+                "COMPOSE_UNCONFIRMED",
+              ].includes(String(p.reason))))
+        )
+          fail(409, "INVALID_COMPOSE_RESULT");
         const task = JSON.parse(row.task_json) as Task;
         // Older Agents may have persisted a result across a wall-clock step.
         // Preserve the original event for identity checks and correct its projection.
@@ -3342,7 +3427,9 @@ export async function buildServer(config: ServerConfig) {
             p.exit_code !== null ||
             !p.audit_complete ||
             [p.stdout, p.stderr].some(
-              (ref) => (ref as { size?: number } | null)?.size !== 0,
+              (ref) =>
+                !(action === "docker.compose" && ref === null) &&
+                (ref as { size?: number } | null)?.size !== 0,
             )
           )
             fail(409, "STARTED_CLEANUP_CONFLICT");
@@ -3419,6 +3506,16 @@ export async function buildServer(config: ServerConfig) {
         finished ? "attempted" : row.dispatch_state,
         event.task_id,
       );
+      if (action === "docker.compose") {
+        stacks.project(event.task_id, status);
+        if (finished && status === "UNKNOWN" && !awaitingResult)
+          store.audit(
+            "docker.stack.unconfirmed",
+            row.actor_id,
+            deviceId,
+            event.task_id,
+          );
+      }
       store.audit("task." + event.kind, row.actor_id, deviceId, event.task_id, {
         event_id: event.event_id,
         seq: event.seq,
@@ -3647,6 +3744,10 @@ export async function buildServer(config: ServerConfig) {
                 )
               )
                 fail(400, "INVALID_CAPABILITIES");
+              if (env.type === "agent.hello")
+                c.dockerCompose =
+                  b.capabilities.includes("docker_compose") ||
+                  req.headers["x-farhelm-docker-compose"] === "v1";
               c.scriptLines = b.capabilities.includes("script.lines.v1");
               c.disk = b.capabilities.includes("disk.usage.v1");
               c.route = b.capabilities.includes("agent.route.v1");
@@ -3996,6 +4097,7 @@ export async function buildServer(config: ServerConfig) {
       processControl.tick(now);
       serviceControl.tick(now);
       dockerControl.tick(now);
+      stacks.tick(now);
       fileControl.tick(now);
       for (const c of connections.values()) {
         c.services?.expire();

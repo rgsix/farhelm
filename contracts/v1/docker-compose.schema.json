@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-compose.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "operation": {
+      "enum": [
+        "deploy",
+        "pull_up",
+        "restart",
+        "stop",
+        "down"
+      ]
+    },
+    "device_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "action": {
+      "const": "docker.compose"
+    },
+    "created_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expires_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "stack_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "stack_name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 3600000
+    },
+    "max_output_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1048576
+    },
+    "bundle_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "remove_volumes": {
+      "type": "boolean"
+    },
+    "remove_files": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "task_id",
+    "actor_id",
+    "operation",
+    "device_id",
+    "action",
+    "created_at",
+    "expires_at",
+    "payload_hash",
+    "stack_id",
+    "stack_name",
+    "timeout_ms",
+    "max_output_bytes"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "deploy",
+              "pull_up"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "bundle_sha256": {}
+        },
+        "required": [
+          "bundle_sha256"
+        ]
+      },
+      "else": {
+        "properties": {
+          "bundle_sha256": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "deploy",
+              "pull_up",
+              "restart",
+              "stop"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "remove_volumes": false,
+          "remove_files": false
+        }
+      }
+    }
+  ]
+}

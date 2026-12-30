@@ -11,7 +11,7 @@ import type {
 } from "./network-routes.js";
 import type { TargetTerminal } from "./ssh-target.js";
 import type { User } from "./types.js";
-import { Credentials } from "./credentials.js";
+import type { Credentials } from "./credentials.js";
 import {
   SshTargets,
   preparePrivateKey,
@@ -39,6 +39,7 @@ export function registerDeviceConnections(
   app: FastifyInstance,
   d: {
     store: Store;
+    secrets: Credentials;
     routes: ReturnType<typeof registerNetworkRoutes>;
     admin(req: FastifyRequest): User;
     requireDevice(id: string): any;
@@ -47,10 +48,7 @@ export function registerDeviceConnections(
   },
 ) {
   const db = d.store.db;
-  const secrets = new Credentials(
-    d.store.dataDir,
-    !!db.prepare("SELECT 1 FROM device_connections LIMIT 1").get(),
-  );
+  const { secrets } = d;
   const targets = new SshTargets();
   let probing = 0;
   function saved(id: string) {

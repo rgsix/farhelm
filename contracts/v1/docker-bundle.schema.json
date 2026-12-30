@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/docker-bundle.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "nonce": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "compose_yaml": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 262144
+    },
+    "env": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ]
+      },
+      "maxItems": 256
+    },
+    "registries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "server_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9]\\d{0,4})?$"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^:\\r\\n]+$"
+          },
+          "secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "server_address",
+          "username",
+          "secret"
+        ]
+      },
+      "maxItems": 16
+    }
+  },
+  "required": [
+    "nonce",
+    "compose_yaml"
+  ]
+}

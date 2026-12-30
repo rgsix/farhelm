@@ -442,3 +442,63 @@ test("Docker controls bind force and the container to the immutable digest", () 
     assert.equal(validate("docker-query", logs), false);
   }
 });
+
+test("Compose binds only metadata and a one-time bundle digest to the task", () => {
+  const t = read("fixtures/valid/docker-compose.json");
+  const bundle = read("fixtures/valid/docker-bundle.json");
+  assertValid("task", t);
+  assertValid("envelope", { v: 1, type: "task.assign", body: t });
+  assert.equal(taskHash(t), t.payload_hash);
+  assert.equal(sha256(canonicalize(bundle)), t.bundle_sha256);
+  assert.notEqual(
+    taskHash({ ...t, bundle_sha256: "0".repeat(64) }),
+    t.payload_hash,
+  );
+  const { bundle_sha256, ...plain } = t;
+  for (const operation of ["deploy", "pull_up"]) {
+    assertValid("task", { ...t, operation });
+    assert.equal(validate("task", { ...plain, operation }), false);
+  }
+  for (const operation of ["restart", "stop", "down"]) {
+    assertValid("task", { ...plain, operation });
+    assert.equal(validate("task", { ...t, operation }), false);
+  }
+  for (const extra of [
+    { remove_files: false },
+    { remove_volumes: true },
+    { env: [] },
+    { registries: [] },
+    { compose_yaml: "secret" },
+    { stack_name: "Foo" },
+    { stack_name: "a".repeat(64) },
+    { timeout_ms: 0 },
+    { max_output_bytes: 1048577 },
+  ])
+    assert.equal(validate("task", { ...t, ...extra }), false);
+  assertValid("task", {
+    ...plain,
+    operation: "down",
+    remove_volumes: true,
+    remove_files: true,
+  });
+  assertValid("docker-stack-request", {
+    v: 1,
+    revision: 1,
+    env: [{ key: "TOKEN", keep: true }],
+  });
+  assert.equal(
+    validate("docker-stack-request", {
+      v: 1,
+      revision: 1,
+      env: [{ key: "TOKEN", keep: true, value: "changed" }],
+    }),
+    false,
+  );
+  assert.equal(
+    validate("docker-bundle", {
+      ...bundle,
+      env: [{ key: "A\nB", value: "x" }],
+    }),
+    false,
+  );
+});

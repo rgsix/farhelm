@@ -1,0 +1,17 @@
+{
+  "nonce": "0ccfd9b1-0add-4e4e-9cdb-6c7500dbdfb5",
+  "compose_yaml": "services:\n  api:\n    image: ghcr.io/example/api\n",
+  "env": [
+    {
+      "key": "MODE",
+      "value": "test"
+    }
+  ],
+  "registries": [
+    {
+      "server_address": "ghcr.io",
+      "username": "fixture",
+      "secret": "fixture-only"
+    }
+  ]
+}

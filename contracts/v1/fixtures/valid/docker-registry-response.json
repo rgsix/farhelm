@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "c66b8a8a-541c-46b7-b8b7-229527925d93",
+      "name": "private",
+      "server_address": "ghcr.io",
+      "username": "fixture",
+      "has_secret": true,
+      "revision": 1,
+      "created_at": 1,
+      "updated_at": 1
+    }
+  ]
+}
