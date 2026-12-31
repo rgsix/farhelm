@@ -35,6 +35,7 @@ if [[ ${1:-} == --upgrade || ${1:-} == --rollback ]]; then
 fi
 public_host=""; web_port=8443; agent_port=8444; ssh_port=2222; source_dir=""; ref=main; token_file=""; device_access=agent-ssh; protocol=https
 manage_local=0; local_options=0; local_docker=0; local_user=farhelm-agent; local_name=""; local_stacks=""; agent_binary=""
+local_certs=/var/lib/farhelm-certs
 web_upgrade=1
 while (($#)); do
   case "$1" in
@@ -68,6 +69,7 @@ if ((manage_local)); then
   if [[ -n $local_stacks ]]; then
     [[ $local_stacks == /* && $local_stacks != / && $local_stacks != *..* && $local_stacks != *[[:cntrl:]]* && $local_stacks != *//* && $local_stacks/ != */./* ]] || fail "Invalid --local-stacks-dir: use an absolute non-root path without .."
     local_stacks=${local_stacks%/}
+    [[ $local_stacks/ != "$local_certs/"* && $local_certs/ != "$local_stacks/"* ]] || fail "--local-stacks-dir must not overlap $local_certs"
   fi
   if [[ -n $agent_binary && $agent_binary != /* ]]; then agent_binary=$PWD/$agent_binary; fi
 elif ((local_options)); then
@@ -123,7 +125,7 @@ install_local_agent() (
   local node=$prefix/runtime/bin/node
   exec 8>/run/lock/farhelm-agent-install.lock
   flock -n 8 || fail "Another Agent installation is running"
-  for path in "$unit" "$agent_env" "$ca" "$state" "$prefix/agent" /etc/farhelm-agent /usr/local/bin/farhelm-agent; do
+  for path in "$unit" "$agent_env" "$ca" "$state" "$local_certs" "$prefix/agent" /etc/farhelm-agent /usr/local/bin/farhelm-agent; do
     [[ ! -e $path && ! -L $path ]] || fail "$path already exists; refusing to overwrite an Agent installation"
   done
   [[ $(systemctl show farhelm-agent.service -p LoadState --value) == not-found ]] || fail "farhelm-agent.service already exists"
@@ -211,6 +213,7 @@ JS
   install -d -m 755 "$prefix/agent"
   install -o root -g root -m 755 "$agent_binary" "$prefix/agent/farhelm-agent"
   install -d -o "$local_user" -g "$group" -m 700 "$state"
+  install -d -o "$local_user" -g "$group" -m 700 "$local_certs"
   if [[ -n $local_stacks ]]; then
     install -d -o "$local_user" -g "$group" -m 700 "$local_stacks"
     runuser -u "$local_user" -- test -w "$local_stacks" || fail "Agent cannot access --local-stacks-dir"

@@ -16,6 +16,7 @@ export class FileSession {
   constructor(
     private send: (message: Record<string, unknown>) => boolean,
     readonly changes = false,
+    readonly systemRoot = false,
   ) {}
   async request(
     message: Record<string, unknown>,

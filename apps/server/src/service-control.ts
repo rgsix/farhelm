@@ -85,12 +85,8 @@ export function registerControl(
   function actor(req: FastifyRequest, operation: Verb) {
     const { id, user, owner, sshKey } = d.access(req),
       unit = target(req),
-      policy = p.get(id, unit);
-    if (
-      sshKey ||
-      user.api_token_id ||
-      !p.effective(user)(policy).has(operation)
-    )
+      policy = p.effective(user, id)(unit);
+    if (sshKey || user.api_token_id || !policy.actions.has(operation))
       fail(403, "PERMISSION_DENIED");
     return { id, user, unit, owner, grant: policy.revision };
   }
@@ -150,7 +146,7 @@ export function registerControl(
       ) &&
       !(
         row.actor_id === user.id &&
-        p.effective(user)(p.get(id, unit)).has(item.operation)
+        p.effective(user, id)(unit).actions.has(item.operation)
       )
     )
       fail(403, "PERMISSION_DENIED");
@@ -427,11 +423,11 @@ export function registerControl(
       d.rate.check("service-prepare:" + user.id, 30);
       function grant() {
         const current = actor(),
-          policy = p.get(id, unit);
+          policy = p.effective(current, id)(unit);
         if (
           current.id !== user.id ||
           !hasPermission(current, "services.read") ||
-          !p.effective(current)(policy).has(operation)
+          !policy.actions.has(operation)
         )
           fail(403, "SERVICE_PERMISSION_DENIED");
         return policy.revision;

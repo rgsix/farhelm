@@ -552,17 +552,23 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
       start(certificate(id), actor);
     return detail(id);
   }
-  function saveTarget(req: FastifyRequest, user: User, old?: Deployment) {
+  function saveTarget(
+    req: FastifyRequest,
+    user: User,
+    b: Record<string, any>,
+    old?: Deployment,
+  ) {
     const c = certificate(idOf(req));
-    const b = writeBody(
-      req,
-      old ? [...deploymentFields, "revision"] : deploymentFields,
-    );
     if (old) checkRevision(b, old);
     return {
       v: 1,
       deployment: publicDeployment(deployer.save(c.id, user, b, old)),
     };
+  }
+  function defaultRoot(req: FastifyRequest, user: User, device: string) {
+    return deployer.defaultRoot(user, device, () => {
+      if (d.admin(req).id !== user.id) fail(403, "PERMISSION_DENIED");
+    });
   }
   function read(req: FastifyRequest, fields: string[] = []) {
     const user = d.admin(req);
@@ -590,6 +596,7 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     deployer,
     read,
     writeUser,
+    defaultRoot,
     checkRevision,
     readyCertificate(id) {
       const c = certificate(id);
@@ -703,9 +710,26 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
       return detail(c.id);
     }),
   );
-  app.post(targets, async (req) => write(req, (user) => saveTarget(req, user)));
+  app.post(targets, async (req) => {
+    const user = writeUser(req);
+    const b = writeBody(req, deploymentFields);
+    if (b.root_id !== undefined)
+      return store.transaction(() => saveTarget(req, user, b));
+    certificate(idOf(req));
+    const root = await defaultRoot(req, user, str(b.device_id, 1, 128));
+    return store.transaction(() =>
+      saveTarget(req, user, { ...b, root_id: root.id }),
+    );
+  });
   app.put(target, async (req) =>
-    write(req, (user) => saveTarget(req, user, deployment(req))),
+    write(req, (user) =>
+      saveTarget(
+        req,
+        user,
+        writeBody(req, [...deploymentFields, "revision"]),
+        deployment(req),
+      ),
+    ),
   );
   app.delete(target, async (req) =>
     write(req, (user) => {

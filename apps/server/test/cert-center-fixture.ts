@@ -141,11 +141,6 @@ export async function fixture(t: TestContext, issuer?: AcmeIssuer) {
   db.prepare(
     "INSERT INTO file_roots VALUES(?,'device','TLS','/srv/certs','1:2',NULL,?,1)",
   ).run(rootId, actions);
-  db.prepare("INSERT INTO file_authorizations VALUES(?,'user',?,?)").run(
-    rootId,
-    actor,
-    actions,
-  );
   const target = {
     v: 1,
     device_id: "device",
@@ -203,7 +198,11 @@ export async function fixture(t: TestContext, issuer?: AcmeIssuer) {
     }
     return new Set(rows.map((r) => r.action));
   };
-  const connect = async ({ compose = true, changes = true } = {}) => {
+  const connect = async ({
+    compose = true,
+    changes = true,
+    systemRoot = false,
+  } = {}) => {
     if (!app.server.listening) await app.listen({ host: "127.0.0.1", port: 0 });
     const agent = new WebSocket(
       "wss://localhost:" + (app.server.address() as any).port + "/agent/ws",
@@ -212,6 +211,7 @@ export async function fixture(t: TestContext, issuer?: AcmeIssuer) {
         headers: {
           authorization: "Bearer " + deviceToken,
           "x-farhelm-files": "v1",
+          ...(systemRoot ? { "x-farhelm-file-root": "v1" } : {}),
           ...(changes ? { "x-farhelm-file-changes": "v1" } : {}),
           "x-farhelm-docker-read": "v1",
           "x-farhelm-docker-manage": "v1",
@@ -235,7 +235,7 @@ export async function fixture(t: TestContext, issuer?: AcmeIssuer) {
     );
     for (let i = 0; i < 200; i++) {
       const r = await app.inject({
-        url: "/api/v1/devices/device/files/roots",
+        url: "/api/v1/devices/device/files/favorites",
         headers: { authorization: "Bearer " + admin },
       });
       if (r.statusCode === 200) return mock;
@@ -275,6 +275,7 @@ function mockAgent(
   const stages = new Map<string, Buffer>(),
     tasks = new Map<string, any>();
   const flags = { corrupt: false, revoke: false, deny: false, skipped: false };
+  const probes: string[] = [];
   const plans: string[] = [],
     acks = new Set<string>();
   let failure: unknown;
@@ -316,8 +317,32 @@ function mockAgent(
   async function file(b: any) {
     const { kind, plan, task, request_id } = b;
     const path = plan?.path ?? b.path;
-    assert.equal(b.root, "/srv/certs");
+    if (kind === "probe") {
+      probes.push(b.root);
+      return {
+        anchor: b.root === "/" ? "1:1" : "2:" + b.root,
+        mount: "/",
+        free: 1048576,
+        writable: b.root !== "/" && b.root !== "/readonly",
+      };
+    }
+    assert.ok(b.root === "/srv/certs" || b.root === "/");
     const item = files.get(path);
+    if (kind === "stat" && b.root === "/") {
+      assert.doesNotMatch(path, /\.pem$/);
+      if (["var", "var/lib", "var/lib/farhelm-certs"].includes(path))
+        return {
+          kind: "dir",
+          mode: 0o700,
+          version: hash(path),
+          uid: 1,
+          gid: 1,
+          modified: 1,
+          mount: "/",
+          size: 0,
+          name: path.split("/").at(-1),
+        };
+    }
     if (kind === "stat")
       return !item
         ? { error: "FILE_NOT_FOUND" }
@@ -334,7 +359,7 @@ function mockAgent(
           };
     if (kind === "stage") {
       if (flags.revoke) {
-        db.exec("DELETE FROM file_authorizations");
+        db.exec(`UPDATE file_roots SET actions='["read"]'`);
         await exchange(request_id, 403);
         flags.skipped = true;
         return { error: "FILE_PROTECTED" };
@@ -354,7 +379,8 @@ function mockAgent(
     }
     if (kind === "prepare") {
       if (flags.deny) return { error: "FILE_PROTECTED" };
-      if (plan.version) assert.equal(item!.version, plan.version);
+      if (plan.certificate) assert.equal(plan.op, "replace");
+      else if (plan.version) assert.equal(item!.version, plan.version);
       else assert.equal(item, undefined);
       return {
         stamp: hash(canonical(plan)),
@@ -363,7 +389,7 @@ function mockAgent(
         gid: item ? 1 : null,
         count: 1,
         size: item?.bytes.length ?? 0,
-        backup: plan.op === "replace",
+        backup: plan.op === "replace" && !plan.certificate,
       };
     }
     assert.equal(kind, "apply");
@@ -397,9 +423,20 @@ function mockAgent(
       assert.equal(plan.op, "replace");
       const bytes = stages.get(plan.stage)!;
       assert.equal(hash(bytes), plan.digest);
-      if (bytes.toString().includes("PRIVATE KEY"))
-        assert.equal(item!.mode, 0o600);
-      Object.assign(item!, { bytes, version });
+      if (plan.certificate) {
+        const key = bytes.toString().includes("PRIVATE KEY");
+        assert.equal(plan.certificate, key ? "key" : "chain");
+        files.set(path, {
+          kind: "file",
+          mode: key ? 0o600 : 0o644,
+          version,
+          bytes,
+        });
+      } else {
+        if (bytes.toString().includes("PRIVATE KEY"))
+          assert.equal(item!.mode, 0o600);
+        Object.assign(item!, { bytes, version });
+      }
       stages.delete(plan.stage);
     }
     send("agent.files.result", { request_id, result: { applied: true } });
@@ -499,6 +536,7 @@ function mockAgent(
     });
   });
   return {
+    probes,
     files,
     stages,
     tasks,

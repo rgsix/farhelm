@@ -805,7 +805,7 @@
           "$ref": "common.schema.json#/$defs/uuid"
         },
         "certs_subdir": {
-          "const": "farhelm-gateway"
+          "$ref": "cert-center-request.schema.json#/$defs/gatewaySubdir"
         },
         "bind_address": {
           "$ref": "cert-center-request.schema.json#/$defs/bindAddress"
@@ -821,7 +821,9 @@
         },
         "certs_host_dir": {
           "type": "string",
-          "pattern": "^/.*/farhelm-gateway$"
+          "minLength": 2,
+          "maxLength": 4097,
+          "pattern": "^/(?!/)(?!.*\\.\\.)(?!.*//)[^:\\\\$\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$"
         },
         "site_count": {
           "type": "integer",

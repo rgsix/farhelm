@@ -50,6 +50,7 @@ impl Stream {
         id: &str,
         size: u64,
     ) -> Result<Self> {
+        root.check_path(&path, true)?;
         let mut task = v["task"].clone();
         let raw = serde_json::to_string(&task)?;
         let digest = task
@@ -125,6 +126,7 @@ impl Stream {
     }
     fn verify(&self) -> Result<()> {
         if let Some(dir) = &self.parent {
+            self.root.check_path(&self.path, true)?;
             self.root.verify(dir, split(&self.path)?.0)
         } else {
             self.root.verify(&self.node, &self.path)?;
@@ -220,16 +222,23 @@ fn split(path: &str) -> Result<(&str, &str)> {
 pub(super) fn absent(parent: &File, name: &str) -> Result<()> {
     let dest = CString::new(name.as_bytes())?;
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            dest.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc == 0 {
+        ensure!(
+            stat.st_mode & libc::S_IFMT != libc::S_IFLNK
+                && (stat.st_mode & libc::S_IFMT != libc::S_IFREG || stat.st_nlink == 1),
+            "FILE_PROTECTED"
+        );
+    }
     ensure!(
-        unsafe {
-            libc::fstatat(
-                parent.as_raw_fd(),
-                dest.as_ptr(),
-                &mut stat,
-                libc::AT_SYMLINK_NOFOLLOW,
-            )
-        } == -1
-            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT),
+        rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT),
         "FILE_EXISTS"
     );
     Ok(())
@@ -306,6 +315,7 @@ mod tests {
         let root = Root {
             fd: File::open(dir)?,
             path: dir.to_str().unwrap().into(),
+            protected: Vec::new(),
         };
         let id = Uuid::new_v4().to_string();
         let anchor = identity(&root.fd.metadata()?);

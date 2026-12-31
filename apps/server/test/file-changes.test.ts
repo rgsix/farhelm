@@ -16,6 +16,14 @@ test("only explicitly typed plans can reach the file mutation dispatcher", () =>
     { ...src, op: "chmod", mode: 0o640, gid: 1 },
     { ...src, op: "create" },
     { ...src, op: "edit" },
+    {
+      ...src,
+      op: "replace",
+      certificate: "key",
+      size: 1,
+      digest: version,
+      stage: "00000000-0000-4000-8000-000000000000",
+    },
     { op: "constructor", path: "a" },
     { op: "purge", path: "a", record: "bad", trash: true },
     {

@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { validCertDomain, visibleStatus } from "./cert-center-acme.js";
 import {
   booleanFlag,
+  certificateDirectory,
   publicDeployment,
   type certDeployer,
   type Deployment,
@@ -19,6 +20,11 @@ type Options = Pick<DeployOptions, "store" | "stacks" | "fileSession"> & {
   deployer: ReturnType<typeof certDeployer>;
   read(req: FastifyRequest, fields: string[]): Record<string, any>;
   writeUser(req: FastifyRequest): User;
+  defaultRoot(
+    req: FastifyRequest,
+    user: User,
+    device: string,
+  ): Promise<{ id: string; path: string }>;
   checkRevision(body: Record<string, any>, row: { revision: number }): void;
   readyCertificate(id: string): {
     domains: string[];
@@ -116,7 +122,8 @@ function configure(g: Gateway, input: Record<string, any>) {
     !port(http_port) ||
     !port(https_port) ||
     http_port === https_port ||
-    (input.root_id !== undefined && input.root_id !== g.root_id)
+    (input.root_id !== undefined && input.root_id !== g.root_id) ||
+    (input.certs_subdir !== undefined && input.certs_subdir !== g.certs_subdir)
   )
     fail(400, "INVALID_GATEWAY_CONFIG");
   return { ...g, bind_address, http_port, https_port };
@@ -129,12 +136,7 @@ function compose(g: Gateway, path: string, enabled: Site[]) {
   // JSON quoting protects YAML scalars. Compose still interprets '$' and
   // splits short volume specs at ':', even inside quoted strings.
   const dir = hostDir(g, path);
-  if (
-    !path.startsWith("/") ||
-    /[:$\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(dir) ||
-    g.certs_subdir !== "farhelm-gateway"
-  )
-    fail(400, "INVALID_GATEWAY_CONFIG");
+  certificateDirectory(path, g.certs_subdir, true);
   const address =
       isIP(g.bind_address) === 6 ? "[" + g.bind_address + "]" : g.bind_address,
     suffix = g.https_port === 443 ? "" : ":" + g.https_port;
@@ -354,12 +356,13 @@ export function registerHttpsSites(app: FastifyInstance, d: Options) {
     const now = Date.now();
     if (g.revision === 0)
       db.prepare(
-        `INSERT INTO https_proxy_gateways(device_id,stack_id,root_id,bind_address,http_port,https_port,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?)`,
+        `INSERT INTO https_proxy_gateways(device_id,stack_id,root_id,certs_subdir,bind_address,http_port,https_port,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?)`,
       ).run(
         g.device_id,
         stack,
         g.root_id,
+        g.certs_subdir,
         g.bind_address,
         g.http_port,
         g.https_port,
@@ -462,7 +465,9 @@ export function registerHttpsSites(app: FastifyInstance, d: Options) {
       );
     const { root, check } = deployer.checkedRoot(user, id, g.root_id);
     try {
-      if (!d.fileSession(id).changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+      const session = d.fileSession(id);
+      if (!session.changes || (root.path === "/" && !session.systemRoot))
+        fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     } catch (error) {
       if (
         change.operation !== "delete" ||
@@ -562,7 +567,7 @@ export function registerHttpsSites(app: FastifyInstance, d: Options) {
     };
   }
 
-  function saveSite(req: FastifyRequest, user: User, old?: Site) {
+  async function saveSite(req: FastifyRequest, user: User, old?: Site) {
     const b = writeBody(req, [
       ...siteFields,
       ...(old ? ["revision"] : ["device_id", "gateway"]),
@@ -589,25 +594,37 @@ export function registerHttpsSites(app: FastifyInstance, d: Options) {
     )
       fail(409, "SITE_DOMAIN_EXISTS");
     const options = b.gateway === undefined ? {} : object(b.gateway);
-    keys(options, ["root_id", ...gatewayFields]);
+    keys(options, ["root_id", "certs_subdir", ...gatewayFields]);
     const existing = db
       .prepare("SELECT * FROM https_proxy_gateways WHERE device_id=?")
       .get(device) as Gateway | undefined;
-    if (!existing && (typeof options.root_id !== "string" || !options.root_id))
-      fail(400, "INVALID_CERT_ROOT");
-    const g = configure(
-      existing ?? {
+    let gateway = existing;
+    if (!gateway) {
+      const root =
+        options.root_id === undefined
+          ? await d.defaultRoot(req, user, device)
+          : deployer.checkedRoot(user, device, str(options.root_id, 36, 36))
+              .root;
+      const fallback =
+        root.path === "/"
+          ? "var/lib/farhelm-certs/farhelm-gateway"
+          : "farhelm-gateway";
+      gateway = {
         device_id: device,
-        root_id: options.root_id,
+        root_id: root.id,
         stack_id: null,
-        certs_subdir: "farhelm-gateway",
+        certs_subdir: certificateDirectory(
+          root.path,
+          options.certs_subdir === undefined ? fallback : options.certs_subdir,
+          true,
+        ),
         bind_address: "0.0.0.0",
         http_port: 80,
         https_port: 443,
         revision: 0,
-      },
-      options,
-    );
+      };
+    }
+    const g = configure(gateway, options);
     return apply(req, user, g, {
       operation: old ? "update" : "create",
       site: s,

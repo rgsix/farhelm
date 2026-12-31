@@ -250,6 +250,9 @@ test("installer validates local arguments before sudo or platform checks", () =>
     ["--local-device-name", "bad\nname"],
     ["--local-device-name", " "],
     ["--local-device-name", "a".repeat(129)],
+    ["--local-stacks-dir", "/var/lib/farhelm-certs"],
+    ["--local-stacks-dir", "/var/lib/farhelm-certs/stacks"],
+    ["--local-stacks-dir", "/var/lib"],
     ...["/", "relative", "/a/../b", "/./", "//", "/bad\npath"].map((path) => [
       "--local-stacks-dir",
       path,
@@ -260,4 +263,14 @@ test("installer validates local arguments before sudo or platform checks", () =>
     assert.ok(result.stderr.includes(flag), result.stderr);
   }
   assert.match(run("--local-agent-docker").stderr, /require --manage-local/);
+  const script = readFileSync(installer, "utf8");
+  assert.match(script, /^local_certs=\/var\/lib\/farhelm-certs$/m);
+  assert.match(
+    script,
+    /for path in .*"\$local_certs".*; do\s+\[\[ ! -e \$path && ! -L \$path/,
+  );
+  assert.match(
+    script,
+    /install -d -o "\$local_user" -g "\$group" -m 700 "\$local_certs"/,
+  );
 });

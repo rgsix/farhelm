@@ -3636,6 +3636,7 @@ export async function buildServer(config: ServerConfig) {
             ? new FileSession(
                 (body) => send(c, "agent.files.query", body),
                 req.headers["x-farhelm-file-changes"] === "v1",
+                req.headers["x-farhelm-file-root"] === "v1",
               )
             : undefined,
         docker:

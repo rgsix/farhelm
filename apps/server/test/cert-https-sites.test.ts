@@ -62,6 +62,84 @@ function assertFiles(agent: Agent, cert: { id: string; fingerprint: string }) {
   );
 }
 
+test("first HTTPS site finds the builtin root and the local installer's private directory", async (t) => {
+  const { api, db, connect, create, cert } = await setup(t);
+  const agent = await connect({ systemRoot: true });
+  db.exec("DELETE FROM file_roots");
+  const first = await api(sites, { ...create, gateway: undefined });
+  assert.deepEqual(agent.probes, ["/"]);
+  const dir = "var/lib/farhelm-certs/farhelm-gateway";
+  assert.equal(first.gateway.root_path, "/");
+  assert.equal(first.gateway.certs_subdir, dir);
+  assert.equal(first.gateway.certs_host_dir, "/" + dir);
+  assert.equal(first.deployment.target_dir, dir + "/" + cert.id);
+  assert.equal(first.deployment.root_id, first.gateway.root_id);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM file_authorizations").get()?.n,
+    0,
+  );
+  const yaml = await deployed(agent, first);
+  assert.ok(yaml.includes('"/' + dir + ':/etc/caddy/certs:ro"'));
+  assert.equal((await api(sites)).gateways[0].certs_subdir, dir);
+  assert.equal(
+    agent.files.get(dir + "/" + cert.id + "/privkey.pem")?.mode,
+    0o600,
+  );
+});
+
+test("gateway subdirectories reject unsafe bind sources, persist relative paths and cannot change on reuse", async (t) => {
+  const { api, connect, create } = await setup(t);
+  const agent = await connect({ systemRoot: true });
+  const input = (certs_subdir: string) => ({
+    ...create,
+    gateway: { certs_subdir },
+  });
+  for (const path of [
+    "/etc",
+    "etc",
+    "proc",
+    "sys",
+    "dev",
+    "run",
+    "etc/ssh/x",
+    "etc/ssl/private",
+    "var/lib/farhelm-agent",
+    "a:b",
+    "a/$HOME",
+    "a/../b",
+    "a\nb",
+    "a//b",
+    "a/.ssh",
+  ]) {
+    assert.equal(
+      (await api(sites, input(path), "POST", 400)).error,
+      "INVALID_GATEWAY_CONFIG",
+      path,
+    );
+  }
+  assert.equal(agent.plans.length, 0);
+  const dir = "var/lib/farhelm-certs/custom-tls";
+  const created = await api(sites, input(dir));
+  assert.equal(created.gateway.certs_host_dir, "/" + dir);
+  assert.ok(
+    (await deployed(agent, created)).includes(
+      "/" + dir + ":/etc/caddy/certs:ro",
+    ),
+  );
+  assert.equal(
+    (
+      await api(
+        sites,
+        { ...input("elsewhere"), domain: "other.example.com" },
+        "POST",
+        400,
+      )
+    ).error,
+    "INVALID_GATEWAY_CONFIG",
+  );
+  assert.deepEqual(agent.probes, ["/"]);
+});
+
 test("first site waits for durable file writes, shares the stack, merges domains and reloads on rotation", async (t) => {
   const { api, db, create, cert, connect, audit, drain } = await setup(t);
   const agent = await connect();
@@ -476,7 +554,7 @@ test("rejects Caddyfile injection, malformed upstream addresses and unsafe gatew
   assert.equal(db.prepare("SELECT * FROM cert_deployments").all().length, 0);
 });
 
-test("uses interactive admin, all four current root grants, issued material and both Agent capabilities", async (t) => {
+test("uses interactive admin, all four enabled root actions, issued material and both Agent capabilities", async (t) => {
   const { api, db, create, connect, admin, login, s } = await setup(t);
   s.store.seedUser({
     username: "viewer",
@@ -524,8 +602,8 @@ test("uses interactive admin, all four current root grants, issued material and 
     );
   }
   assert.equal(
-    (await api(sites, { ...create, gateway: undefined }, "POST", 400)).error,
-    "INVALID_CERT_ROOT",
+    (await api(sites, { ...create, gateway: undefined }, "POST", 409)).error,
+    "AGENT_OFFLINE",
   );
   assert.equal(
     (await api(sites, { ...create, device_id: "other" }, "POST", 400)).error,
@@ -550,6 +628,10 @@ test("uses interactive admin, all four current root grants, issued material and 
   );
   await old.disconnect();
   const agent = await connect();
+  assert.equal(
+    (await api(sites, { ...create, gateway: undefined }, "POST", 409)).error,
+    "FILE_AGENT_UPDATE_REQUIRED",
+  );
   const provider = (
     await api("/dns-providers", {
       v: 1,
@@ -575,7 +657,7 @@ test("uses interactive admin, all four current root grants, issued material and 
   );
   const actions = ["read", "write", "upload", "permissions"];
   for (const denied of actions.filter((x) => x !== "read")) {
-    db.prepare("UPDATE file_authorizations SET actions=?").run(
+    db.prepare("UPDATE file_roots SET actions=?").run(
       JSON.stringify(actions.filter((x) => x !== denied)),
     );
     assert.equal(
@@ -583,19 +665,15 @@ test("uses interactive admin, all four current root grants, issued material and 
       "CERT_ROOT_PERMISSION_DENIED",
     );
   }
-  db.exec("DELETE FROM file_authorizations");
-  assert.equal(
-    (await api(sites, create, "POST", 403)).error,
-    "CERT_ROOT_PERMISSION_DENIED",
-  );
+  db.prepare("UPDATE file_roots SET actions=?").run(JSON.stringify(actions));
   db.exec("UPDATE devices SET revoked_at=1 WHERE id='device'");
   assert.equal((await api(sites, create, "POST", 409)).error, "DEVICE_REVOKED");
   assert.equal(agent.files.size, 0);
   assert.equal(agent.tasks.size, 0);
 });
 
-test("root grants are rechecked before releasing both staged keys and Compose bundles", async (t) => {
-  const { api, db, connect, create, actor } = await setup(t);
+test("root actions are rechecked before releasing both staged keys and Compose bundles", async (t) => {
+  const { api, db, connect, create } = await setup(t);
   const agent = await connect();
   agent.flags.revoke = true;
   assert.equal(
@@ -606,12 +684,12 @@ test("root grants are rechecked before releasing both staged keys and Compose bu
   assert.deepEqual(await api(sites), { v: 1, items: [], gateways: [] });
   assert.equal(agent.tasks.size, 0);
   agent.flags.revoke = false;
-  db.prepare(
-    "INSERT INTO file_authorizations SELECT id,'user',?,actions FROM file_roots",
-  ).run(actor);
+  db.exec(
+    `UPDATE file_roots SET actions='["read","write","upload","permissions"]'`,
+  );
   const created = await api(sites, create);
   await agent.assignment(created.task_id);
-  db.exec("DELETE FROM file_authorizations");
+  db.exec(`UPDATE file_roots SET actions='["read"]'`);
   assert.equal(
     (await agent.bundle(created.task_id, 410)).error,
     "DOCKER_BUNDLE_UNAVAILABLE",

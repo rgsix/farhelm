@@ -231,6 +231,9 @@ async fn connect(
             request
                 .headers_mut()
                 .insert("x-farhelm-files", "v1".parse()?);
+            request
+                .headers_mut()
+                .insert("x-farhelm-file-root", "v1".parse()?);
             if cfg.execution_enabled {
                 request
                     .headers_mut()

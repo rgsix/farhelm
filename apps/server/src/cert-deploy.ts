@@ -41,7 +41,10 @@ export type DeployOptions = {
   fileSession: (id: string) => FileSession;
   upgrading: (id: string) => boolean;
   availableStorage: () => void;
-  fileControl: Pick<ReturnType<typeof registerFiles>, "applyManaged">;
+  fileControl: Pick<
+    ReturnType<typeof registerFiles>,
+    "applyManaged" | "ensureBuiltin"
+  >;
   dockerControl: Pick<ReturnType<typeof registerDocker>, "restart">;
   stacks: Pick<
     ReturnType<typeof registerDockerStacks>,
@@ -68,19 +71,61 @@ function pathIn(dir: string, name: string) {
   return relative(dir ? dir + "/" + name : name, false);
 }
 
+export function certificateDirectory(
+  root: string,
+  raw: unknown,
+  gateway = false,
+) {
+  const error = gateway ? "INVALID_GATEWAY_CONFIG" : "FILE_PROTECTED";
+  let dir: string;
+  try {
+    dir = relative(raw, !gateway);
+  } catch {
+    fail(400, error);
+  }
+  const host = root.replace(/\/$/, "") + (dir ? "/" + dir : "");
+  if (
+    !root.startsWith("/") ||
+    host.includes("..") ||
+    /[:$\\\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(host) ||
+    /^\/(?:proc|sys|dev|run|etc\/(?:farhelm-agent|ssh|ssl\/private|sudoers\.d)|var\/lib\/farhelm-agent)(?:\/|$)/.test(
+      host,
+    ) ||
+    /\/(?:\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.git|\.env[^/]*|farhelm-agent)(?:\/|$)/i.test(
+      host,
+    ) ||
+    (gateway && /^\/(?:etc|etc\/ssl|var|var\/lib)$/.test(host))
+  )
+    fail(400, error);
+  return dir;
+}
+
 export function certDeployer(d: DeployOptions, signal: AbortSignal) {
   const {
     store,
     store: { db },
   } = d;
   const roots = fileRootAccess(store);
-  function rootFor(user: User, id: string, root: string) {
+  function checkDevice(user: User, id: string) {
+    if (user.api_token_id || user.role !== "admin")
+      fail(403, "PERMISSION_DENIED");
     const device = db
       .prepare("SELECT connection_kind,revoked_at FROM devices WHERE id=?")
       .get(id);
     if (!device) fail(404, "DEVICE_NOT_FOUND");
     if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
     if (device.connection_kind !== "agent") fail(409, "FILE_AGENT_REQUIRED");
+  }
+  async function defaultRoot(user: User, id: string, authorize: () => void) {
+    checkDevice(user, id);
+    if (!d.fileSession(id).changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    return d.fileControl.ensureBuiltin(id, user, () => {
+      authorize();
+      checkDevice(currentAdmin(user.id), id);
+    });
+  }
+  function rootFor(user: User, id: string, root: string) {
+    checkDevice(user, id);
     const r = roots.find(id, root);
     if (!r) fail(400, "INVALID_CERT_ROOT");
     const actions = roots.allowed(r, user);
@@ -88,15 +133,24 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
       if (!actions.includes(action)) fail(403, "CERT_ROOT_PERMISSION_DENIED");
     return r;
   }
-  function configure(user: User, b: Record<string, any>, old?: Deployment) {
+  function configure(
+    certId: string,
+    user: User,
+    b: Record<string, any>,
+    old?: Deployment,
+  ) {
     const arg = (key: keyof Deployment, fallback?: unknown) =>
       b[key] === undefined ? (old ? old[key] : fallback) : b[key];
     const device_id = str(arg("device_id"), 1, 128),
       root_id = str(arg("root_id"), 36, 36);
-    rootFor(user, device_id, root_id);
-    const target_dir = relative(arg("target_dir", ""));
-    if (target_dir.includes("..") || /^[A-Za-z]:/.test(target_dir))
-      fail(400, "FILE_PROTECTED");
+    const root = rootFor(user, device_id, root_id);
+    const target_dir = certificateDirectory(
+      root.path,
+      arg(
+        "target_dir",
+        root.path === "/" ? "var/lib/farhelm-certs/" + certId : "",
+      ),
+    );
     const cert_filename = filename(arg("cert_filename", "fullchain.pem")),
       key_filename = filename(arg("key_filename", "privkey.pem"));
     if (cert_filename === key_filename) fail(400, "INVALID_CERT_FILENAME");
@@ -105,11 +159,13 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
     if (
       db
         .prepare(
-          "SELECT 1 FROM cert_deployments WHERE root_id=? AND target_dir=? AND id<>? AND (cert_filename IN (?,?) OR key_filename IN (?,?))",
+          `SELECT 1 FROM cert_deployments d JOIN file_roots r ON d.root_id=r.id
+           WHERE d.device_id=? AND rtrim(r.path,'/') || CASE WHEN d.target_dir='' THEN '' ELSE '/'||d.target_dir END = ?
+           AND d.id<>? AND (cert_filename IN (?,?) OR key_filename IN (?,?))`,
         )
         .get(
-          root_id,
-          target_dir,
+          device_id,
+          root.path.replace(/\/$/, "") + (target_dir ? "/" + target_dir : ""),
           old?.id ?? "",
           cert_filename,
           key_filename,
@@ -177,7 +233,7 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
     old?: Deployment,
   ) {
     if (old?.last_status === "deploying") fail(409, "CERT_BUSY");
-    const cfg = configure(user, b, old),
+    const cfg = configure(certId, user, b, old),
       id = old?.id ?? randomUUID(),
       now = Date.now();
     const params = [
@@ -269,7 +325,8 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
       user = actorFor(row, actorId),
       r = rootFor(user, id, row.root_id);
     const session = d.fileSession(id);
-    if (!session.changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    if (!session.changes || (r.path === "/" && !session.systemRoot))
+      fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     const guard = () => {
       const current = rootFor(actorFor(row, actorId), id, row.root_id);
       if (
@@ -332,18 +389,20 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
     }
     async function write(name: string, pem: string, mode: number) {
       const path = pathIn(dir, name);
-      let current = await stat(path, "file");
-      if (!current) {
-        // Agent create makes an empty private file. replace requires a real
-        // version and preserves existing permissions, including on rotation.
-        await apply({ op: "create", path });
+      let current;
+      if (!t.session.systemRoot) {
+        // Retain the original exchange for legacy Agents on custom roots.
         current = await stat(path, "file");
-      }
-      if (!current) fail(409, "FILE_CHANGED");
-      if (mode === 0o600 && current.mode !== mode) {
-        await apply({ op: "chmod", path, mode, version: current.version });
-        current = await stat(path, "file");
-        if (current?.mode !== mode) fail(409, "FILE_PROTECTED");
+        if (!current) {
+          await apply({ op: "create", path });
+          current = await stat(path, "file");
+        }
+        if (!current) fail(409, "FILE_CHANGED");
+        if (mode === 0o600 && current.mode !== mode) {
+          await apply({ op: "chmod", path, mode, version: current.version });
+          current = await stat(path, "file");
+          if (current?.mode !== mode) fail(409, "FILE_PROTECTED");
+        }
       }
       const bytes = Buffer.from(pem),
         size = bytes.length,
@@ -363,11 +422,13 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
             op: "replace",
             path,
             stage,
-            version: current.version,
+            ...(current
+              ? { version: current.version }
+              : { certificate: mode === 0o600 ? "key" : "chain" }),
             digest: sha,
             size,
           },
-          current.mode,
+          current?.mode,
         );
         applied = true;
       } finally {
@@ -377,6 +438,7 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
             .request({ ...host, kind: "discard", stage }, t.guard)
             .catch(() => {});
       }
+      if (t.session.systemRoot) return;
       let result = await stat(path, "file");
       if (result && mode === 0o644 && result.mode !== mode) {
         await apply({ op: "chmod", path, mode, version: result.version });
@@ -500,6 +562,7 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
     }
   }
   return {
+    defaultRoot,
     checkedRoot,
     get,
     save,

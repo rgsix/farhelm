@@ -379,7 +379,14 @@
               "const": "prepare"
             },
             "plan": {
-              "$ref": "file-plan.schema.json"
+              "oneOf": [
+                {
+                  "$ref": "file-plan.schema.json"
+                },
+                {
+                  "$ref": "#/$defs/certificateWrite"
+                }
+              ]
             }
           },
           "required": [
@@ -417,7 +424,14 @@
               "const": "apply"
             },
             "plan": {
-              "$ref": "file-plan.schema.json"
+              "oneOf": [
+                {
+                  "$ref": "file-plan.schema.json"
+                },
+                {
+                  "$ref": "#/$defs/certificateWrite"
+                }
+              ]
             },
             "policy": {
               "type": "object",
@@ -704,5 +718,49 @@
     "type",
     "body"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "certificateWrite": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "replace"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^(?!/)(?!.*\\.\\.)(?!.*//)(?!.*(?:^|/)\\.(?:/|$))[^:\\\\$\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "certificate": {
+          "enum": [
+            "key",
+            "chain"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 262144
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "certificate",
+        "stage",
+        "size",
+        "digest"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

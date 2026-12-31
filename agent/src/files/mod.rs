@@ -10,7 +10,7 @@ use std::{
         fd::{AsRawFd, FromRawFd},
         unix::fs::{FileExt, MetadataExt},
     },
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -41,8 +41,14 @@ fn safe_name(s: &str) -> bool {
 }
 fn sensitive(s: &str) -> bool {
     let n = s.to_ascii_lowercase();
+    sensitive_name(&n)
+        || [".pem", ".key", ".p12", ".pfx", ".env", ".kdbx", ".jks"]
+            .iter()
+            .any(|end| n.ends_with(end))
+}
+fn sensitive_name(n: &str) -> bool {
     matches!(
-        n.as_str(),
+        n,
         ".ssh"
             | ".gnupg"
             | ".aws"
@@ -66,9 +72,6 @@ fn sensitive(s: &str) -> bool {
         || n.starts_with("id_ecdsa")
         || n.starts_with("id_dsa")
         || n.starts_with("ssh_host_")
-        || [".pem", ".key", ".p12", ".pfx", ".env", ".kdbx", ".jks"]
-            .iter()
-            .any(|end| n.ends_with(end))
 }
 fn validate(path: &str) -> Result<()> {
     ensure!(
@@ -155,53 +158,99 @@ fn space(f: &File) -> Result<u64> {
 struct Root {
     fd: File,
     path: String,
+    protected: Vec<PathBuf>,
+}
+// Keep the configured name as well as the resolved prefix. A vault or a
+// Compose directory may not exist yet, even when its parent is a symlink.
+fn protected_paths(cfg: &Config) -> Result<Vec<PathBuf>> {
+    let vault = vault::location(&cfg.state);
+    let mut paths = vec![cfg.state.canonicalize()?];
+    for blocked in [
+        vault.as_path(),
+        cfg.stacks_dir.as_path(),
+        cfg.state.as_path(),
+        Path::new("/proc"),
+        Path::new("/sys"),
+        Path::new("/dev"),
+        Path::new("/run"),
+        Path::new("/etc/farhelm-agent"),
+        Path::new("/var/lib/farhelm-agent"),
+        Path::new("/etc/ssh"),
+        Path::new("/etc/ssl/private"),
+        Path::new("/etc/sudoers.d"),
+    ] {
+        ensure!(blocked.is_absolute(), "FILE_PROTECTED");
+        paths.push(blocked.to_owned());
+        for prefix in blocked.ancestors() {
+            if let Ok(real) = prefix.canonicalize() {
+                paths.push(real.join(blocked.strip_prefix(prefix)?));
+                break;
+            }
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
 }
 impl Root {
     fn get(v: &Value, cfg: &Config) -> Result<Self> {
         let s = param(v, "root")?;
+        validate(s.strip_prefix('/').context("FILE_PROTECTED")?)?;
         let p = Path::new(s);
-        ensure!(s.starts_with('/') && s.len() > 1, "FILE_PROTECTED");
-        validate(&s[1..])?;
-        let state = cfg.state.canonicalize()?;
-        let vault = vault::location(&state);
-        for blocked in [
-            vault.as_path(),
-            cfg.stacks_dir.as_path(),
-            state.as_path(),
-            Path::new("/proc"),
-            Path::new("/sys"),
-            Path::new("/dev"),
-            Path::new("/run"),
-            Path::new("/etc/farhelm-agent"),
-            Path::new("/var/lib/farhelm-agent"),
-            Path::new("/etc/ssh"),
-            Path::new("/etc/ssl/private"),
-            Path::new("/etc/sudoers.d"),
-        ] {
-            ensure!(
-                !p.starts_with(blocked) && !blocked.starts_with(p),
-                "FILE_PROTECTED"
-            );
-        }
-        let fd = open(None, s, libc::O_RDONLY | libc::O_DIRECTORY)?;
-        let meta = fd.metadata()?;
+        let protected = protected_paths(cfg)?;
         ensure!(
-            identity(&meta) != identity(&fs::metadata("/")?),
+            !protected.iter().any(|b| p.starts_with(b)),
             "FILE_PROTECTED"
         );
+        let fd = open(None, s, libc::O_RDONLY | libc::O_DIRECTORY)?;
+        let meta = fd.metadata()?;
+        ensure!(fs::read_link(descriptor(&fd))? == p, "FILE_CHANGED");
         if v["kind"] != "probe" {
             ensure!(param(v, "anchor")? == identity(&meta), "FILE_CHANGED");
         }
         Ok(Self {
             fd,
             path: s.to_owned(),
+            protected,
         })
     }
-    fn dir(&self, path: &str) -> Result<File> {
+    // All host lookups below this root use openat2 with NO_SYMLINKS,
+    // BENEATH and NO_XDEV. Check the absolute name even for absent leaves.
+    fn check_path(&self, path: &str, structural: bool) -> Result<()> {
         validate(path)?;
-        open(Some(&self.fd), path, libc::O_DIRECTORY | libc::O_RDONLY)
+        self.check_tree(path, structural)
+    }
+    fn check_tree(&self, path: &str, structural: bool) -> Result<()> {
+        let target = Path::new(&self.path).join(path);
+        ensure!(
+            !(structural && path.is_empty())
+                && !self
+                    .protected
+                    .iter()
+                    .any(|b| target.starts_with(b) || (structural && b.starts_with(&target))),
+            "FILE_PROTECTED"
+        );
+        Ok(())
+    }
+    fn node(&self, path: &str) -> Result<File> {
+        self.check_path(path, false)?;
+        let f = open(Some(&self.fd), path, O_PATH)?;
+        self.verify(&f, path)?;
+        Ok(f)
+    }
+    fn dir(&self, path: &str) -> Result<File> {
+        self.check_path(path, false)?;
+        let dir = open(Some(&self.fd), path, libc::O_DIRECTORY | libc::O_RDONLY)?;
+        self.verify(&dir, path)?;
+        Ok(dir)
     }
     fn verify(&self, f: &File, path: &str) -> Result<()> {
+        self.check_path(path, false)?;
+        let m = f.metadata()?;
+        ensure!(
+            m.is_dir() || (m.is_file() && m.nlink() == 1),
+            "FILE_PROTECTED"
+        );
         let expected = Path::new(&self.path).join(path);
         ensure!(fs::read_link(descriptor(f))? == expected, "FILE_CHANGED");
         let checked = open(None, &self.path, libc::O_RDONLY | libc::O_DIRECTORY)?;
@@ -210,15 +259,11 @@ impl Root {
             "FILE_CHANGED"
         );
         let again = open(Some(&checked), path, O_PATH)?;
-        ensure!(
-            identity(&again.metadata()?) == identity(&f.metadata()?),
-            "FILE_CHANGED"
-        );
+        ensure!(identity(&again.metadata()?) == identity(&m), "FILE_CHANGED");
         Ok(())
     }
     fn describe(&self, path: &str) -> Result<Value> {
-        validate(path)?;
-        let file = open(Some(&self.fd), path, O_PATH)?;
+        let file = self.node(path)?;
         let mut row = entry(path.rsplit('/').next().unwrap_or(""), &file.metadata()?);
         Owners::local().annotate(&mut row);
         row["mount"] = json!(mount(&file));
@@ -253,7 +298,12 @@ impl Root {
                 partial = true;
                 continue;
             }
-            if sensitive(&name) {
+            let child = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}/{name}")
+            };
+            if self.check_path(&child, false).is_err() {
                 continue;
             }
             let Ok(f) = open(Some(&dir), &name, O_PATH) else {
@@ -301,8 +351,7 @@ impl Root {
         )
     }
     fn source(&self, path: &str, expected: &str) -> Result<File> {
-        validate(path)?;
-        let node = open(Some(&self.fd), path, O_PATH)?;
+        let node = self.node(path)?;
         let meta = node.metadata()?;
         ensure!(meta.is_file() && meta.nlink() == 1, "FILE_PROTECTED");
         ensure!(version(&meta) == expected, "FILE_CHANGED");
@@ -587,6 +636,121 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     #[test]
+    fn filesystem_root_probe_listing_and_direct_access() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut cfg = Config::for_test(&tmp.path().join("state"));
+        cfg.execution_enabled = true;
+        fs::create_dir(&cfg.state)?;
+        cfg.stacks_dir = tmp.path().join("stacks");
+        fs::create_dir(&cfg.stacks_dir)?;
+        let probe = json!({"root":"/","kind":"probe","path":""});
+        let root = Root::get(&probe, &cfg)?;
+        if unsafe { libc::geteuid() } != 0 {
+            let j = Journal::open(&cfg.state.join("journal"))?;
+            let (files, _lease) = Files::new(&j);
+            let (info, _) = files.execute(probe, None, &cfg, "test", || Ok(()))?;
+            assert_eq!(info["anchor"], identity(&fs::metadata("/")?));
+            assert_eq!(info["mount"], "/");
+            assert!(number(&info, "free")? > 0);
+            assert_eq!(
+                info["writable"],
+                open(Some(&root.fd), ".", libc::O_TMPFILE | libc::O_WRONLY).is_ok()
+            );
+        }
+        let list = |path: &str| -> Result<Vec<String>> {
+            let rows = root.listing(
+                path,
+                &json!({"q":"","hidden":true,"sort":"name","offset":0}),
+            )?;
+            Ok(rows["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["name"].as_str().unwrap().to_owned())
+                .collect())
+        };
+        let top = list("")?;
+        assert!(top.iter().any(|n| n == "etc"));
+        assert!(!top
+            .iter()
+            .any(|n| matches!(n.as_str(), "proc" | "dev" | "sys" | "run")));
+        assert!(!list("etc")?
+            .iter()
+            .any(|n| matches!(n.as_str(), "ssh" | "sudoers.d" | "farhelm-agent")));
+        assert_eq!(root.describe("")?["kind"], "dir");
+        assert_eq!(root.describe("etc")?["kind"], "dir");
+        let dir = tmp.path().strip_prefix("/")?.to_str().unwrap();
+        fs::write(tmp.path().join("notes"), "visible")?;
+        symlink("/etc/ssh", tmp.path().join("link"))?;
+        let name = format!("{dir}/notes");
+        let row = root.describe(&name)?;
+        let (_, bytes) = preview(
+            &root,
+            &name,
+            &json!({"mode":"full","version":row["version"]}),
+        )?;
+        assert_eq!(bytes, b"visible");
+        assert_eq!(list(dir)?, ["link", "notes"]);
+        for path in [
+            "proc",
+            "proc/self/environ",
+            "dev/null",
+            "sys",
+            "run",
+            "etc/ssh",
+            "etc/sudoers.d",
+            "etc/ssl/private",
+            "etc/farhelm-agent",
+            "var/lib/farhelm-agent",
+            &format!("{dir}/state/journal"),
+            &format!("{dir}/stacks"),
+            &format!("{dir}/link"),
+            &format!("{dir}/link/config"),
+        ] {
+            assert_eq!(
+                root.describe(path).unwrap_err().to_string(),
+                "FILE_PROTECTED",
+                "{path}"
+            );
+            assert_eq!(
+                root.dir(path).unwrap_err().to_string(),
+                "FILE_PROTECTED",
+                "{path}"
+            );
+            assert_eq!(
+                root.source(path, "").unwrap_err().to_string(),
+                "FILE_PROTECTED",
+                "{path}"
+            );
+        }
+        fs::hard_link(tmp.path().join("notes"), tmp.path().join("alias"))?;
+        assert_eq!(
+            root.describe(&name).unwrap_err().to_string(),
+            "FILE_PROTECTED"
+        );
+        Ok(())
+    }
+    #[test]
+    fn missing_compose_tree_is_blocked_through_both_parent_names() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut cfg = Config::for_test(&tmp.path().join("private"));
+        fs::create_dir(&cfg.state)?;
+        fs::create_dir(tmp.path().join("real"))?;
+        symlink(tmp.path().join("real"), tmp.path().join("alias"))?;
+        cfg.stacks_dir = tmp.path().join("alias/new/stacks");
+        let root = Root::get(&json!({"root":tmp.path(),"kind":"probe"}), &cfg)?;
+        for name in ["alias", "real"] {
+            assert!(root
+                .check_path(&format!("{name}/new/stacks/file"), false)
+                .is_err());
+            assert!(root.check_path(&format!("{name}/new"), true).is_err());
+            assert!(root
+                .check_path(&format!("{name}/new/stacks-other"), true)
+                .is_ok());
+        }
+        Ok(())
+    }
+    #[test]
     fn custom_compose_storage_is_protected_even_before_first_deploy() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let mut cfg = Config::for_test(&tmp.path().join("state"));
@@ -594,7 +758,12 @@ mod tests {
         let parent = tmp.path().join("storage");
         fs::create_dir(&parent)?;
         cfg.stacks_dir = parent.join("stacks");
-        for root in [&parent, &cfg.stacks_dir, &cfg.stacks_dir.join("demo")] {
+        let r = Root::get(&json!({"root":parent,"kind":"probe"}), &cfg)?;
+        assert_eq!(
+            r.describe("stacks").unwrap_err().to_string(),
+            "FILE_PROTECTED"
+        );
+        for root in [&cfg.stacks_dir, &cfg.stacks_dir.join("demo")] {
             let result = Root::get(&json!({"root":root,"kind":"probe"}), &cfg);
             assert_eq!(result.err().unwrap().to_string(), "FILE_PROTECTED");
         }
@@ -652,6 +821,7 @@ mod tests {
         let r = Root {
             path: tmp.path().to_string_lossy().into_owned(),
             fd: File::open(tmp.path())?,
+            protected: Vec::new(),
         };
         let f = File::create(&path)?;
         f.set_len(3 << 30)?;

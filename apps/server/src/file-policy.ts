@@ -43,6 +43,15 @@ const all = [
   "purge",
 ] as const;
 export type Action = (typeof all)[number];
+function supported(session: FileSession, action: Action) {
+  // Agents with the new header always advertise changes when execution is
+  // enabled. Older file-only Agents can still support upload independently.
+  return (
+    session.changes ||
+    ((basic as readonly string[]).includes(action) &&
+      !(action === "upload" && session.systemRoot))
+  );
+}
 type Root = {
   id: string;
   name: string;
@@ -91,17 +100,21 @@ export function fileRootAccess(store: Store) {
         actions: JSON.parse(String(a.actions)),
       }));
   }
-  function roots(device: string) {
+  function roots(device: string, session?: FileSession) {
     return db
-      .prepare("SELECT * FROM file_roots WHERE device_id=? ORDER BY name")
-      .all(device) as Root[];
+      .prepare(
+        "SELECT * FROM file_roots WHERE device_id=? AND (? OR path<>'/') ORDER BY path='/' DESC,name",
+      )
+      .all(device, Number(!session || session.systemRoot)) as Root[];
   }
   function find(id: string, root: string) {
     return db
       .prepare("SELECT * FROM file_roots WHERE device_id=? AND id=?")
       .get(id, root) as Root | undefined;
   }
-  function allowed(r: Root, user: User) {
+  function accessFor(device: string, user: User) {
+    const admin = user.role === "admin" && !user.api_token_id;
+    if (admin) return (r: Root) => actions(JSON.parse(r.actions));
     const who = user.api_token_id
       ? store.user(db.prepare("SELECT * FROM users WHERE id=?").get(user.id))
       : user;
@@ -110,20 +123,112 @@ export function fileRootAccess(store: Store) {
       ...(who.role_ids ?? []).map((x) => "role/" + x),
       ...(who.group_ids ?? []).map((x) => "group/" + x),
     ]);
-    const grantsForUser = grants(r).filter((g) =>
-      principals.has(g.kind + "/" + g.id),
-    );
-    return actions(JSON.parse(r.actions)).filter(
-      (a) =>
-        hasPermission(user, `files.${a}`) &&
-        grantsForUser.some((g) => g.actions.includes(a)) &&
-        (!user.api_token_id || a === "read" || a === "preview"),
-    );
+    // A rule on any root of this device replaces the role-only default.
+    // Build this view once per listing, and rebuild it on every live guard.
+    const matched = new Map<string, Set<Action>>();
+    for (const g of db
+      .prepare(
+        `SELECT a.* FROM file_authorizations a JOIN file_roots r ON r.id=a.root_id
+       WHERE r.device_id=?`,
+      )
+      .all(device)) {
+      if (!principals.has(g.kind + "/" + g.subject)) continue;
+      const id = String(g.root_id);
+      const selected = matched.get(id) ?? new Set<Action>();
+      for (const a of actions(JSON.parse(String(g.actions)))) selected.add(a);
+      matched.set(id, selected);
+    }
+    return (r: Root) => {
+      const fallback = !user.api_token_id && !matched.size && r.path === "/";
+      return actions(JSON.parse(r.actions)).filter(
+        (a) =>
+          hasPermission(user, `files.${a}`) &&
+          (fallback || matched.get(r.id)?.has(a)) &&
+          (!user.api_token_id || a === "read" || a === "preview"),
+      );
+    };
+  }
+  function allowed(r: Root, user: User) {
+    return accessFor(r.device_id, user)(r);
   }
 
-  return { grants, roots, find, allowed };
+  return { grants, roots, find, allowed, accessFor };
 }
-export function filePolicy(app: FastifyInstance, d: Options) {
+
+export function builtinRoots(d: Options) {
+  const {
+    store,
+    store: { db },
+  } = d;
+  const pending = new WeakMap<FileSession, Promise<Root>>();
+  const find = (id: string) =>
+    db
+      .prepare("SELECT * FROM file_roots WHERE device_id=? AND path='/'")
+      .get(id) as Root | undefined;
+  return async function ensureBuiltin(
+    id: string,
+    actor: User,
+    authorize: () => void,
+  ) {
+    if (actor.api_token_id) fail(403, "PERMISSION_DENIED");
+    const session = d.session(id);
+    if (!session.systemRoot) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    function guard() {
+      authorize();
+      if (d.session(id) !== session) fail(409, "FILE_CHANGED");
+    }
+    guard();
+    const existing = find(id);
+    if (existing) return existing;
+    let probe = pending.get(session);
+    if (!probe) {
+      d.rate.check("file-probe:" + id, 60);
+      d.availableStorage();
+      probe = session
+        .request({ kind: "probe", root: "/", path: "" }, guard)
+        .then(({ data }) =>
+          store.transaction(() => {
+            guard();
+            const found = find(id);
+            if (found) return found;
+            const key = randomUUID(),
+              anchor = str(data.anchor, 3, 80);
+            const mount = data.mount === null ? null : str(data.mount, 1, 2048);
+            // The top-level directory is normally root-owned. The Agent checks
+            // the actual target directory for each write.
+            db.prepare("INSERT INTO file_roots VALUES(?,?,?,?,?,?,?,1)").run(
+              key,
+              id,
+              "服务器根目录",
+              "/",
+              anchor,
+              mount,
+              canonical(all),
+            );
+            store.audit("file.configured", actor.id, id, null, {
+              operation: "add",
+              root_id: key,
+              path: "/",
+              revision: 1,
+              actions: all,
+              grants: [],
+            });
+            return find(id)!;
+          }),
+        )
+        .finally(() => pending.delete(session));
+      pending.set(session, probe);
+    }
+    const root = await probe;
+    guard();
+    return root;
+  };
+}
+export function filePolicy(
+  app: FastifyInstance,
+  d: Options,
+  ensureBuiltin: ReturnType<typeof builtinRoots>,
+) {
   const {
     store,
     store: { db },
@@ -147,7 +252,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         .all(),
     ];
   }
-  const { grants, roots, find, allowed } = fileRootAccess(store);
+  const { grants, roots, find, allowed, accessFor } = fileRootAccess(store);
   function admin(req: FastifyRequest) {
     const c = d.account(req);
     if (c.user.role !== "admin" || c.user.api_token_id)
@@ -161,12 +266,10 @@ export function filePolicy(app: FastifyInstance, d: Options) {
       store.audit("file.denied", c.user.id, c.id, null, { operation: action });
       fail(403, "PERMISSION_DENIED");
     }
-    if (action !== "read" && !d.secure(req)) fail(403, "FILE_HTTPS_REQUIRED");
-    if (
-      !(basic as readonly string[]).includes(action) &&
-      (!c.session.changes || c.user.api_token_id)
-    )
+    if (r.path === "/" && !c.session.systemRoot)
       fail(409, "FILE_AGENT_UPDATE_REQUIRED");
+    if (action !== "read" && !d.secure(req)) fail(403, "FILE_HTTPS_REQUIRED");
+    if (!supported(c.session, action)) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     if (action === "upload" && d.upgrading(c.id)) fail(409, "FILE_BUSY");
     return { ...c, r };
   }
@@ -185,17 +288,25 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     return { ...t, guard, host: { root: t.r.path, anchor: t.r.anchor } };
   }
   app.get(base + "/roots", async (req) => {
-    const { id, user, session } = d.access(req);
-    const list = roots(id).flatMap((r) => {
-      const a = allowed(r, user).filter(
-        (x) => session.changes || (basic as readonly string[]).includes(x),
-      );
+    const { id, user, session, owner } = d.access(req);
+    const current = () => {
+      const c = d.access(req);
+      if (c.session !== session || c.owner !== owner || c.user.id !== user.id)
+        fail(409, "FILE_CHANGED");
+      return c.user;
+    };
+    if (session.systemRoot && !user.api_token_id)
+      await ensureBuiltin(id, user, current);
+    const allowedHere = accessFor(id, current());
+    const list = roots(id, session).flatMap((r) => {
+      const a = allowedHere(r).filter((x) => supported(session, x));
       return a.includes("read")
         ? [
             {
               id: r.id,
               name: r.name,
               path: r.path,
+              builtin: r.path === "/",
               actions: a,
               mount: r.mount,
               revision: r.revision,
@@ -215,9 +326,10 @@ export function filePolicy(app: FastifyInstance, d: Options) {
       fail(403, "PERMISSION_DENIED");
     if (!session.changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     const unit = serviceUnit(writeBody(req, ["unit"]).unit);
+    const allowedHere = accessFor(id, user);
     const visible = new Map(
-      roots(id)
-        .filter((r) => allowed(r, user).includes("read"))
+      roots(id, session)
+        .filter((r) => allowedHere(r).includes("read"))
         .map((r) => [r.id, r.path]),
     );
     const paths: string[] = [];
@@ -231,7 +343,9 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         )
         .all(unit, ...values);
       for (const r of records)
-        paths.push(visible.get(String(r.root_id))! + "/" + r.path);
+        paths.push(
+          visible.get(String(r.root_id))!.replace(/\/$/, "") + "/" + r.path,
+        );
     }
     return { v: 1, paths: paths.slice(0, 100), more: paths.length > 100 };
   });
@@ -244,6 +358,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         id: r.id,
         name: r.name,
         path: r.path,
+        builtin: r.path === "/",
         actions: JSON.parse(r.actions),
         mount: r.mount,
         revision: r.revision,
@@ -279,6 +394,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
       return old;
     };
     const old = current();
+    if (old?.path === "/" || b.path === "/") fail(400, "FILE_PROTECTED");
     if (b.remove === true && old)
       return store.transaction(() => {
         db.prepare("DELETE FROM file_roots WHERE id=?").run(key);
@@ -323,7 +439,7 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     return store.transaction(() => {
       const prev = current();
       if (prev && prev.anchor !== anchor) fail(409, "FILE_CHANGED");
-      const existing = roots(id).filter((r) => r.id !== key);
+      const existing = roots(id).filter((r) => r.id !== key && r.path !== "/");
       if (
         existing.length >= 64 ||
         existing.some(
@@ -367,10 +483,11 @@ export function filePolicy(app: FastifyInstance, d: Options) {
     });
   });
   app.get(base + "/favorites", async (req) => {
-    const { id, user } = d.access(req);
+    const { id, user, session } = d.access(req);
+    const allowedHere = accessFor(id, user);
     const visible = new Set(
-      roots(id)
-        .filter((r) => allowed(r, user).includes("read"))
+      roots(id, session)
+        .filter((r) => allowedHere(r).includes("read"))
         .map((r) => r.id),
     );
     return {

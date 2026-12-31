@@ -21,6 +21,130 @@ function sample(name: string) {
     ),
   );
 }
+test("service control defaults, device-wide restrictions and live confirmation use the same policy", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "farhelm-default-services-")),
+    store = new Store(dir),
+    app = Fastify();
+  t.after(async () => {
+    await app.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const admin = store.seedUser({
+    username: "admin",
+    password: "test-password1",
+    role: "admin",
+    deviceScope: "*",
+  });
+  const member = store.seedUser({
+    username: "worker",
+    password: "test-password1",
+    role: "business",
+    deviceScope: ["one"],
+  });
+  member.permissions = ["devices.read", "services.read", "services.restart"];
+  store.db.exec(
+    "INSERT INTO devices(id,name,public_key,created_at) VALUES('one','one','one',0)",
+  );
+  const { v, device_id, source, favorite, can_logs, binding, ...detail } =
+    sample("service-detail");
+  const revision = "e".repeat(64);
+  const session = new ServiceSession((type, b: any) => {
+    assert.equal(type, "agent.services.query");
+    const data =
+      b.query.kind === "prepare"
+        ? { ready: true }
+        : {
+            ...detail,
+            unit: b.query.unit,
+            actions: ["start", "stop", "restart", "reload"],
+            revision,
+            blocked: "",
+          };
+    queueMicrotask(() => session.receive({ request_id: b.request_id, data }));
+    return true;
+  }, true);
+  let user = admin;
+  registerServices(app, {
+    store,
+    rate: new RateLimiter(),
+    upgrading: () => false,
+    availableStorage() {},
+    access: () => ({ id: "one", user, owner: user.id }),
+    health: { snapshot: () => ({ revision: 0, checks: [] }) } as any,
+    session: () => session,
+    sshRead: async () => {
+      throw Error("unexpected SSH");
+    },
+  });
+  const base = "/api/v1/devices/one/services",
+    unit = base + "/orders.service";
+  const actions = async () => (await app.inject({ url: unit })).json().actions;
+  const all = ["start", "stop", "restart", "reload"];
+  assert.deepEqual(await actions(), all);
+  user = { ...admin, api_token_id: "machine" };
+  assert.deepEqual(await actions(), []);
+  const prepare = () =>
+    app.inject({
+      method: "POST",
+      url: unit + "/prepare",
+      payload: { v: 1, revision, operation: "reload" },
+    });
+  assert.equal((await prepare()).statusCode, 403);
+  user = member;
+  assert.deepEqual(await actions(), ["restart", "reload"]);
+  const pin = await prepare();
+  assert.equal(pin.statusCode, 200, pin.body);
+  const rule = {
+    v: 1,
+    revision: 0,
+    grants: [{ kind: "user", id: member.id, actions: ["restart"] }],
+  };
+  const settings = () =>
+    app.inject({
+      method: "PUT",
+      url: base + "/settings",
+      payload: { ...rule, unit: "other.service" },
+    });
+  assert.equal((await settings()).statusCode, 403);
+  user = admin;
+  assert.equal((await settings()).statusCode, 200);
+  user = member;
+  assert.deepEqual(await actions(), []);
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: unit + "/control",
+        headers: { "idempotency-key": "stale" },
+        payload: {
+          v: 1,
+          operation: "reload",
+          reason: "stale",
+          confirmation: pin.json().confirmation,
+        },
+      })
+    ).statusCode,
+    403,
+  );
+  user = admin;
+  assert.equal(
+    (
+      await app.inject({
+        method: "PUT",
+        url: unit + "/authorizations",
+        payload: rule,
+      })
+    ).statusCode,
+    200,
+  );
+  assert.deepEqual(await actions(), all);
+  user = member;
+  assert.deepEqual(await actions(), ["restart"]);
+  assert.equal((await prepare()).statusCode, 403);
+  assert.equal(store.db.prepare("SELECT count(*) n FROM tasks").get()?.n, 0);
+});
+
 test("unit grants are rechecked after asynchronous reads; confirmations are session-bound and durable audit precedes delivery", async () => {
   const dir = mkdtempSync(join(tmpdir(), "farhelm-units-")),
     store = new Store(dir),

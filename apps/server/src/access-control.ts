@@ -35,7 +35,7 @@ export const permissionCatalog: {
   {
     id: "files.read",
     label: "浏览文件",
-    description: "列出已授权目录和文件属性",
+    description: "默认浏览设备根目录，配置目录授权后仅可浏览授权范围",
   },
   {
     id: "files.preview",
@@ -99,13 +99,13 @@ export const permissionCatalog: {
   },
   {
     id: "services.restart",
-    label: "重启服务",
-    description: "仅重启明确授权的运行中服务",
+    label: "重启和重载服务",
+    description: "可重启和重载设备服务，配置服务授权后仅限授权范围",
   },
   {
     id: "services.manage",
     label: "管理服务",
-    description: "在对应服务授权范围内启动、停止、重启和重载",
+    description: "可启动、停止、重启和重载设备服务，配置服务授权后仅限授权范围",
   },
   {
     id: "logs.read",

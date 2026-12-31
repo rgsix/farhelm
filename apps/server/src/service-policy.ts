@@ -15,6 +15,7 @@ import {
 import {
   serviceUnit,
   verb,
+  verbs,
   type Verb,
   type ServiceSession,
 } from "./service-session.js";
@@ -75,7 +76,8 @@ export function servicePolicy(d: ServiceOptions) {
         .map((r) => [String(r.unit), parsePolicy(r)]),
     );
   }
-  function effective(user: User) {
+  function effective(user: User, id: string) {
+    const policies = all(id);
     const principal = user.api_token_id
       ? store.user(db.prepare("SELECT * FROM users WHERE id=?").get(user.id))
       : user;
@@ -84,22 +86,30 @@ export function servicePolicy(d: ServiceOptions) {
       ...(principal.role_ids ?? []).map((id) => "role/" + id),
       ...(principal.group_ids ?? []).map((id) => "group/" + id),
     ]);
-    return (p?: Policy) => {
-      const actions = new Set<Action>();
-      for (const g of p?.grants ?? [])
-        if (subjects.has(g.kind + "/" + g.id))
-          for (const a of g.actions) {
-            if (
-              a === "logs"
-                ? hasPermission(user, "logs.read")
-                : !user.api_token_id &&
-                  (hasPermission(user, "services.manage") ||
-                    (a === "restart" &&
-                      hasPermission(user, "services.restart")))
-            )
-              actions.add(a);
-          }
-      return actions;
+    const matches = (g: Grant) => subjects.has(g.kind + "/" + g.id);
+    const admin = user.role === "admin" && !user.api_token_id;
+    const restricted =
+      !admin && [...policies.values()].some((p) => p.grants.some(matches));
+    const controls = verbs.filter(
+      (action) =>
+        !user.api_token_id &&
+        (admin ||
+          hasPermission(user, "services.manage") ||
+          ((action === "restart" || action === "reload") &&
+            hasPermission(user, "services.restart"))),
+    );
+    return (unit: string) => {
+      const policy = policies.get(unit);
+      const explicit = new Set(
+        policy?.grants.filter(matches).flatMap((g) => g.actions),
+      );
+      const actions = new Set<Action>(
+        controls.filter((action) => !restricted || explicit.has(action)),
+      );
+      // Journal access is independent of the default control permissions.
+      if (explicit.has("logs") && hasPermission(user, "logs.read"))
+        actions.add("logs");
+      return { actions, revision: policy?.revision ?? 0 };
     };
   }
   function subjects() {
@@ -195,9 +205,10 @@ export function servicePolicy(d: ServiceOptions) {
   function configure(
     req: FastifyRequest,
     mode: "authorizations" | "bindings" | "favorite",
+    settings = false,
   ) {
     const { id, user, sshKey } = d.access(req),
-      unit = target(req);
+      unit = settings ? serviceUnit(object(req.body).unit) : target(req);
     if (
       user.api_token_id ||
       (mode === "authorizations" && user.role !== "admin") ||
@@ -222,7 +233,7 @@ export function servicePolicy(d: ServiceOptions) {
       const b = writeBody(
         req,
         mode === "authorizations"
-          ? ["revision", "grants"]
+          ? [...(settings ? ["unit"] : []), "revision", "grants"]
           : ["revision", "health_revision", "ids"],
       );
       const next = revision(b.revision) + 1;
@@ -265,6 +276,6 @@ export function servicePolicy(d: ServiceOptions) {
       return { v: 1, revision: next };
     });
   }
-  return { get, all, effective, configure, binding, bindings };
+  return { effective, configure, binding, bindings };
 }
 export type ServicePolicy = ReturnType<typeof servicePolicy>;

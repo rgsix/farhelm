@@ -10,6 +10,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod certificate;
+
 struct Stage {
     file: File,
     scope: String,
@@ -205,8 +207,11 @@ fn metadata_only(root: &Root, path: &str, expected: &Value) -> Result<Value> {
         e["version"] == *expected && matches!(e["kind"].as_str(), Some("dir" | "file")),
         "FILE_CHANGED"
     );
-    let file = open(Some(&root.fd), path, libc::O_RDONLY | libc::O_NONBLOCK)?;
-    root.verify(&file, path)?;
+    let file = if e["kind"] == "file" {
+        root.source(path, expected.as_str().context("FILE_CHANGED")?)?
+    } else {
+        root.dir(path)?
+    };
     let m = file.metadata()?;
     ensure!(version(&m) == *expected, "FILE_CHANGED");
     safe_metadata(&file)?;
@@ -216,9 +221,9 @@ fn metadata_only(root: &Root, path: &str, expected: &Value) -> Result<Value> {
     Ok(e)
 }
 fn parent(root: &Root, path: &str) -> Result<(File, String)> {
+    root.check_path(path, true)?;
     let (p, n) = split(path)?;
     let dir = root.dir(p)?;
-    root.verify(&dir, p)?;
     Ok((dir, n.to_owned()))
 }
 fn dest(root: &Root, path: &str, expected: &Value) -> Result<Value> {
@@ -252,14 +257,18 @@ fn check_archive(store: &Vault, record: &Value) -> Result<String> {
     Ok(obj)
 }
 fn facts(root: &Root, store: &Vault, p: &Value) -> Result<Value> {
+    if p.get("certificate").is_some() {
+        return certificate::facts(root, store, p);
+    }
     let op = param(p, "op")?;
     let path = param(p, "path")?;
-    split(path)?;
+    root.check_path(path, true)?;
     let to = p["to"].as_str().unwrap_or(path);
-    split(to)?;
+    root.check_path(to, true)?;
     let mut f = json!({});
     if record_op(op) {
         let r = store.record(param(p, "record")?)?;
+        root.check_path(param(&r, "path")?, true)?;
         ensure!(r["trash"] == p["trash"], "FILE_CHANGED");
         if history_only(op) {
             ensure!(r["path"] == path, "FILE_CHANGED");
@@ -427,6 +436,16 @@ impl Files {
         };
         let path = param(p, "path")?;
         let to = p["to"].as_str().unwrap_or(path);
+        if p.get("certificate").is_some() {
+            let staged = self.stages.lock().unwrap().take(store, p)?;
+            certificate::publish(root, store, v, staged, &mut intent, || {
+                confirm()?;
+                ensure!(self.alive.load(Ordering::Acquire), "FILE_DISCONNECTED");
+                Ok(())
+            })?;
+            intent.status = "SUCCEEDED";
+            return Ok(json!({"applied":true}));
+        }
         store.expire(policy, p["record"].as_str().unwrap_or(""))?;
         let f = facts(root, store, p)?;
         ensure!(stamp(&f)? == v["stamp"], "FILE_CHANGED");
@@ -542,6 +561,15 @@ impl Files {
             return Err(err);
         }
         ensure!(self.alive.load(Ordering::Acquire), "FILE_DISCONNECTED");
+        // A descendant can change during the release round trip without
+        // changing the top-level directory's version.
+        if src["kind"] == "dir" && matches!(op, "trash" | "move" | "rename") {
+            ensure!(
+                stamp(&facts(root, store, p)?)? == v["stamp"],
+                "FILE_CHANGED"
+            );
+            ensure!(self.alive.load(Ordering::Acquire), "FILE_DISCONNECTED");
+        }
         if history_only(op) {
             intent.status = "UNKNOWN";
             if op == "purge" {
@@ -715,16 +743,16 @@ impl Files {
                 let series = if path.is_empty() {
                     String::new()
                 } else {
-                    validate(path)?;
-                    let entry = open(Some(&root.fd), path, O_PATH)?;
+                    let entry = root.node(path)?;
                     store.series(path, &object_id(&entry.metadata()?))?
                 };
                 query["series"] = json!(series);
-                store.list(&query)?
+                store.list(root, &query)?
             }
             "archive" => {
                 let id = param(v, "record")?;
                 let r = store.record(id)?;
+                root.check_path(param(&r, "path")?, true)?;
                 ensure!(
                     r["trash"] == false && r["kind"] == "file" && r["metadata"] == false,
                     "FILE_PROTECTED"
@@ -842,6 +870,129 @@ mod tests {
         let mut t = json!({"action":format!("file.{}",p["op"].as_str().unwrap()),"target":target,"actor_id":"operator","task_id":Uuid::new_v4().to_string(),"device_id":"test","expires_at":now_ms()+30000});
         t["payload_hash"] = sum(serde_json::to_vec(&t)?).into();
         Ok(json!({"task":t,"anchor":anchor,"policy":policy,"plan":p,"stamp":stamp}))
+    }
+    #[test]
+    fn filesystem_root_allows_writable_children_and_protects_both_ends() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (_, vault, files, _lease) = fixture(tmp.path())?;
+        let mut cfg = Config::for_test(&tmp.path().join("state"));
+        cfg.stacks_dir = tmp.path().join("reserved/stacks");
+        let root = Root::get(&json!({"root":"/","kind":"probe"}), &cfg)?;
+        let dir = tmp.path().strip_prefix("/")?.to_str().unwrap();
+        let data = format!("{dir}/data/config");
+        let request = msg(&root, &vault, json!({"op":"create","path":data}))?;
+        files.mutate(&root, &vault, &request, "test", || Ok(()))?;
+        assert_eq!(fs::read(tmp.path().join("data/config"))?, b"");
+        for path in [
+            "",
+            "etc",
+            "var",
+            "etc/ssl",
+            dir,
+            &format!("{dir}/reserved"),
+            &format!("{dir}/state/private"),
+            "etc/ssh/config",
+            "proc/self/stat",
+        ] {
+            for op in [
+                "create", "mkdir", "edit", "replace", "copy", "move", "rename", "trash", "chmod",
+                "chgrp", "backup", "restore", "untrash", "purge",
+            ] {
+                let plan = json!({"op":op,"path":path});
+                assert_eq!(
+                    facts(&root, &vault, &plan).unwrap_err().to_string(),
+                    "FILE_PROTECTED",
+                    "{op} {path}"
+                );
+            }
+            for op in ["copy", "move", "rename"] {
+                let plan = json!({"op":op,"path":data,"to":path});
+                assert_eq!(
+                    facts(&root, &vault, &plan).unwrap_err().to_string(),
+                    "FILE_PROTECTED",
+                    "{op} to {path}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn certificate_publication_is_write_only_and_bound_to_the_checked_inode() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (_, vault, files, _lease) = fixture(tmp.path())?;
+        let cfg = Config::for_test(&tmp.path().join("state"));
+        let root = Root::get(&json!({"root":"/","kind":"probe"}), &cfg)?;
+        let dir = tmp.path().strip_prefix("/")?.to_str().unwrap();
+        let path = format!("{dir}/data/privkey.pem");
+        let prepare = |path: &str, kind: &str, bytes: &[u8]| -> Result<Value> {
+            let stage = Uuid::new_v4().to_string();
+            let plan = json!({"op":"replace","path":path,"certificate":kind,"stage":stage,"size":bytes.len(),"digest":sum(bytes)});
+            let cmd = msg(&root, &vault, plan)?;
+            files.stages.lock().unwrap().put(
+                &json!({"stage":stage,"offset":0,"size":bytes.len(),"digest":sum(bytes)}),
+                &vault,
+                bytes.to_vec(),
+            )?;
+            Ok(cmd)
+        };
+        // Tiny synthetic PEM envelopes exercise type separation, no key material.
+        let key = |data: &str| {
+            format!("-----BEGIN PRIVATE KEY-----\n{data}\n-----END PRIVATE KEY-----\n")
+        };
+        let target = tmp.path().join("data/privkey.pem");
+        for bytes in [key("YQ=="), key("Yg==")] {
+            let cmd = prepare(&path, "key", bytes.as_bytes())?;
+            files.mutate(&root, &vault, &cmd, "test", || Ok(()))?;
+            assert_eq!(fs::read(&target)?, bytes.as_bytes());
+            assert_eq!(target.metadata()?.mode() & 0o777, 0o600);
+            assert!(root.describe(&path).is_err());
+            assert!(root.source(&path, &version(&target.metadata()?)).is_err());
+            assert!(vault.record(param(&cmd["task"], "task_id")?).is_err());
+        }
+        let cert_path = format!("{dir}/data/fullchain.pem");
+        let invalid = prepare(&cert_path, "chain", key("Yw==").as_bytes())?;
+        assert!(files
+            .mutate(&root, &vault, &invalid, "test", || Ok(()))
+            .is_err());
+        let cmd = prepare(
+            &cert_path,
+            "chain",
+            b"-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
+        )?;
+        files.mutate(&root, &vault, &cmd, "test", || Ok(()))?;
+        assert_eq!(
+            tmp.path().join("data/fullchain.pem").metadata()?.mode() & 0o777,
+            0o644
+        );
+        let stale = prepare(&path, "key", key("Yw==").as_bytes())?;
+        assert!(files
+            .mutate(&root, &vault, &stale, "test", || {
+                fs::write(&target, "changed externally")?;
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(fs::read(&target)?, b"changed externally");
+        std::os::unix::fs::symlink(&target, tmp.path().join("data/link.pem"))?;
+        fs::hard_link(&target, tmp.path().join("data/hard.pem"))?;
+        for denied in [
+            "etc/ssh/key.pem",
+            "etc/ssl/private/key.pem",
+            &format!("{dir}/state/key.pem"),
+            &format!("{dir}/data/id_rsa.pem"),
+            &format!("{dir}/data/identity.key"),
+            "/privkey.pem",
+            &format!("{dir}/data/link.pem"),
+            &format!("{dir}/data/hard.pem"),
+        ] {
+            assert_eq!(
+                prepare(denied, "key", key("Yw==").as_bytes())
+                    .unwrap_err()
+                    .to_string(),
+                "FILE_PROTECTED"
+            );
+        }
+        Ok(())
     }
     #[test]
     fn changes_are_versioned_and_replays_never_repeat_the_effect() -> Result<()> {
@@ -996,6 +1147,15 @@ mod tests {
             .mutate(&root, &vault, &trash()?, "test", || bail!("revoked"))
             .is_err());
         assert!(dir.exists());
+        let nested = dir.join("child");
+        fs::create_dir(&nested)?;
+        let result = files.mutate(&root, &vault, &trash()?, "test", || {
+            fs::write(nested.join(".env"), "protected")?;
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().to_string(), "FILE_PROTECTED");
+        assert!(nested.join(".env").exists());
+        fs::remove_file(nested.join(".env"))?;
         let v = trash()?;
         files.mutate(&root, &vault, &v, "test", || Ok(()))?;
         assert!(!dir.exists());

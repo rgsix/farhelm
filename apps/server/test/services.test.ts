@@ -64,28 +64,72 @@ test("concurrent readers share inventory and connection changes invalidate pages
   assert.throws(() => s.inventory(data.snapshot));
   s.receive({ request_id: sent[1].request_id, data });
 });
-test("grant subjects and permissions intersect even for admin and machine credentials", () => {
+test("service defaults respect device-wide grants and never give API tokens control", () => {
   const admin = {
     id: "1",
     role: "admin",
     group_ids: ["g"],
     role_ids: ["admin"],
   };
+  const operator = {
+    id: "2",
+    role: "ops",
+    role_ids: ["maintainer"],
+    group_ids: ["team"],
+    permissions: ["services.manage"],
+  };
+  const grants: any[] = [];
   const p = servicePolicy({
-    store: { db: { prepare: () => ({ get: () => admin }) }, user: () => admin },
+    store: {
+      db: {
+        prepare: () => ({
+          get: () => admin,
+          all: (id: string) =>
+            id === "one"
+              ? [
+                  {
+                    unit: "web.service",
+                    revision: 1,
+                    grants_json: JSON.stringify(grants),
+                  },
+                ]
+              : [],
+        }),
+      },
+      user: () => admin,
+    },
   } as any);
-  const grants: any = [
-    { kind: "role", id: "admin", actions: ["start", "logs"] },
-    { kind: "group", id: "g", actions: ["restart"] },
-    { kind: "user", id: "2", actions: ["stop"] },
+  const actions = (u: any, unit = "web.service", device = "one") => [
+    ...p.effective(u, device)(unit).actions,
   ];
-  const actions = (u: any) => [...p.effective(u)({ grants, revision: 1 })];
-  assert.deepEqual([...p.effective(admin as any)()], []);
-  assert.deepEqual(actions(admin), ["start", "logs", "restart"]);
-  assert.deepEqual(actions({ ...admin, permissions: ["services.restart"] }), [
-    "restart",
-  ]);
+  const all = ["start", "stop", "restart", "reload"];
+  const limited = { ...operator, permissions: ["services.restart"] };
+  assert.deepEqual(actions(admin), all);
+  assert.deepEqual(actions(operator), all);
+  assert.deepEqual(actions(limited), ["restart", "reload"]);
+  assert.deepEqual(
+    actions({ ...operator, permissions: ["services.read"] }),
+    [],
+  );
+  assert.deepEqual(actions({ ...admin, api_token_id: "token" }), []);
+  grants.push({ kind: "role", id: "admin", actions: ["start", "logs"] });
+  assert.deepEqual(actions(admin), [...all, "logs"]);
   assert.deepEqual(actions({ ...admin, api_token_id: "token" }), ["logs"]);
+  assert.deepEqual(actions(operator), all);
+  for (const [kind, id] of [
+    ["user", "2"],
+    ["role", "maintainer"],
+    ["group", "team"],
+  ]) {
+    grants.push({ kind, id, actions: ["stop", "reload"] });
+    assert.deepEqual(actions(operator), ["stop", "reload"]);
+    assert.deepEqual(actions(limited), ["reload"]);
+    assert.deepEqual(actions(operator, "other.service"), []);
+    assert.deepEqual(actions(operator, "other.service", "two"), all);
+    assert.deepEqual(actions({ ...operator, permissions: [] }), []);
+    assert.deepEqual(actions(admin, "other.service"), all);
+    grants.pop();
+  }
   for (const role of ["ops", "auditor", "business"] as const)
     assert.ok(
       !rolePermissions(role).some(

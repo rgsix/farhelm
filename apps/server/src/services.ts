@@ -135,10 +135,9 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       const verified = eligible.get(list) ?? new Map<string, Verb[]>();
       if (q.operable === "true" && session.control && !d.upgrading(id)) {
         eligible.set(list, verified);
-        const access = p.effective(check()),
-          granted = p.all(id);
+        const access = p.effective(check(), id);
         const candidates = list.items.filter((row) => {
-          const actions = access(granted.get(row.unit));
+          const { actions } = access(row.unit);
           return (
             verbs.some((a) => actions.has(a)) &&
             (!file || row.file === file) &&
@@ -169,8 +168,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       }
       const user = check(),
         fav = favorites(id, user.id),
-        grants = p.all(id),
-        allowed = p.effective(user),
+        allowed = p.effective(user, id),
         health = p.bindings(id);
       const counts = {
         all: 0,
@@ -185,7 +183,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       const control = session.control && !d.upgrading(id);
       const items = list.items
         .map((r) => {
-          const actions = allowed(grants.get(r.unit));
+          const { actions } = allowed(r.unit);
           return {
             ...r,
             state: serviceState(r),
@@ -247,7 +245,7 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       { id, session, check } = begin(req);
     const detail = await session.detail(unit),
       user = check();
-    const actions = p.effective(user)(p.get(id, unit));
+    const { actions } = p.effective(user, id)(unit);
     reply.header("cache-control", "no-store");
     return {
       v: 1,
@@ -263,6 +261,9 @@ export function registerServices(app: FastifyInstance, d: ServiceOptions) {
       binding: p.binding(id, unit),
     };
   });
+  app.put(servicePath + "/settings", async (req) =>
+    p.configure(req, "authorizations", true),
+  );
   for (const mode of ["authorizations", "bindings", "favorite"] as const)
     app.put(servicePath + "/:unit/" + mode, async (req) =>
       p.configure(req, mode),

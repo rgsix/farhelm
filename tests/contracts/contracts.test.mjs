@@ -40,6 +40,8 @@ test("certificate center rejects secret projections, mixed providers, unbounded 
     { target_dir: "/etc" },
     { target_dir: "./folder" },
     { target_dir: "a\\b" },
+    { target_dir: "web/$HOME" },
+    { target_dir: "web:rw" },
     { key_filename: "../key" },
     { reload_action: "stop" },
     { reload_kind: "docker_container", reload_action: "reload" },
@@ -109,6 +111,44 @@ test("HTTPS site and shared gateway contracts restrict Caddy inputs, projections
   const create = read("fixtures/valid/cert-center-site-create.json"),
     update = read("fixtures/valid/cert-center-gateway-update.json"),
     result = read("fixtures/valid/cert-center-site.json");
+  const { gateway, ...automatic } = create;
+  const certs_subdir = "var/lib/farhelm-certs/farhelm-gateway";
+  assertValid("cert-center-request", automatic);
+  assertValid("cert-center-request", { ...create, gateway: { certs_subdir } });
+  assertValid("cert-center-request", { v: 1, device_id: create.device_id });
+  assertValid("cert-center-response", {
+    ...result,
+    gateway: {
+      ...result.gateway,
+      root_path: "/",
+      certs_subdir,
+      certs_host_dir: "/" + certs_subdir,
+    },
+  });
+  for (const path of [
+    "",
+    "/etc",
+    "a//b",
+    "a/../b",
+    "a:b",
+    "a/$b",
+    "a\nb",
+    "a/./b",
+  ]) {
+    assert.equal(
+      request({ ...create, gateway: { ...gateway, certs_subdir: path } }),
+      false,
+      path,
+    );
+    assert.equal(
+      response({
+        ...result,
+        gateway: { ...result.gateway, certs_subdir: path },
+      }),
+      false,
+      path,
+    );
+  }
   for (const upstream of [
     "1",
     "65535",
@@ -690,6 +730,64 @@ test("terminal reconnect protocol has bounded inventories and sequences, and clo
         v: 1,
         type: "terminal.resume",
         body: { session_id: id, seq },
+      }),
+      false,
+    );
+});
+
+test("system roots are identified and certificate plans stay on the Agent channel", () => {
+  const list = read("fixtures/valid/file-roots.json");
+  const custom = list.roots[0];
+  const system = {
+    ...custom,
+    builtin: true,
+    path: "/",
+    name: "服务器根目录",
+    mount: "/",
+  };
+  assertValid("file-roots", {
+    v: 1,
+    roots: [system, { ...custom, builtin: false }],
+  });
+  for (const invalid of [
+    { ...custom, builtin: true },
+    { ...system, builtin: false },
+    { ...system, builtin: 1 },
+  ])
+    assert.equal(validate("file-roots", { v: 1, roots: [invalid] }), false);
+  const q = read("fixtures/valid/file-query.json");
+  const { request_id, anchor } = q.body;
+  q.body = { kind: "probe", root: "/", path: "", request_id };
+  assertValid("file-query", q);
+  const plan = {
+    op: "replace",
+    certificate: "key",
+    path: "var/lib/farhelm-certs/privkey.pem",
+    size: 128,
+    stage: request_id,
+    digest: "a".repeat(64),
+  };
+  q.body = {
+    kind: "prepare",
+    root: "/",
+    root_id: request_id,
+    request_id,
+    anchor,
+    plan,
+  };
+  assertValid("file-query", q);
+  assert.equal(validate("file-plan", plan), false);
+  for (const invalid of [
+    { certificate: "other" },
+    { size: 262145 },
+    { path: "../key" },
+    { op: "copy" },
+    { content: "hidden" },
+  ])
+    assert.equal(
+      validate("file-query", {
+        ...q,
+        body: { ...q.body, plan: { ...plan, ...invalid } },
       }),
       false,
     );

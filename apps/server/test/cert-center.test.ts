@@ -401,6 +401,95 @@ test("a failed cleanup never skips the other record and partial provisioning is 
   }
 });
 
+test("certificate targets bootstrap the system root without grants and publish write-only PEMs", async (t) => {
+  const { api, db, connect, drain, target, audit } = await fixture(t);
+  const agent = await connect({ systemRoot: true });
+  const material = await pem();
+  const c = (
+    await api(certs, { v: 1, source: "manual", name: "tls", ...material })
+  ).certificate;
+  const collection = certs + "/" + c.id + "/deployments";
+  const device = { v: 1, device_id: "device" };
+  const first = (await api(collection, device)).deployment;
+  assert.deepEqual(agent.probes, ["/"]);
+  assert.equal(first.target_dir, "var/lib/farhelm-certs/" + c.id);
+  assert.equal(
+    db.prepare("SELECT path FROM file_roots WHERE id=?").get(first.root_id)
+      ?.path,
+    "/",
+  );
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM file_authorizations").get()?.n,
+    0,
+  );
+  for (const path of [
+    "etc/ssh/keys",
+    "proc/keys",
+    "var/lib/farhelm-agent",
+    ".ssh",
+    "etc/ssl/private",
+    "a:b",
+    "a/$home",
+  ]) {
+    assert.equal(
+      (
+        await api(
+          collection,
+          { ...device, root_id: first.root_id, target_dir: path },
+          "POST",
+          400,
+        )
+      ).error,
+      "FILE_PROTECTED",
+    );
+  }
+  const dir = "var/lib/farhelm-certs/example.com";
+  const row = (
+    await api(collection, {
+      ...device,
+      root_id: first.root_id,
+      target_dir: dir,
+    })
+  ).deployment;
+  await api(collection + "/" + row.id + "/deploy", {
+    v: 1,
+    revision: row.revision,
+  });
+  await drain();
+  agent.check();
+  const current = (await api(certs + "/" + c.id)).certificate.deployments.find(
+    (d: any) => d.id === row.id,
+  );
+  assert.equal(current.last_status, "succeeded", current.last_error);
+  assert.deepEqual(agent.plans, [
+    "mkdir:" + dir,
+    "replace:" + dir + "/privkey.pem",
+    "replace:" + dir + "/fullchain.pem",
+  ]);
+  assert.equal(agent.files.get(dir + "/privkey.pem")?.mode, 0o600);
+  assert.equal(agent.files.get(dir + "/fullchain.pem")?.mode, 0o644);
+  assert.equal(
+    parsePem(
+      agent.files.get(dir + "/fullchain.pem")!.bytes.toString(),
+      agent.files.get(dir + "/privkey.pem")!.bytes.toString(),
+    ).fingerprint,
+    c.fingerprint,
+  );
+  await api(collection, target);
+  assert.equal(
+    (
+      await api(
+        collection,
+        { ...device, root_id: first.root_id, target_dir: "srv/certs/ssl/site" },
+        "POST",
+        409,
+      )
+    ).error,
+    "CERT_PATH_IN_USE",
+  );
+  assert.ok(audit().has("cert_center.deployed"));
+});
+
 test(
   "Agent file stages, release gates, ordered durable receipts and all reload channels",
   { timeout: 60000 },
@@ -526,13 +615,6 @@ test(
       reload_target: "orders.service",
       reload_action: "reload",
     });
-    assert.equal(
-      (await deploy("partial")).last_error,
-      "SERVICE_PERMISSION_DENIED",
-    );
-    db.prepare(
-      "INSERT INTO service_authorizations VALUES('device','orders.service',1,?)",
-    ).run(JSON.stringify([{ kind: "user", id: actor, actions: ["reload"] }]));
     await deploy();
     const service = await agent.assignment(row.last_task_id);
     assert.equal(service.action, "service.control");

@@ -1,7 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { digest, fail, integer, object, str } from "./util.js";
 import { writeBody } from "./service-policy.js";
-import { base, filePolicy, relative, type Options } from "./file-policy.js";
+import {
+  base,
+  builtinRoots,
+  filePolicy,
+  relative,
+  type Options,
+} from "./file-policy.js";
 import { block } from "./file-session.js";
 import { registerChanges } from "./file-changes.js";
 import { transfers } from "./file-transfers.js";
@@ -105,7 +111,8 @@ export function utf8(bytes: Buffer, mode: string) {
   }
 }
 export function registerFiles(app: FastifyInstance, d: Options) {
-  const target = filePolicy(app, d);
+  const ensureBuiltin = builtinRoots(d);
+  const target = filePolicy(app, d, ensureBuiltin);
   let reading = 0;
   const active = new Map<string, number>();
   app.get("/api/agent/files/:key", async (req, reply) => {
@@ -264,6 +271,7 @@ export function registerFiles(app: FastifyInstance, d: Options) {
   const mutations = registerChanges(app, d, target),
     streams = transfers(app, d, target);
   return {
+    ensureBuiltin,
     applyManaged: mutations.applyManaged,
     tick(now: number) {
       streams.tick(now);

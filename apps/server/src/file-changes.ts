@@ -824,7 +824,25 @@ export function registerChanges(
     signal: AbortSignal,
     expectedMode?: number,
   ) {
-    const plan = changePlan(raw);
+    let plan: Fields;
+    if (raw.certificate !== undefined) {
+      // Only the certificate center can construct this write-only plan.
+      // changePlan() rejects the extra field on every public endpoint.
+      if (
+        target.user.api_token_id ||
+        target.user.role !== "admin" ||
+        !target.session.systemRoot
+      )
+        fail(403, "PERMISSION_DENIED");
+      keys(raw, ["op", "path", "certificate", "stage", "size", "digest"]);
+      if (raw.op !== "replace" || !["key", "chain"].includes(raw.certificate))
+        fail(400, "INVALID_FILE_OPERATION");
+      relative(raw.path, false);
+      uuid(raw.stage);
+      digest(raw.digest);
+      integer(raw.size, 1, 256 * 1024);
+      plan = raw;
+    } else plan = changePlan(raw);
     if (
       !["mkdir", "create", "replace", "chmod"].includes(plan.op) ||
       (plan.op === "chmod" && ![0o600, 0o644].includes(plan.mode))

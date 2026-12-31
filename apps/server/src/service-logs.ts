@@ -114,8 +114,8 @@ export function registerLogs(
     counts = new Map<string, number>();
   function authorize(req: FastifyRequest, unit: string) {
     const ctx = d.access(req),
-      policy = p.get(ctx.id, unit);
-    if (!p.effective(ctx.user)(policy).has("logs")) {
+      policy = p.effective(ctx.user, ctx.id)(unit);
+    if (!policy.actions.has("logs")) {
       d.store.audit("service.logs", ctx.user.id, ctx.id, null, {
         operation: "denied",
         unit,

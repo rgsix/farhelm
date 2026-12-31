@@ -88,8 +88,7 @@ impl Tree {
             } else {
                 format!("{path}/{rel}")
             };
-            validate(&name)?;
-            let f = open(Some(&root.fd), &name, O_PATH)?;
+            let f = root.node(&name)?;
             let m = f.metadata()?;
             if owned {
                 ensure!(
@@ -204,6 +203,8 @@ impl Vault {
         let dir = Root {
             path: p.to_str().unwrap().to_owned(),
             fd,
+            // Only internal UUID objects are addressed through this descriptor.
+            protected: Vec::new(),
         };
         let catalog = p.join("catalog.sqlite");
         if catalog.try_exists()? {
@@ -431,7 +432,7 @@ impl Vault {
         }
         Ok(())
     }
-    pub fn list(&self, v: &Value) -> Result<Value> {
+    pub fn list(&self, root: &Root, v: &Value) -> Result<Value> {
         let trash = v["trash"] == true;
         let offset = number(v, "offset")?;
         let mut q=self.db.prepare("SELECT meta FROM records WHERE scope=? AND json_extract(meta,'$.trash')=? AND (?='' OR json_extract(meta,'$.series')=?) ORDER BY json_extract(meta,'$.at') DESC LIMIT 11 OFFSET ?")?;
@@ -442,6 +443,7 @@ impl Vault {
             r.get::<_, String>(0)
         })? {
             let m: Value = serde_json::from_str(&s?)?;
+            root.check_path(param(&m, "path")?, true)?;
             if records.len() >= 10
                 || (!records.is_empty()
                     && serde_json::to_vec(&records)?.len() + serde_json::to_vec(&m)?.len() > 51000)
