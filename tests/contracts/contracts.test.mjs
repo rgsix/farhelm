@@ -20,6 +20,89 @@ const read = (name) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
 const base = "https://fleet.local/contracts/v1/";
 const fixtures = read("fixtures/manifest.json");
 
+test("certificate center rejects secret projections, mixed providers, unbounded domains and unsafe targets", () => {
+  const request = getValidator("cert-center-request"),
+    response = getValidator("cert-center-response");
+  const sample = (name) => read("fixtures/valid/cert-center-" + name + ".json");
+  const acme = sample("acme"),
+    target = sample("target"),
+    { certificate } = sample("detail");
+  for (const domains of [
+    [],
+    Array.from({ length: 33 }, (_, i) => i + ".example.com"),
+    ["*.*.example.com"],
+    ["*.com"],
+    ["127.0.0.1"],
+    ["bad_name.example.com"],
+  ])
+    assert.equal(request({ ...acme, domains }), false);
+  for (const bad of [
+    { target_dir: "/etc" },
+    { target_dir: "./folder" },
+    { target_dir: "a\\b" },
+    { key_filename: "../key" },
+    { reload_action: "stop" },
+    { reload_kind: "docker_container", reload_action: "reload" },
+    { reload_kind: "none" },
+  ])
+    assert.equal(request({ ...target, ...bad }), false);
+  for (const [provider, credentials] of [
+    ["cloudflare", { api_token: "fixture" }],
+    ["aliyun", { access_key_id: "fixture", access_key_secret: "fixture" }],
+    ["tencent", { secret_key: "fixture", secret_id: "fixture" }],
+  ]) {
+    const create = { v: 1, provider, name: "example", credentials };
+    assertValid("cert-center-request", create);
+    assert.equal(
+      request({
+        ...create,
+        provider: provider === "cloudflare" ? "aliyun" : "cloudflare",
+      }),
+      false,
+    );
+    assert.equal(
+      request({ ...create, credentials: { ...credentials, unknown: "x" } }),
+      false,
+    );
+  }
+  const providers = sample("providers");
+  for (const field of [
+    "key_pem",
+    "key_enc",
+    "acme_account_key_enc",
+    "credentials",
+    "credentials_enc",
+  ]) {
+    assert.equal(
+      response({ v: 1, certificate: { ...certificate, [field]: "private" } }),
+      false,
+    );
+    assert.equal(
+      response({
+        v: 1,
+        items: [{ ...providers.items[0], [field]: "private" }],
+      }),
+      false,
+    );
+  }
+  const audit = read("fixtures/valid/audit-cert-center.json");
+  for (const action of [
+    "cert_center.dns_provider_changed",
+    "cert_center.certificate_changed",
+    "cert_center.certificate_issued",
+    "cert_center.deployment_changed",
+    "cert_center.deployed",
+  ])
+    assert.equal(
+      validate("audit", {
+        ...audit,
+        action,
+        detail: { ...audit.detail, key_pem: "private" },
+      }),
+      false,
+    );
+});
+
 test("system upgrades accept only stable targets and bounded job states", () => {
   const sample = (name) =>
     read("fixtures/valid/system-upgrade-" + name + ".json");

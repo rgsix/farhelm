@@ -145,6 +145,17 @@ export function needed(p: Fields): Action[] {
   }
 }
 
+function prepareSummary(data: Fields) {
+  return {
+    stamp: digest(data.stamp),
+    size: integer(data.size, 0, 2147483648),
+    count: integer(data.count, 1, 5000),
+    before: data.before === null ? null : digest(data.before),
+    mode: data.mode === null ? null : integer(data.mode, 0, 4095),
+    gid: data.gid === null ? null : integer(data.gid, 0, 4294967294),
+    backup: flag(data.backup),
+  };
+}
 type Access = Target & { host: Target["host"] & { root_id: string } };
 type Pin = {
   t: Access;
@@ -568,15 +579,7 @@ export function registerChanges(
         if (s) await discard(s, plan.stage);
         throw e;
       });
-    const summary = {
-      stamp: digest(data.stamp),
-      size: integer(data.size, 0, 2147483648),
-      count: integer(data.count, 1, 5000),
-      before: data.before === null ? null : digest(data.before),
-      mode: data.mode === null ? null : integer(data.mode, 0, 4095),
-      gid: data.gid === null ? null : integer(data.gid, 0, 4294967294),
-      backup: flag(data.backup),
-    };
+    const summary = prepareSummary(data);
     const id = randomUUID(),
       expires = Date.now() + 30000,
       confirmation = token();
@@ -669,7 +672,6 @@ export function registerChanges(
       true,
     );
     same(pin.t, t);
-    const { user, session, r } = t;
     const op = plan.op;
     if (
       (op === "purge" ||
@@ -680,6 +682,15 @@ export function registerChanges(
     )
       fail(400, "FILE_CONFIRM_NAME");
     if (plan.stage) same(t, getStage(req, plan.stage).t);
+    void submit({ ...pin, t }, key, fp, auth).catch(() => {});
+    return view(req, id);
+  });
+  // Both interactive changes and managed deployments use the same task,
+  // one-use release, durable audit and ambiguous-outcome recovery.
+  function submit(pin: Pin, key: string, fp: string, auth?: string) {
+    const { id, t, plan, summary } = pin;
+    const { user, session, r } = t,
+      op = plan.op;
     if (policy(t.id).revision !== pin.policy.revision)
       fail(409, "FILE_CHANGED");
     if (
@@ -757,7 +768,7 @@ export function registerChanges(
         id,
       );
     });
-    pins.delete(auth);
+    if (auth) pins.delete(auth);
     if (plan.stage) stages.delete(plan.stage);
     const live = { cancel: false, released: false };
     running.set(id, live);
@@ -767,7 +778,7 @@ export function registerChanges(
         fail(409, "FILE_CHANGED");
       if (live.cancel) fail(410, "FILE_CANCELLED");
     };
-    void session
+    return session
       .request(
         {
           ...t.host,
@@ -802,13 +813,86 @@ export function registerChanges(
             id,
           );
         } catch {}
+        throw e;
       })
       .finally(() => running.delete(id));
-    return view(req, id);
-  });
+  }
+  const receipts = new Map<string, () => void>();
+  async function applyManaged(
+    target: Target,
+    raw: Fields,
+    signal: AbortSignal,
+    expectedMode?: number,
+  ) {
+    const plan = changePlan(raw);
+    if (
+      !["mkdir", "create", "replace", "chmod"].includes(plan.op) ||
+      (plan.op === "chmod" && ![0o600, 0o644].includes(plan.mode))
+    )
+      fail(400, "INVALID_FILE_OPERATION");
+    const t = { ...target, host: { ...target.host, root_id: target.r.id } };
+    const policyBefore = policy(t.id);
+    d.availableStorage();
+    audit(t, plan.op, "checking", { path: plan.path });
+    const { data } = await t.session.request(
+      { ...t.host, kind: "prepare", plan },
+      t.guard,
+    );
+    const summary = prepareSummary(data);
+    if (expectedMode !== undefined && summary.mode !== expectedMode)
+      fail(409, "FILE_CHANGED");
+    const id = randomUUID();
+    const result = submit(
+      {
+        id,
+        t,
+        plan,
+        summary,
+        expires: Date.now() + 30000,
+        policy: policyBefore,
+      },
+      id,
+      hash(canonical(plan)),
+    );
+    // A query response alone is not the ordered, durable task receipt.
+    // completed() runs inside receiveEvent's transaction, so read after commit.
+    await new Promise<void>((resolve, reject) => {
+      const finish = (err?: unknown) => {
+        receipts.delete(id);
+        signal.removeEventListener("abort", aborted);
+        if (err) reject(err);
+        else resolve();
+      };
+      const aborted = () => finish(new ApiError(409, "FILE_CANCELLED"));
+      const check = () => {
+        if (!receipts.has(id)) return;
+        const status = store.task(id).status;
+        if (status === "SUCCEEDED") finish();
+        else if (
+          status === "UNKNOWN" ||
+          status === "FAILED" ||
+          status === "CANCELLED"
+        )
+          finish(
+            new ApiError(
+              409,
+              status === "UNKNOWN" ? "FILE_UNKNOWN" : "FILE_IO",
+            ),
+          );
+      };
+      receipts.set(id, check);
+      signal.addEventListener("abort", aborted, { once: true });
+      if (signal.aborted) aborted();
+      else check();
+      void result.catch(finish);
+    });
+  }
   let last = 0;
   return {
+    applyManaged,
     completed(id: string, status: string) {
+      const receipt = receipts.get(id);
+      if (receipt) queueMicrotask(receipt);
       const r = select.get(id);
       if (!r) return;
       db.prepare(

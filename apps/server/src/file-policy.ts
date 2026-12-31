@@ -77,30 +77,8 @@ function actions(value: unknown, allowed: readonly Action[] = all): Action[] {
     fail(400, "INVALID_FILE_GRANT");
   return value;
 }
-export function filePolicy(app: FastifyInstance, d: Options) {
-  const {
-    store,
-    store: { db },
-  } = d;
-  function subjects() {
-    return [
-      ...db
-        .prepare(
-          "SELECT 'user' AS kind,id,username AS name FROM users WHERE enabled=1 ORDER BY username",
-        )
-        .all(),
-      ...db
-        .prepare(
-          "SELECT 'group' AS kind,id,name FROM access_groups ORDER BY name",
-        )
-        .all(),
-      ...db
-        .prepare(
-          "SELECT 'role' AS kind,id,name FROM access_roles ORDER BY name",
-        )
-        .all(),
-    ];
-  }
+export function fileRootAccess(store: Store) {
+  const { db } = store;
   function grants(r: Root): Grant[] {
     return db
       .prepare(
@@ -142,6 +120,34 @@ export function filePolicy(app: FastifyInstance, d: Options) {
         (!user.api_token_id || a === "read" || a === "preview"),
     );
   }
+
+  return { grants, roots, find, allowed };
+}
+export function filePolicy(app: FastifyInstance, d: Options) {
+  const {
+    store,
+    store: { db },
+  } = d;
+  function subjects() {
+    return [
+      ...db
+        .prepare(
+          "SELECT 'user' AS kind,id,username AS name FROM users WHERE enabled=1 ORDER BY username",
+        )
+        .all(),
+      ...db
+        .prepare(
+          "SELECT 'group' AS kind,id,name FROM access_groups ORDER BY name",
+        )
+        .all(),
+      ...db
+        .prepare(
+          "SELECT 'role' AS kind,id,name FROM access_roles ORDER BY name",
+        )
+        .all(),
+    ];
+  }
+  const { grants, roots, find, allowed } = fileRootAccess(store);
   function admin(req: FastifyRequest) {
     const c = d.account(req);
     if (c.user.role !== "admin" || c.user.api_token_id)

@@ -264,6 +264,7 @@ export function registerFiles(app: FastifyInstance, d: Options) {
   const mutations = registerChanges(app, d, target),
     streams = transfers(app, d, target);
   return {
+    applyManaged: mutations.applyManaged,
     tick(now: number) {
       streams.tick(now);
       mutations.tick(now);

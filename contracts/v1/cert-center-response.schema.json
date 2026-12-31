@@ -1,0 +1,797 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/cert-center-response.schema.json",
+  "$defs": {
+    "name": {
+      "$ref": "cert-center-request.schema.json#/$defs/name"
+    },
+    "domains": {
+      "$ref": "cert-center-request.schema.json#/$defs/domains"
+    },
+    "email": {
+      "$ref": "cert-center-request.schema.json#/$defs/email"
+    },
+    "days": {
+      "$ref": "cert-center-request.schema.json#/$defs/days"
+    },
+    "cert": {
+      "$ref": "cert-center-request.schema.json#/$defs/cert"
+    },
+    "filename": {
+      "$ref": "cert-center-request.schema.json#/$defs/filename"
+    },
+    "dir": {
+      "$ref": "cert-center-request.schema.json#/$defs/dir"
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "provider": {
+          "enum": [
+            "cloudflare",
+            "aliyun",
+            "tencent"
+          ]
+        },
+        "credential_summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "created_at",
+        "updated_at",
+        "name",
+        "provider",
+        "credential_summary"
+      ]
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "root_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "target_dir": {
+          "$ref": "#/$defs/dir"
+        },
+        "cert_filename": {
+          "$ref": "#/$defs/filename"
+        },
+        "key_filename": {
+          "$ref": "#/$defs/filename"
+        },
+        "auto_deploy": {
+          "type": "boolean"
+        },
+        "reload_kind": {
+          "enum": [
+            "none",
+            "docker_container",
+            "docker_stack",
+            "systemd_service"
+          ]
+        },
+        "reload_action": {
+          "anyOf": [
+            {
+              "enum": [
+                "restart",
+                "reload"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reload_target": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cert_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "last_status": {
+          "enum": [
+            "idle",
+            "deploying",
+            "succeeded",
+            "partial",
+            "failed"
+          ]
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Z][A-Z_0-9]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_deployed_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_cert_fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_task_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "created_at",
+        "updated_at",
+        "device_id",
+        "root_id",
+        "target_dir",
+        "cert_filename",
+        "key_filename",
+        "auto_deploy",
+        "reload_kind",
+        "reload_action",
+        "reload_target",
+        "cert_id",
+        "last_status",
+        "last_error",
+        "last_deployed_at",
+        "last_cert_fingerprint",
+        "last_task_id"
+      ],
+      "anyOf": [
+        {
+          "properties": {
+            "reload_kind": {
+              "const": "none"
+            },
+            "reload_target": {
+              "type": "null"
+            },
+            "reload_action": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "reload_kind": {
+              "const": "docker_container"
+            },
+            "reload_action": {
+              "const": "restart"
+            },
+            "reload_target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+            }
+          }
+        },
+        {
+          "properties": {
+            "reload_kind": {
+              "const": "docker_stack"
+            },
+            "reload_action": {
+              "const": "restart"
+            },
+            "reload_target": {
+              "$ref": "common.schema.json#/$defs/uuid"
+            }
+          }
+        },
+        {
+          "properties": {
+            "reload_kind": {
+              "const": "systemd_service"
+            },
+            "reload_action": {
+              "enum": [
+                "restart",
+                "reload"
+              ]
+            },
+            "reload_target": {
+              "type": "string",
+              "minLength": 9,
+              "maxLength": 200,
+              "pattern": "^(?!.*\\.\\.)[a-zA-Z0-9_][a-zA-Z0-9_:@.-]*\\.service$"
+            }
+          }
+        }
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "domains": {
+          "$ref": "#/$defs/domains"
+        },
+        "source": {
+          "enum": [
+            "manual",
+            "acme_dns"
+          ]
+        },
+        "dns_provider_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acme_email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/email"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auto_renew": {
+          "type": "boolean"
+        },
+        "renew_before_days": {
+          "$ref": "#/$defs/days"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "valid",
+            "issuing",
+            "renewing",
+            "expiring",
+            "expired",
+            "error"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "days_remaining": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Z][A-Z_0-9]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_attempt_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_attempt_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retry_allowed_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deployment_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deployment_status": {
+          "enum": [
+            "idle",
+            "deploying",
+            "succeeded",
+            "partial",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "created_at",
+        "updated_at",
+        "name",
+        "domains",
+        "source",
+        "dns_provider_id",
+        "acme_email",
+        "auto_renew",
+        "renew_before_days",
+        "status",
+        "subject",
+        "issuer",
+        "fingerprint",
+        "valid_from",
+        "expires_at",
+        "days_remaining",
+        "last_error",
+        "last_attempt_at",
+        "next_attempt_at",
+        "retry_allowed_at",
+        "deployment_count",
+        "deployment_status"
+      ]
+    },
+    "certificate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "domains": {
+          "$ref": "#/$defs/domains"
+        },
+        "source": {
+          "enum": [
+            "manual",
+            "acme_dns"
+          ]
+        },
+        "dns_provider_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acme_email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/email"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auto_renew": {
+          "type": "boolean"
+        },
+        "renew_before_days": {
+          "$ref": "#/$defs/days"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "valid",
+            "issuing",
+            "renewing",
+            "expiring",
+            "expired",
+            "error"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issuer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "days_remaining": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Z][A-Z_0-9]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_attempt_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_attempt_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retry_allowed_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deployment_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deployment_status": {
+          "enum": [
+            "idle",
+            "deploying",
+            "succeeded",
+            "partial",
+            "failed"
+          ]
+        },
+        "cert_pem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/cert"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deployments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/deployment"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "created_at",
+        "updated_at",
+        "name",
+        "domains",
+        "source",
+        "dns_provider_id",
+        "acme_email",
+        "auto_renew",
+        "renew_before_days",
+        "status",
+        "subject",
+        "issuer",
+        "fingerprint",
+        "valid_from",
+        "expires_at",
+        "days_remaining",
+        "last_error",
+        "last_attempt_at",
+        "next_attempt_at",
+        "retry_allowed_at",
+        "deployment_count",
+        "deployment_status",
+        "cert_pem",
+        "deployments"
+      ]
+    }
+  },
+  "anyOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "v"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provider"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "items"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "provider": {
+          "$ref": "#/$defs/provider"
+        }
+      },
+      "required": [
+        "v",
+        "provider"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/summary"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "items"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "certificate": {
+          "$ref": "#/$defs/certificate"
+        }
+      },
+      "required": [
+        "v",
+        "certificate"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "deployment": {
+          "$ref": "#/$defs/deployment"
+        }
+      },
+      "required": [
+        "v",
+        "deployment"
+      ]
+    }
+  ]
+}

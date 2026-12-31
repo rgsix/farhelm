@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "device_id": "device-1",
+  "root_id": "9bd99bdf-91a7-4dd7-85a8-748e2c302b7c",
+  "target_dir": "ssl/../escape",
+  "cert_filename": "fullchain.pem",
+  "key_filename": "privkey.pem",
+  "auto_deploy": true,
+  "reload_kind": "systemd_service",
+  "reload_target": "orders.service",
+  "reload_action": "reload"
+}

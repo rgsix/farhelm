@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "name": "Public HTTPS",
+  "source": "acme_dns",
+  "domains": [
+    "example.com",
+    "*.example.com"
+  ],
+  "dns_provider_id": "759d1fff-71ad-443a-b54a-7db1dba64e28",
+  "acme_email": "ops@example.com",
+  "auto_renew": true,
+  "renew_before_days": 30,
+  "issue_now": false
+}

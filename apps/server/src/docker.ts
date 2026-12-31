@@ -162,14 +162,7 @@ export function registerDocker(app: FastifyInstance, d: Options) {
       ("force" in b && (typeof b.force !== "boolean" || operation !== "remove"))
     )
       fail(400, "INVALID_DOCKER_ACTION");
-    const input = {
-      device_id: id,
-      action: "docker.container",
-      container_id,
-      operation,
-      ...(operation === "remove" ? { force: b.force ?? false } : {}),
-    };
-    const digest = hash(canonical(input));
+    const { digest } = payload(id, container_id, b);
     const old = db
       .prepare(
         "SELECT request_hash,task_id FROM idempotency WHERE actor_id=? AND key=?",
@@ -183,6 +176,40 @@ export function registerDocker(app: FastifyInstance, d: Options) {
         status: store.task(String(old.task_id)).status,
       };
     }
+    const { task_id } = dispatch(
+      id,
+      user,
+      container_id,
+      b,
+      key,
+      () => d.access(req, "docker.manage").user.id === user.id,
+    );
+    return { v: 1, task_id, status: "SENT" };
+  });
+
+  function payload(id: string, container_id: string, b: Record<string, any>) {
+    const { operation } = b;
+    const input = {
+      device_id: id,
+      action: "docker.container",
+      container_id,
+      operation,
+      ...(operation === "remove" ? { force: b.force ?? false } : {}),
+    };
+    const digest = hash(canonical(input));
+
+    return { input, digest };
+  }
+  function dispatch(
+    id: string,
+    user: User,
+    container_id: string,
+    b: Record<string, any>,
+    key: string,
+    authorized: () => boolean,
+  ) {
+    const { input, digest } = payload(id, container_id, b);
+    const { operation } = b;
     const session = d.session(id, true);
     if (active.size >= 512) fail(429, "DOCKER_BUSY");
     d.availableStorage();
@@ -222,7 +249,7 @@ export function registerDocker(app: FastifyInstance, d: Options) {
       try {
         return (
           Date.now() < task.expires_at &&
-          d.access(req, "docker.manage").user.id === user.id &&
+          authorized() &&
           d.session(id, true) === session &&
           session.send("task.assign", task)
         );
@@ -230,10 +257,10 @@ export function registerDocker(app: FastifyInstance, d: Options) {
         return false;
       }
     };
-    if (retry()) active.set(task_id, { session, retry });
-    return { v: 1, task_id, status: "SENT" };
-  });
-
+    const sent = retry();
+    if (sent) active.set(task_id, { session, retry });
+    return { task_id, sent };
+  }
   const pending = db.prepare(
     "SELECT id,actor_id,device_id,status,created_at FROM tasks WHERE status IN ('SENT','ACCEPTED','RUNNING') AND json_extract(task_json,'$.action')='docker.container'",
   );
@@ -275,6 +302,23 @@ export function registerDocker(app: FastifyInstance, d: Options) {
   tick(Date.now());
   return {
     tick,
+    async restart(id: string, target: string, actor: () => User) {
+      const user = actor(),
+        container_id = containerId(target);
+      rate.check("docker-manage:" + user.id, 30);
+      const session = d.session(id, true);
+      const detail = await session.request({ kind: "detail", container_id });
+      if (d.session(id, true) !== session || actor().id !== user.id)
+        fail(409, "AGENT_OFFLINE");
+      return dispatch(
+        id,
+        user,
+        detail.id,
+        { operation: "restart" },
+        randomUUID(),
+        () => actor().id === user.id,
+      );
+    },
     close(session: DockerSession) {
       session.close();
       for (const [task, entry] of active)

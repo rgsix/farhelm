@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "759d1fff-71ad-443a-b54a-7db1dba64e28",
+      "revision": 1,
+      "created_at": 1798651100000,
+      "updated_at": 1798651100000,
+      "name": "DNS",
+      "provider": "cloudflare",
+      "credential_summary": "API Token ••••"
+    }
+  ]
+}

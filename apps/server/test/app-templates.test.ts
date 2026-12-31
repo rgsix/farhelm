@@ -84,6 +84,7 @@ test("offline catalog has complete, parameterized Compose definitions and safe d
     [
       "nginx",
       "caddy",
+      "caddy-proxy",
       "postgresql",
       "mysql",
       "mariadb",
@@ -112,6 +113,23 @@ test("offline catalog has complete, parameterized Compose definitions and safe d
         assert.equal(p.default_value, "");
         assert.equal(p.generate, true);
       }
+    if (slug === "caddy-proxy") {
+      const caddyfile = parse(compose_yaml).configs.caddyfile.content;
+      assert.equal(service.ports.length, 2);
+      assert.ok(
+        service.ports.every((p: string) =>
+          p.startsWith("${BIND_ADDRESS:-127.0.0.1}"),
+        ),
+      );
+      assert.equal(service.volumes[0], "${SSL_DIR}:/etc/caddy/certs:ro");
+      assert.equal(service.configs[0].target, "/etc/caddy/Caddyfile");
+      assert.ok(
+        caddyfile.includes(
+          "tls /etc/caddy/certs/fullchain.pem /etc/caddy/certs/privkey.pem",
+        ),
+      );
+      assert.ok(caddyfile.includes("reverse_proxy ${UPSTREAM}"));
+    }
     if (item.category === "database") {
       assert.equal(
         params.find((p) => p.key === "BIND_ADDRESS")?.default_value,

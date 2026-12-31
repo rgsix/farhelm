@@ -324,3 +324,55 @@ Atomically store the stack mutation, revision if applicable, [docker.compose ass
 Journal the immutable intent and ordered accepted/started events before fetching. The Agent-wide `FLEET_STACKS_DIR` defaults to `<FLEET_STATE_DIR>/stacks` when unset or empty. An override must be an absolute, non-root path without control characters or `..` components. Its parent must already exist and the path must not traverse symlinks. File management roots cannot overlap the effective Compose root. Changing it does not migrate existing stacks. Use private, non-symlink directories (0700) for the root and each `<stack_name>/` beneath it, with atomic 0600 replacements for compose.yaml and .env. Run fixed argv `docker compose -p <stack_name> -f compose.yaml` in that directory using the local Docker Unix socket. Deploy runs `up -d --remove-orphans`. Pull_up first runs `pull` and proceeds only on success. Restart and stop use their respective verb. Down appends `-v` only for remove_volumes. Successful remove_files unlinks both managed files and removes the directory if empty, preserving relative bind data. For private registries pass DOCKER_CONFIG only to the child, pointing at a disposable 0700 directory with a 0600 config.json. Drop it on all exits and sweep interrupted authentication directories at startup.
 
 Use the existing [task result](contracts/v1/result.schema.json), HTTPS artifact PUT and durable event.ack flow with a combined 1 MiB output limit. A failed preflight can report FAILED with SPAWN_FAILED, cleanup not_started and null streams. Keep raw output out of receipts. Retry delivery only on the original authorized socket before acceptance. Never retry a command. Timeout, interrupted execution, loss of the original connection, server restart or a missing result after admission plus timeout and 30 seconds of receipt grace yield UNKNOWN with incomplete audit. Late ordered receipts can reconcile the server projection. Explicit cancellation is unsupported.
+
+## 业务证书中心
+
+管理入口为 `/api/v1/cert-center`，与平台自身的 HTTPS 证书配置相互独立。所有接口仅限管理员，返回 `Cache-Control: no-store`。API Token 无读写入口，写操作拒绝为 `403 INTERACTIVE_LOGIN_REQUIRED`。使用 HTTPS 提交敏感信息。每个 JSON [请求](contracts/v1/cert-center-request.schema.json)和[响应](contracts/v1/cert-center-response.schema.json)均带 `v: 1`。成功返回 HTTP 200，错误返回 `{v:1,error}`。PUT 和 DELETE 的 JSON 请求体必须带当前对象的 `revision`。触发请求只传 `{v:1,revision}`，单个目标使用分发目标版本，签发和全部分发使用证书版本。版本过期返回 `409 REVISION_CONFLICT`。签发、分发异步执行，客户端应轮询证书详情并使用最新版本。
+
+### DNS 服务商与证书
+
+| 路径 | 请求和响应 |
+| --- | --- |
+| GET `/dns-providers` | 返回 `items`，每项含 `id,name,provider,credential_summary,revision,created_at,updated_at` |
+| POST `/dns-providers`、PUT `/dns-providers/:id` | 创建传 `name,provider,credentials`。编辑可省略未变字段。仅改名或 `keep_credentials:true` 保留凭据，换服务商须提交完整新凭据。返回 `provider` |
+| DELETE `/dns-providers/:id` | 被引用时返回 `409 DNS_PROVIDER_IN_USE`，否则返回 `{v:1}` |
+| GET `/certificates?q=&status=&source=` | 返回 `items`，按名称或域名子串、状态、来源筛选。列表不含 PEM |
+| GET `/certificates/:id` | 返回 `certificate`，在列表字段上增加公开链 `cert_pem` 和 `deployments` |
+| POST `/certificates`、PUT `/certificates/:id` | 创建传 `name,source` 及相应来源字段。编辑可更新名称、到期阈值和对应来源的可变字段。返回 `certificate` 详情 |
+| POST `/certificates/:id/issue` | 立即签发或续签 ACME 证书，返回 `certificate` 详情。首次为 `issuing`，已有证书时为 `renewing` |
+| DELETE `/certificates/:id` | 删除证书及其分发配置，返回 `{v:1}`。已分发的文件留在设备上 |
+
+服务商凭据仅可写。Cloudflare 使用 `cloudflare` 与 `{api_token}`，阿里云使用 `aliyun` 与 `{access_key_id,access_key_secret}`，腾讯云 DNSPod 使用 `tencent` 与 `{secret_id,secret_key}`。凭据应能查询托管域和增删 TXT。服务商名称去重，名称均为 1–80 字。服务端用 Credentials 的 AES-256-GCM 加密保存 DNS 凭据、账户私钥和叶证书私钥，分别绑定 `dns-provider:<id>`、`acme-account:<id>`、`managed-cert:<id>`。业务接口和审计均不返回这些值或其密文。
+
+- `manual` 必须同时提交 `cert_pem,key_pem`，更新时也须成对替换。每项至多 256 KiB。证书链从叶证书开始，核验链中相邻签名和私钥 SPKI 匹配。私钥采用未加密 PEM。域名提取自 DNS SAN 及有效域名 CN。该校验不保证客户端信任链或吊销状态。
+- `acme_dns` 必填 `domains,dns_provider_id,acme_email`。1–32 个不重复的 ASCII 域名，可用 Punycode 及最左侧的 `*.`。域名及来源在创建后固定，编辑可改服务商、邮箱及 `auto_renew`。首次默认 `issue_now:true`，传 false 后保留 `pending`，直到手动签发。自动续签默认开启，手动证书始终关闭。两种来源均支持 `renew_before_days`，范围 7–60，默认 30。
+- 使用 Let's Encrypt 生产目录，签发时同意服务条款。每张证书独立保存 ECDSA 账户密钥，每次申请生成新的叶密钥。选择最长匹配的托管域。根域和通配符可同时使用 `_acme-challenge` 下不同的 TXT，默认等待 15 秒后验证。按创建返回的记录 ID 逐条清理，清理失败报告 `DNS_CLEANUP_FAILED`，应检查 DNS 控制台有无遗留记录。进程被强制终止或上游未返回创建结果时无法保证清理。
+- 证书列表字段为 `id,name,source,domains,dns_provider_id,acme_email,auto_renew,renew_before_days,status,subject,issuer,fingerprint,valid_from,expires_at,days_remaining,last_error,last_attempt_at,next_attempt_at,retry_allowed_at,deployment_count,deployment_status,revision,created_at,updated_at`。时间均为 Unix 毫秒，指纹为叶证书 DER 的 SHA-256 小写十六进制。尚无证书时 PEM、有效期、指纹和剩余天数为 null。展示状态为 `pending|issuing|renewing|valid|expiring|expired|error`，临期含阈值当天，剩余天数向上取整。续签失败保留旧链及其过期时间。
+- 后台按分钟扫描已到续签窗口且未退避的 ACME 证书，也重试失败的首次签发。失败退避从 15 分钟开始倍增，上限 24 小时，CA 限流退避 24 小时。自动和手动重试均遵守 `retry_allowed_at`。成功后下次自动签发最早为 12 小时后。服务重启时将未完成的请求标为 `ACME_INTERRUPTED` 或 `CERT_DEPLOY_INTERRUPTED`，保留既有任务的回执与歧义处理。
+
+### 分发与重载
+
+以下路径相对于 `/api/v1/cert-center/certificates/:id`。
+
+| 路径 | 请求和响应 |
+| --- | --- |
+| POST `/deployments`、PUT `/deployments/:deploymentId` | 创建传 `device_id,root_id` 及可选配置，编辑可只传变更字段。返回 `deployment`。保存配置后可立即调用分发接口 |
+| DELETE `/deployments/:deploymentId` | 移除配置，保留设备文件，返回 `{v:1}` |
+| POST `/deployments/:deploymentId/deploy`、POST `/deploy` | 立即分发单个或全部目标，包含关闭自动分发的目标。返回 `certificate` 详情 |
+
+配置含 `target_dir`（默认空串表示根目录）、`cert_filename`（默认 `fullchain.pem`）、`key_filename`（默认 `privkey.pem`）、`auto_deploy`（默认 true）、`reload_kind`（默认 `none`）、`reload_target,reload_action`。目录仅允许相对路径，拒绝绝对路径、空段、点段、双点、反斜杠及控制字符。文件名以字母或数字开头，仅允许 ASCII 字母、数字、点、下划线和短横线，最多 255 字节，不得含双点或互相重复。同一根目录下分发文件不得重叠。
+
+- 目标的返回值还含 `id,cert_id,last_status,last_deployed_at,last_cert_fingerprint,last_error,last_task_id,revision,created_at,updated_at`。状态为 `idle|deploying|succeeded|partial|failed`。证书列表的 `deployment_status` 依次优先展示 deploying、failed、partial、idle、succeeded，无目标时为 idle。
+- 复用 GET `/api/v1/devices/:id/files/roots` 的 `roots`，筛选 actions 同时具有 `read,write,upload,permissions` 的根。离线管理员可用 `files/settings` 查看根及授权。分发再次检查当前管理员权限、根所属设备、根授权和版本、原连接、Agent 文件变更能力及升级状态。自动分发使用最后保存目标的管理员当时仍有效的授权。删除文件根同步删除目标配置。签发、续签和手动替换成功后，串行分发到开启 `auto_deploy` 的目标。
+- FileSession 使用既有 stat、mkdir、空文件 create、chmod、stage、prepare、apply 与一次性设备 HTTPS 数据交换。先确保私钥模式为 0600，再按版本原子替换。证书链模式为 0644。每步等待持久化任务回执。两个文件各自原子替换，跨文件不保证原子性，中途失败不重载。目录受设备文件授权和历史备份策略管理，应为私钥使用专用根目录，严格限制读内容、下载和备份权限。
+- `none` 的目标和动作均为 null。容器从 GET `/api/v1/devices/:id/docker/containers` 的 `items[].id` 选择，传 `docker_container`。服务栈从同设备 `docker/stacks` 的 `items[].id` 选择，传 `docker_stack`。两者仅支持 `restart`，分别投递 `docker.container` 和 `docker.compose`。系统服务用 `services?operable=true` 的 `items[].unit`，再查 `services/:unit` 的 `actions`，传 `systemd_service` 和 `reload` 或 `restart`。执行时按现有 `service_authorizations` 及 Agent 详情重新检查，预检后投递 `service.control`。
+- 落盘失败为 failed。落盘完成并成功投递重载任务或无需重载为 succeeded。重载投递失败、任务失败或结果未知为 partial。通过 `last_task_id` 查任务最终回执，迟到的成功回执可消除 `CERT_RELOAD_UNKNOWN`，不会重发已落盘的文件。
+- 内置模板 `builtin:caddy` 保持不变。`builtin:caddy-proxy` 使用支持内联 configs.content 的 Compose，将宿主机 `SSL_DIR` 只读挂载到 `/etc/caddy/certs`。先分发默认证书文件，再用 `DOMAIN,UPSTREAM,BIND_ADDRESS,HTTP_PORT,HTTPS_PORT,SSL_DIR` 部署服务栈。默认监听 127.0.0.1 的 8081 和 8443。公网部署按需改为 0.0.0.0 和 80、443。
+
+### 错误和审计
+
+通用校验沿用 `UNSUPPORTED_VERSION,UNKNOWN_FIELD,INVALID_BODY,INVALID_STRING,INVALID_INTEGER`。业务校验失败返回 400，含 `INVALID_NAME,INVALID_DNS_PROVIDER,INVALID_DNS_CREDENTIALS,INVALID_CERT_SOURCE,INVALID_CERT_STATUS,INVALID_CERT_DOMAINS,INVALID_ACME_EMAIL,INVALID_CERT_PEM,INVALID_KEY_PEM,CERT_KEY_MISMATCH,INVALID_CERT_ROOT,INVALID_CERT_FILENAME,INVALID_CERT_RELOAD,FILE_PROTECTED,INVALID_CONTAINER_ID,INVALID_SERVICE_UNIT`。权限不足返回 403，含 `ADMIN_REQUIRED,CERT_ROOT_PERMISSION_DENIED`。找不到对象返回 404，含 `DNS_PROVIDER_NOT_FOUND,CERT_NOT_FOUND,CERT_DEPLOYMENT_NOT_FOUND,DEVICE_NOT_FOUND,DOCKER_STACK_NOT_FOUND`。冲突返回 409，含 `REVISION_CONFLICT,DNS_PROVIDER_NAME_EXISTS,DNS_PROVIDER_IN_USE,CERT_BUSY,CERT_RETRY_LATER,CERT_NOT_ACME,CERT_NOT_READY,CERT_NO_DEPLOYMENTS,CERT_PATH_IN_USE,DEVICE_REVOKED,FILE_AGENT_REQUIRED`。限流返回 429 `RATE_LIMIT`。
+
+异步 `last_error` 只保存错误码。签发可能返回 `DNS_ZONE_NOT_FOUND,DNS_REQUEST_FAILED,DNS_CLEANUP_FAILED,ACME_CHALLENGE_FAILED,ACME_REQUEST_FAILED,ACME_RATE_LIMITED,ACME_CERT_INVALID,ACME_INTERRUPTED`。分发可能返回既有设备、文件、Docker、服务错误码，以及 `CERT_ROOT_PERMISSION_DENIED,SERVICE_PERMISSION_DENIED,CERT_WRITE_FAILED,CERT_RELOAD_NOT_SENT,CERT_RELOAD_FAILED,CERT_RELOAD_UNKNOWN,CERT_DEPLOY_INTERRUPTED`。客户端应保留未知错误码用于排查。
+
+[审计](contracts/v1/audit.schema.json)中的 `cert_center.dns_provider_changed`、`cert_center.certificate_changed`、`cert_center.deployment_changed` 分别记录 `provider_id`、`cert_id`、`cert_id+deployment_id` 与 `operation=create|update|delete`。`cert_center.certificate_issued` 记录 `cert_id,status=issuing|renewing|succeeded|error`。`cert_center.deployed` 记录 `cert_id,deployment_id,status=deploying|succeeded|partial|failed`。沿用设备与任务审计关联，不写入 PEM、DNS 凭据、挑战值或上游响应。

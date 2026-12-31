@@ -1,3 +1,4 @@
+import { registerCertCenter } from "./cert-center.js";
 import { registerTotp } from "./totp-api.js";
 import { registerServerUpgrade } from "./server-upgrade.js";
 import {
@@ -341,6 +342,9 @@ export async function buildServer(config: ServerConfig) {
             "req.body.new_password",
             "req.body.input.text",
             "req.body.private_key",
+            "req.body.key_pem",
+            "req.body.cert_pem",
+            "req.body.credentials",
             "req.body.ssh_password",
             "req.body.passphrase",
             "req.body.sudo_password",
@@ -944,7 +948,7 @@ export async function buildServer(config: ServerConfig) {
     store.dataDir,
     !!db
       .prepare(
-        "SELECT 1 FROM device_connections UNION ALL SELECT 1 FROM docker_registries UNION ALL SELECT 1 FROM docker_stack_revisions WHERE env_enc IS NOT NULL UNION ALL SELECT 1 FROM user_totp LIMIT 1",
+        "SELECT 1 FROM device_connections UNION ALL SELECT 1 FROM docker_registries UNION ALL SELECT 1 FROM docker_stack_revisions WHERE env_enc IS NOT NULL UNION ALL SELECT 1 FROM user_totp UNION ALL SELECT 1 FROM dns_providers UNION ALL SELECT 1 FROM managed_certificates LIMIT 1",
       )
       .get(),
   );
@@ -2158,6 +2162,22 @@ export async function buildServer(config: ServerConfig) {
       if (!c.services) fail(409, "SERVICE_AGENT_UPDATE_REQUIRED");
       return c.services;
     },
+  });
+  const certCenter = registerCertCenter(app, {
+    store,
+    rate,
+    admin,
+    secrets,
+    availableStorage,
+    fileSession,
+    fileControl,
+    dockerControl,
+    stacks,
+    serviceControl,
+    upgrading: (id) => !!upgrades.active(id),
+    issuer: config.certCenterAcmeIssuer,
+    dnsFetch: config.dnsFetch,
+    propagationMs: config.certCenterPropagationMs,
   });
   const networkPath = "/api/v1/devices/:id/network";
   function networkAccess(
@@ -4144,6 +4164,7 @@ export async function buildServer(config: ServerConfig) {
       dockerControl.tick(now);
       stacks.tick(now);
       fileControl.tick(now);
+      certCenter.tick(now);
       for (const c of connections.values()) {
         c.services?.expire();
         c.netSockets?.expire();
@@ -4208,6 +4229,7 @@ export async function buildServer(config: ServerConfig) {
     await deviceConnections.close();
     for (const c of connections.values()) c.socket.terminate();
     connections.clear();
+    await certCenter.close();
     try {
       checkpoints.flush(Infinity);
     } finally {
@@ -4228,6 +4250,8 @@ export async function buildServer(config: ServerConfig) {
           if (c) send(c, "task.assign", JSON.parse(row.task_json));
         },
         receiveEvent,
+        scanCertificates: () => certCenter.scan(Date.now()),
+        drainCertificates: certCenter.drain,
         connections: () => connections.size,
       }
     : undefined;

@@ -176,18 +176,19 @@ export function registerControl(
     reply.header("cache-control", "no-store");
     return status(req, str((req.params as any).task, 36, 36));
   });
-  app.post(base + "/prepare", async (req, reply) => {
-    const b = writeBody(req, ["operation", "revision"]),
-      operation = verb(b.operation);
-    const { user, id, unit, owner, grant } = actor(req, operation);
-    d.rate.check("service-prepare:" + user.id, 30);
+  async function prepare(
+    { id, user, unit, owner, grant }: ReturnType<typeof actor>,
+    operation: Verb,
+    authorized: (pin: Pin) => boolean,
+    expected?: unknown,
+  ) {
     idle(id, unit);
     if (pins.size >= 512) fail(429, "SERVICE_BUSY");
     const session = channel(id),
       detail = await session.detail(unit);
     if (!detail.actions.includes(operation) || !detail.revision)
       fail(409, "SERVICE_PROTECTED");
-    if (detail.revision !== str(b.revision, 64, 64))
+    if (expected !== undefined && detail.revision !== str(expected, 64, 64))
       fail(409, "SERVICE_CHANGED");
     const task_id = randomUUID(),
       expires = Date.now() + 30000,
@@ -208,7 +209,7 @@ export function registerControl(
       binding,
       before: { active, sub, pid, started_at },
     };
-    if (!valid(req, pin)) fail(409, "SERVICE_CHANGED");
+    if (!authorized(pin)) fail(409, "SERVICE_CHANGED");
     const ready = await session.request({
       kind: "prepare",
       task_id,
@@ -218,8 +219,111 @@ export function registerControl(
       revision,
     });
     keys(ready, ["ready"]);
-    if (ready.ready !== true || !valid(req, pin) || expires <= Date.now())
+    if (ready.ready !== true || !authorized(pin) || expires <= Date.now())
       fail(409, "SERVICE_CHANGED");
+
+    return pin;
+  }
+  function submit(
+    pin: Pin,
+    reason: string,
+    key: string,
+    digest: string,
+    check: () => boolean,
+  ) {
+    const {
+      session,
+      task_id,
+      revision,
+      binding,
+      operation,
+      id,
+      unit,
+      actor_id,
+    } = pin;
+    d.availableStorage();
+    const created_at = Date.now(),
+      immutable = {
+        task_id,
+        actor_id,
+        device_id: id,
+        action: "service.control",
+        created_at,
+        expires_at: pin.expires,
+        unit,
+        operation,
+        revision,
+      };
+    const task = { ...immutable, payload_hash: hash(canonical(immutable)) };
+    store.transaction(() => {
+      idle(id, unit);
+      if (Date.now() >= pin.expires) fail(409, "SERVICE_CONFIRMATION_EXPIRED");
+      db.prepare(
+        "INSERT INTO tasks(id,device_id,actor_id,task_json,payload_hash,status,created_at,updated_at,dispatch_state) VALUES(?,?,?,?,?,'SENT',?,?,'attempted')",
+      ).run(
+        task_id,
+        id,
+        actor_id,
+        canonical(task),
+        task.payload_hash,
+        created_at,
+        created_at,
+      );
+      db.prepare(
+        "INSERT INTO service_operations(task_id,device_id,unit,reason,before_json,binding_json,verification_json,settle_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+      ).run(
+        task_id,
+        id,
+        unit,
+        reason,
+        canonical(pin.before),
+        canonical(binding),
+        canonical({ status: "waiting", attempts: [] }),
+        pin.expires + 40000,
+        created_at,
+      );
+      db.prepare(
+        "INSERT INTO idempotency(actor_id,key,request_hash,task_id) VALUES(?,?,?,?)",
+      ).run(actor_id, key, digest, task_id);
+      store.audit("service.requested", actor_id, id, task_id, {
+        unit,
+        operation,
+        reason,
+        revision: pin.grant,
+        payload_hash: task.payload_hash,
+      });
+    });
+    for (const [k, old] of pins)
+      if (old.session === session && old.unit === unit) pins.delete(k);
+    const authorized = () => {
+      try {
+        return check();
+      } catch {
+        return false;
+      }
+    };
+    origins.set(task_id, { session, binding, authorized });
+    const deliver = () =>
+      Date.now() < pin.expires &&
+      store.task(task_id).status === "SENT" &&
+      authorized() &&
+      session.send("task.assign", task);
+    const sent = deliver();
+    if (sent) deliveries.set(task_id, deliver);
+    return { task_id, sent };
+  }
+  app.post(base + "/prepare", async (req, reply) => {
+    const b = writeBody(req, ["operation", "revision"]),
+      operation = verb(b.operation);
+    const { user, id, unit, owner, grant } = actor(req, operation);
+    d.rate.check("service-prepare:" + user.id, 30);
+    const pin = await prepare(
+      { id, user, owner, unit, grant },
+      operation,
+      (pin) => valid(req, pin),
+      str(b.revision, 64, 64),
+    );
+    const { session, task_id, binding, expires } = pin;
     for (const [key, old] of pins)
       if (
         old.actor_id === user.id &&
@@ -309,77 +413,55 @@ export function registerControl(
       canonical(binding) !== canonical(p.binding(id, unit))
     )
       fail(409, "SERVICE_CHANGED");
-    d.availableStorage();
-    const created_at = Date.now(),
-      immutable = {
-        task_id,
-        actor_id: user.id,
-        device_id: id,
-        action: "service.control",
-        created_at,
-        expires_at: pin.expires,
-        unit,
-        operation,
-        revision,
-      };
-    const task = { ...immutable, payload_hash: hash(canonical(immutable)) };
-    store.transaction(() => {
-      idle(id, unit);
-      if (Date.now() >= pin.expires) fail(409, "SERVICE_CONFIRMATION_EXPIRED");
-      db.prepare(
-        "INSERT INTO tasks(id,device_id,actor_id,task_json,payload_hash,status,created_at,updated_at,dispatch_state) VALUES(?,?,?,?,?,'SENT',?,?,'attempted')",
-      ).run(
-        task_id,
-        id,
-        user.id,
-        canonical(task),
-        task.payload_hash,
-        created_at,
-        created_at,
-      );
-      db.prepare(
-        "INSERT INTO service_operations(task_id,device_id,unit,reason,before_json,binding_json,verification_json,settle_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-      ).run(
-        task_id,
-        id,
-        unit,
-        reason,
-        canonical(pin.before),
-        canonical(binding),
-        canonical({ status: "waiting", attempts: [] }),
-        pin.expires + 40000,
-        created_at,
-      );
-      db.prepare(
-        "INSERT INTO idempotency(actor_id,key,request_hash,task_id) VALUES(?,?,?,?)",
-      ).run(user.id, key, digest, task_id);
-      store.audit("service.requested", user.id, id, task_id, {
-        unit,
-        operation,
-        reason,
-        revision: pin.grant,
-        payload_hash: task.payload_hash,
-      });
-    });
-    for (const [k, old] of pins)
-      if (old.session === session && old.unit === unit) pins.delete(k);
-    const authorized = () => {
-      try {
-        return valid(req, pin);
-      } catch {
-        return false;
-      }
-    };
-    origins.set(task_id, { session, binding, authorized });
-    const deliver = () =>
-      Date.now() < pin.expires &&
-      store.task(task_id).status === "SENT" &&
-      authorized() &&
-      session.send("task.assign", task);
-    if (deliver()) deliveries.set(task_id, deliver);
+    submit(pin, reason, key, digest, () => valid(req, pin));
     return status(req, task_id);
   });
   return {
+    async reload(
+      id: string,
+      unit: string,
+      operation: "reload" | "restart",
+      actor: () => import("./types.js").User,
+    ) {
+      const user = actor();
+      d.rate.check("service-prepare:" + user.id, 30);
+      function grant() {
+        const current = actor(),
+          policy = p.get(id, unit);
+        if (
+          current.id !== user.id ||
+          !hasPermission(current, "services.read") ||
+          !p.effective(current)(policy).has(operation)
+        )
+          fail(403, "SERVICE_PERMISSION_DENIED");
+        return policy.revision;
+      }
+      const authorized = (pin: Pin) =>
+        grant() === pin.grant && channel(id) === pin.session;
+      const pin = await prepare(
+        { id, user, unit, owner: user.id, grant: grant() },
+        operation,
+        authorized,
+      );
+      const current = serviceDetail(
+        await pin.session.request({ kind: "detail", unit }),
+        unit,
+      );
+      if (
+        !authorized(pin) ||
+        current.revision !== pin.revision ||
+        !current.actions.includes(operation) ||
+        canonical(pin.binding) !== canonical(p.binding(id, unit))
+      )
+        fail(409, "SERVICE_CHANGED");
+      return submit(
+        pin,
+        "证书分发后重载",
+        pin.task_id,
+        hash(canonical([id, unit, operation, pin.task_id])),
+        () => authorized(pin),
+      );
+    },
     completed(task_id: string, code: string) {
       const origin = origins.get(task_id);
       const check = origin && code === "done";

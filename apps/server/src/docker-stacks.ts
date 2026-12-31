@@ -124,7 +124,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
       bundle?: string;
       expires: number;
       deadline: number;
-      sessionHash: string;
+      authorized: () => boolean;
       task: object;
     }
   >();
@@ -170,6 +170,235 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
     };
   }
 
+  function submit(
+    kind: "create" | "update" | "actions" | "rollback",
+    id: string,
+    user: User,
+    b: Record<string, any>,
+    key: string,
+    stackId: string | null,
+    authorized: () => boolean,
+  ) {
+    const create = kind === "create",
+      action = kind === "actions",
+      rollback = kind === "rollback";
+    keys(b, [
+      "v",
+      "timeout_ms",
+      ...(action
+        ? ["operation", "remove_volumes", "delete_stack"]
+        : rollback
+          ? ["target_revision", "note"]
+          : [
+              ...(create
+                ? ["name", "template_id", "template_version"]
+                : ["revision"]),
+              "description",
+              "compose_yaml",
+              "env",
+              "registry_ids",
+              "note",
+            ]),
+    ]);
+    const operation = action ? operationOf(b) : "deploy";
+    const digest = hash(
+      canonical({ kind, device_id: id, stack_id: stackId, body: b }),
+    );
+    const prior = db
+      .prepare(
+        "SELECT request_hash,task_id FROM idempotency WHERE actor_id=? AND key=?",
+      )
+      .get(user.id, key);
+    if (prior) {
+      if (prior.request_hash !== digest) fail(409, "IDEMPOTENCY_CONFLICT");
+      return { task_id: String(prior.task_id), sent: true };
+    }
+    const origin = create ? templateOrigin(store, b) : undefined;
+    const stack_id = stackId ?? randomUUID();
+    const current = find(id, stack_id);
+    if (!create && !current) fail(404, "DOCKER_STACK_NOT_FOUND");
+    if (
+      kind === "update" &&
+      integer(b.revision, 1, Number.MAX_SAFE_INTEGER) !== current?.revision
+    )
+      fail(409, "REVISION_CONFLICT");
+    if (current && pendingStates.includes(current.last_status))
+      fail(409, "DOCKER_STACK_BUSY");
+    const stack_name = current?.name ?? str(b.name, 1, 63);
+    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(stack_name))
+      fail(400, "INVALID_STACK_NAME");
+    if (
+      create &&
+      db
+        .prepare("SELECT 1 FROM docker_stacks WHERE device_id=? AND name=?")
+        .get(id, stack_name)
+    )
+      fail(409, "DOCKER_STACK_EXISTS");
+    const source = rollback
+      ? history(
+          stack_id,
+          integer(b.target_revision, 1, Number.MAX_SAFE_INTEGER),
+        )
+      : current;
+    const yaml = str(
+      b.compose_yaml === undefined ? source?.compose_yaml : b.compose_yaml,
+      1,
+      maximumYaml,
+    );
+    if (!yaml.trim() || Buffer.byteLength(yaml) > maximumYaml)
+      fail(400, "INVALID_COMPOSE_YAML");
+    const note = str(b.note === undefined ? "" : b.note, 0, 1024);
+    const description = str(
+      b.description === undefined
+        ? (current?.description ?? "")
+        : b.description,
+      0,
+      2048,
+    );
+    const ids = registryIds(
+      b.registry_ids === undefined
+        ? JSON.parse(source?.registry_ids_json ?? "[]")
+        : b.registry_ids,
+    );
+    const deploy = operation === "deploy" || operation === "pull_up";
+    const previous = deploy && source ? env(stack_id, source) : [];
+    const values = b.env === undefined ? previous : parseEnv(b.env, previous);
+    const enc =
+      b.env === undefined
+        ? (source?.env_enc ?? null)
+        : secrets.seal("stack:" + stack_id, {
+            env: JSON.stringify(values),
+          });
+    const timeout_ms = integer(
+      b.timeout_ms === undefined ? 300000 : b.timeout_ms,
+      1000,
+      3600000,
+    );
+    const connection = d.session(id);
+    if (active.size >= 512) fail(429, "DOCKER_BUSY");
+    d.availableStorage();
+    const task_id = randomUUID(),
+      created_at = Date.now();
+    const bundle = deploy
+      ? canonical({
+          compose_yaml: yaml,
+          env: values.map(({ key, value }) => ({ key, value })),
+          registries: registryAuth(d, ids),
+          nonce: randomUUID(),
+        })
+      : undefined;
+    if (bundle && Buffer.byteLength(bundle) > 2 * 1024 * 1024)
+      fail(413, "COMPOSE_BUNDLE_TOO_LARGE");
+    const immutable = {
+      action: "docker.compose",
+      device_id: id,
+      actor_id: user.id,
+      task_id,
+      stack_id,
+      stack_name,
+      operation,
+      created_at,
+      expires_at: created_at + 30000,
+      timeout_ms,
+      max_output_bytes: 1048576,
+      ...(bundle ? { bundle_sha256: hash(bundle) } : {}),
+      ...(operation === "down"
+        ? {
+            remove_volumes: b.remove_volumes ?? false,
+            remove_files: b.delete_stack ?? false,
+          }
+        : {}),
+    };
+    const task = {
+      ...immutable,
+      payload_hash: hash(canonical(immutable)),
+    };
+    const revision = (current?.current_revision ?? 0) + (action ? 0 : 1);
+    store.transaction(() => {
+      if (create)
+        db.prepare(
+          "INSERT INTO docker_stacks(id,device_id,name,description,template_id,template_version,compose_yaml,env_enc,registry_ids_json,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          stack_id,
+          id,
+          stack_name,
+          description,
+          origin?.template_id ?? null,
+          origin?.template_version ?? null,
+          yaml,
+          enc,
+          JSON.stringify(ids),
+          user.id,
+          created_at,
+          created_at,
+        );
+      else if (!action)
+        db.prepare(
+          "UPDATE docker_stacks SET description=?,compose_yaml=?,env_enc=?,registry_ids_json=?,current_revision=?,revision=revision+1 WHERE id=?",
+        ).run(description, yaml, enc, JSON.stringify(ids), revision, stack_id);
+      db.prepare(
+        "INSERT INTO tasks(id,device_id,actor_id,task_json,payload_hash,status,created_at,updated_at,dispatch_state) VALUES(?,?,?,?,?,'SENT',?,?,'attempted')",
+      ).run(
+        task_id,
+        id,
+        user.id,
+        canonical(task),
+        task.payload_hash,
+        created_at,
+        created_at,
+      );
+      db.prepare(
+        "INSERT INTO idempotency(actor_id,key,request_hash,task_id) VALUES(?,?,?,?)",
+      ).run(user.id, key, digest, task_id);
+      db.prepare(
+        "UPDATE docker_stacks SET last_task_id=?,last_operation=?,last_status='SENT',updated_at=? WHERE id=?",
+      ).run(task_id, operation, created_at, stack_id);
+      if (!action)
+        db.prepare(
+          "INSERT INTO docker_stack_revisions(id,stack_id,revision,compose_yaml,env_enc,registry_ids_json,note,task_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          randomUUID(),
+          stack_id,
+          revision,
+          yaml,
+          enc,
+          JSON.stringify(ids),
+          note,
+          task_id,
+          user.id,
+          created_at,
+        );
+      store.audit("docker.stack.requested", user.id, id, task_id, {
+        stack_id,
+        stack_name,
+        operation,
+        kind,
+        revision,
+        payload_hash: task.payload_hash,
+        ...origin,
+        ...(rollback ? { target_revision: b.target_revision } : {}),
+        ...(operation === "down"
+          ? {
+              remove_volumes: task.remove_volumes,
+              remove_files: task.remove_files,
+            }
+          : {}),
+      });
+    });
+    // Retain only the session digest for reauthorization. Never keep
+    // the Fastify request (including its plaintext body) in the retry map.
+    active.set(task_id, {
+      connection,
+      bundle,
+      expires: task.expires_at,
+      deadline: task.expires_at + timeout_ms + 30000,
+      authorized,
+      task,
+    });
+    const sent = d.send(id, task);
+    if (!sent) active.delete(task_id);
+    return { task_id, sent };
+  }
   app.register(async (api) => {
     api.addHook("onRequest", async (_req, reply) => {
       reply.header("cache-control", "no-store");
@@ -278,240 +507,12 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
           const key = str(req.headers["idempotency-key"], 1, 128);
           const b = object(req.body);
           version(b);
-          const create = kind === "create",
-            action = kind === "actions",
-            rollback = kind === "rollback";
-          keys(b, [
-            "v",
-            "timeout_ms",
-            ...(action
-              ? ["operation", "remove_volumes", "delete_stack"]
-              : rollback
-                ? ["target_revision", "note"]
-                : [
-                    ...(create
-                      ? ["name", "template_id", "template_version"]
-                      : ["revision"]),
-                    "description",
-                    "compose_yaml",
-                    "env",
-                    "registry_ids",
-                    "note",
-                  ]),
-          ]);
-          const operation = action ? operationOf(b) : "deploy";
-          const stackId = create
-            ? null
-            : str((req.params as any).stackId, 1, 128);
-          const digest = hash(
-            canonical({ kind, device_id: id, stack_id: stackId, body: b }),
+          const stackId =
+            kind === "create" ? null : str((req.params as any).stackId, 1, 128);
+          const sessionHash = d.sessionHash(req);
+          const { task_id } = submit(kind, id, user, b, key, stackId, () =>
+            d.authorized(sessionHash, user.id, id),
           );
-          const prior = db
-            .prepare(
-              "SELECT request_hash,task_id FROM idempotency WHERE actor_id=? AND key=?",
-            )
-            .get(user.id, key);
-          if (prior) {
-            if (prior.request_hash !== digest)
-              fail(409, "IDEMPOTENCY_CONFLICT");
-            return response(String(prior.task_id));
-          }
-          const origin = create ? templateOrigin(store, b) : undefined;
-          const stack_id = stackId ?? randomUUID();
-          const current = find(id, stack_id);
-          if (!create && !current) fail(404, "DOCKER_STACK_NOT_FOUND");
-          if (
-            kind === "update" &&
-            integer(b.revision, 1, Number.MAX_SAFE_INTEGER) !==
-              current?.revision
-          )
-            fail(409, "REVISION_CONFLICT");
-          if (current && pendingStates.includes(current.last_status))
-            fail(409, "DOCKER_STACK_BUSY");
-          const stack_name = current?.name ?? str(b.name, 1, 63);
-          if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(stack_name))
-            fail(400, "INVALID_STACK_NAME");
-          if (
-            create &&
-            db
-              .prepare(
-                "SELECT 1 FROM docker_stacks WHERE device_id=? AND name=?",
-              )
-              .get(id, stack_name)
-          )
-            fail(409, "DOCKER_STACK_EXISTS");
-          const source = rollback
-            ? history(
-                stack_id,
-                integer(b.target_revision, 1, Number.MAX_SAFE_INTEGER),
-              )
-            : current;
-          const yaml = str(
-            b.compose_yaml === undefined
-              ? source?.compose_yaml
-              : b.compose_yaml,
-            1,
-            maximumYaml,
-          );
-          if (!yaml.trim() || Buffer.byteLength(yaml) > maximumYaml)
-            fail(400, "INVALID_COMPOSE_YAML");
-          const note = str(b.note === undefined ? "" : b.note, 0, 1024);
-          const description = str(
-            b.description === undefined
-              ? (current?.description ?? "")
-              : b.description,
-            0,
-            2048,
-          );
-          const ids = registryIds(
-            b.registry_ids === undefined
-              ? JSON.parse(source?.registry_ids_json ?? "[]")
-              : b.registry_ids,
-          );
-          const deploy = operation === "deploy" || operation === "pull_up";
-          const previous = deploy && source ? env(stack_id, source) : [];
-          const values =
-            b.env === undefined ? previous : parseEnv(b.env, previous);
-          const enc =
-            b.env === undefined
-              ? (source?.env_enc ?? null)
-              : secrets.seal("stack:" + stack_id, {
-                  env: JSON.stringify(values),
-                });
-          const timeout_ms = integer(
-            b.timeout_ms === undefined ? 300000 : b.timeout_ms,
-            1000,
-            3600000,
-          );
-          const connection = d.session(id);
-          if (active.size >= 512) fail(429, "DOCKER_BUSY");
-          d.availableStorage();
-          const task_id = randomUUID(),
-            created_at = Date.now();
-          const bundle = deploy
-            ? canonical({
-                compose_yaml: yaml,
-                env: values.map(({ key, value }) => ({ key, value })),
-                registries: registryAuth(d, ids),
-                nonce: randomUUID(),
-              })
-            : undefined;
-          if (bundle && Buffer.byteLength(bundle) > 2 * 1024 * 1024)
-            fail(413, "COMPOSE_BUNDLE_TOO_LARGE");
-          const immutable = {
-            action: "docker.compose",
-            device_id: id,
-            actor_id: user.id,
-            task_id,
-            stack_id,
-            stack_name,
-            operation,
-            created_at,
-            expires_at: created_at + 30000,
-            timeout_ms,
-            max_output_bytes: 1048576,
-            ...(bundle ? { bundle_sha256: hash(bundle) } : {}),
-            ...(operation === "down"
-              ? {
-                  remove_volumes: b.remove_volumes ?? false,
-                  remove_files: b.delete_stack ?? false,
-                }
-              : {}),
-          };
-          const task = {
-            ...immutable,
-            payload_hash: hash(canonical(immutable)),
-          };
-          const revision = (current?.current_revision ?? 0) + (action ? 0 : 1);
-          store.transaction(() => {
-            if (create)
-              db.prepare(
-                "INSERT INTO docker_stacks(id,device_id,name,description,template_id,template_version,compose_yaml,env_enc,registry_ids_json,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-              ).run(
-                stack_id,
-                id,
-                stack_name,
-                description,
-                origin?.template_id ?? null,
-                origin?.template_version ?? null,
-                yaml,
-                enc,
-                JSON.stringify(ids),
-                user.id,
-                created_at,
-                created_at,
-              );
-            else if (!action)
-              db.prepare(
-                "UPDATE docker_stacks SET description=?,compose_yaml=?,env_enc=?,registry_ids_json=?,current_revision=?,revision=revision+1 WHERE id=?",
-              ).run(
-                description,
-                yaml,
-                enc,
-                JSON.stringify(ids),
-                revision,
-                stack_id,
-              );
-            db.prepare(
-              "INSERT INTO tasks(id,device_id,actor_id,task_json,payload_hash,status,created_at,updated_at,dispatch_state) VALUES(?,?,?,?,?,'SENT',?,?,'attempted')",
-            ).run(
-              task_id,
-              id,
-              user.id,
-              canonical(task),
-              task.payload_hash,
-              created_at,
-              created_at,
-            );
-            db.prepare(
-              "INSERT INTO idempotency(actor_id,key,request_hash,task_id) VALUES(?,?,?,?)",
-            ).run(user.id, key, digest, task_id);
-            db.prepare(
-              "UPDATE docker_stacks SET last_task_id=?,last_operation=?,last_status='SENT',updated_at=? WHERE id=?",
-            ).run(task_id, operation, created_at, stack_id);
-            if (!action)
-              db.prepare(
-                "INSERT INTO docker_stack_revisions(id,stack_id,revision,compose_yaml,env_enc,registry_ids_json,note,task_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-              ).run(
-                randomUUID(),
-                stack_id,
-                revision,
-                yaml,
-                enc,
-                JSON.stringify(ids),
-                note,
-                task_id,
-                user.id,
-                created_at,
-              );
-            store.audit("docker.stack.requested", user.id, id, task_id, {
-              stack_id,
-              stack_name,
-              operation,
-              kind,
-              revision,
-              payload_hash: task.payload_hash,
-              ...origin,
-              ...(rollback ? { target_revision: b.target_revision } : {}),
-              ...(operation === "down"
-                ? {
-                    remove_volumes: task.remove_volumes,
-                    remove_files: task.remove_files,
-                  }
-                : {}),
-            });
-          });
-          // Retain only the session digest for reauthorization. Never keep
-          // the Fastify request (including its plaintext body) in the retry map.
-          active.set(task_id, {
-            connection,
-            bundle,
-            expires: task.expires_at,
-            deadline: task.expires_at + timeout_ms + 30000,
-            sessionHash: d.sessionHash(req),
-            task,
-          });
-          if (!d.send(id, task)) active.delete(task_id);
           return response(task_id);
         },
       });
@@ -533,7 +534,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
           !pendingStates.includes(row.status) ||
           entry.connection !== d.session(device.id) ||
           device.token_hash !== entry.connection.tokenHash ||
-          !d.authorized(entry.sessionHash, row.actor_id, device.id)
+          !entry.authorized()
         )
           fail(410, "DOCKER_BUNDLE_UNAVAILABLE");
         const payload = entry.bundle;
@@ -575,11 +576,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
           now < entry.deadline &&
           (row.status !== "SENT" ||
             (now < entry.expires &&
-              d.authorized(
-                entry.sessionHash,
-                String(row.actor_id),
-                String(row.device_id),
-              ) &&
+              entry.authorized() &&
               d.send(String(row.device_id), entry.task)))
         ) {
           if (now >= entry.expires) entry.bundle = undefined;
@@ -616,5 +613,21 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
     for (const id of active.keys()) if (!remaining.has(id)) active.delete(id);
   }
   tick(Date.now());
-  return { tick, project };
+  return {
+    tick,
+    project,
+    restart(id: string, stackId: string, actor: () => User) {
+      const user = actor();
+      rate.check("docker-manage:" + user.id, 30);
+      return submit(
+        "actions",
+        id,
+        user,
+        { v: 1, operation: "restart" },
+        randomUUID(),
+        stackId,
+        () => actor().id === user.id,
+      );
+    },
+  };
 }

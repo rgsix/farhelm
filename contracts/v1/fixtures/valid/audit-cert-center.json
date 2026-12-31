@@ -1,0 +1,13 @@
+{
+  "id": 2,
+  "at": 1798651100000,
+  "actor_id": "admin",
+  "device_id": "device-1",
+  "task_id": null,
+  "action": "cert_center.deployed",
+  "detail": {
+    "cert_id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+    "deployment_id": "202809ae-bd3c-42ec-b05f-bdc090314885",
+    "status": "succeeded"
+  }
+}

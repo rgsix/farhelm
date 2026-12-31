@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "certificate": {
+    "revision": 1,
+    "created_at": 1798651100000,
+    "updated_at": 1798651100000,
+    "name": "Public HTTPS",
+    "source": "acme_dns",
+    "domains": [
+      "example.com",
+      "*.example.com"
+    ],
+    "dns_provider_id": "759d1fff-71ad-443a-b54a-7db1dba64e28",
+    "acme_email": "ops@example.com",
+    "auto_renew": true,
+    "renew_before_days": 30,
+    "id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+    "status": "pending",
+    "valid_from": null,
+    "expires_at": null,
+    "fingerprint": null,
+    "issuer": null,
+    "subject": null,
+    "days_remaining": null,
+    "last_error": null,
+    "last_attempt_at": null,
+    "next_attempt_at": null,
+    "retry_allowed_at": null,
+    "cert_pem": null,
+    "deployment_count": 1,
+    "deployment_status": "idle",
+    "deployments": [
+      {
+        "device_id": "device-1",
+        "root_id": "9bd99bdf-91a7-4dd7-85a8-748e2c302b7c",
+        "target_dir": "ssl/example.com",
+        "cert_filename": "fullchain.pem",
+        "key_filename": "privkey.pem",
+        "auto_deploy": true,
+        "reload_kind": "systemd_service",
+        "reload_target": "orders.service",
+        "reload_action": "reload",
+        "revision": 1,
+        "created_at": 1798651100000,
+        "updated_at": 1798651100000,
+        "id": "202809ae-bd3c-42ec-b05f-bdc090314885",
+        "cert_id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+        "last_status": "idle",
+        "last_error": null,
+        "last_deployed_at": null,
+        "last_cert_fingerprint": null,
+        "last_task_id": null
+      }
+    ]
+  }
+}

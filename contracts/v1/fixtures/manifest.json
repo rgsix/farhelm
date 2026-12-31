@@ -1,5 +1,40 @@
 [
   {
+    "path": "valid/cert-center-acme.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-target.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-detail.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-providers.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/audit-cert-center.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/cert-center-path.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/cert-center-secret.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": false
+  },
+  {
     "path": "valid/login-totp-response.json",
     "schema": "login-totp-response.schema.json",
     "valid": true

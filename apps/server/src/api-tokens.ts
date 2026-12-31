@@ -188,6 +188,11 @@ export class ApiTokens {
           (o.method === req.method ||
             (req.method === "HEAD" && o.method === "GET")),
       );
+      if (
+        req.routeOptions.url?.startsWith("/api/v1/cert-center/") &&
+        !["GET", "HEAD"].includes(req.method)
+      )
+        fail(403, "INTERACTIVE_LOGIN_REQUIRED");
       if (!operation) fail(403, "API_TOKEN_ENDPOINT_DENIED");
       if (operation.permission && !hasPermission(user, operation.permission))
         fail(403, "PERMISSION_DENIED");
