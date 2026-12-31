@@ -340,7 +340,7 @@ Use the existing [task result](contracts/v1/result.schema.json), HTTPS artifact 
 | GET `/certificates/:id` | 返回 `certificate`，在列表字段上增加公开链 `cert_pem` 和 `deployments` |
 | POST `/certificates`、PUT `/certificates/:id` | 创建传 `name,source` 及相应来源字段。编辑可更新名称、到期阈值和对应来源的可变字段。返回 `certificate` 详情 |
 | POST `/certificates/:id/issue` | 立即签发或续签 ACME 证书，返回 `certificate` 详情。首次为 `issuing`，已有证书时为 `renewing` |
-| DELETE `/certificates/:id` | 删除证书及其分发配置，返回 `{v:1}`。已分发的文件留在设备上 |
+| DELETE `/certificates/:id` | 仍有关联站点（含禁用站点）时返回 `409 CERT_SITE_IN_USE`。否则删除证书及其分发配置，返回 `{v:1}`。已分发的文件留在设备上 |
 
 服务商凭据仅可写。Cloudflare 使用 `cloudflare` 与 `{api_token}`，阿里云使用 `aliyun` 与 `{access_key_id,access_key_secret}`，腾讯云 DNSPod 使用 `tencent` 与 `{secret_id,secret_key}`。凭据应能查询托管域和增删 TXT。服务商名称去重，名称均为 1–80 字。服务端用 Credentials 的 AES-256-GCM 加密保存 DNS 凭据、账户私钥和叶证书私钥，分别绑定 `dns-provider:<id>`、`acme-account:<id>`、`managed-cert:<id>`。业务接口和审计均不返回这些值或其密文。
 
@@ -369,6 +369,30 @@ Use the existing [task result](contracts/v1/result.schema.json), HTTPS artifact 
 - 落盘失败为 failed。落盘完成并成功投递重载任务或无需重载为 succeeded。重载投递失败、任务失败或结果未知为 partial。通过 `last_task_id` 查任务最终回执，迟到的成功回执可消除 `CERT_RELOAD_UNKNOWN`，不会重发已落盘的文件。
 - 内置模板 `builtin:caddy` 保持不变。`builtin:caddy-proxy` 使用支持内联 configs.content 的 Compose，将宿主机 `SSL_DIR` 只读挂载到 `/etc/caddy/certs`。先分发默认证书文件，再用 `DOMAIN,UPSTREAM,BIND_ADDRESS,HTTP_PORT,HTTPS_PORT,SSL_DIR` 部署服务栈。默认监听 127.0.0.1 的 8081 和 8443。公网部署按需改为 0.0.0.0 和 80、443。
 
+### HTTPS 站点与设备共享网关
+
+以下路径相对于 `/api/v1/cert-center`。每台设备共用一个名为 `farhelm-https-gateway` 的 Compose 栈，所有域名共享同一组监听端口。创建站点的[请求示例](contracts/v1/fixtures/valid/cert-center-site-create.json)和[响应示例](contracts/v1/fixtures/valid/cert-center-site.json)均不含私钥或 PEM。
+
+| 路径 | 请求和响应 |
+| --- | --- |
+| GET `/sites?device_id=&cert_id=&q=` | 返回 `{v:1,items,gateways}`。设备过滤作用于两组数据。证书过滤和大小写不敏感的域名、上游、设备名、证书名子串匹配仅作用于站点。无站点的网关仍可查询 |
+| POST `/sites` | 必填 `device_id,cert_id,domain,upstream`。可传 `enabled`（默认 true）和 `gateway:{root_id?,bind_address?,http_port?,https_port?}`。首次必须传 `gateway.root_id`。返回 `{v:1,site,gateway,deployment,task_id}` |
+| PUT `/sites/:id` | 传站点 `revision` 和需要变更的 `domain,cert_id,upstream,enabled`。设备固定。返回同创建 |
+| DELETE `/sites/:id` | 传 `{v:1,revision}`，使用站点版本。返回 `{v:1,task_id,gateway_synced}`。设备离线时只删除记录，返回 `task_id:null,gateway_synced:false`，设备上的旧配置可能仍在服务。上线后需查最新网关版本并同步 |
+| PUT `/gateways/:deviceId` | 传网关 `revision` 和需要变更的 `bind_address,http_port,https_port`，重新部署该设备全部启用站点。返回 `{v:1,gateway,task_id}` |
+| POST `/gateways/:deviceId/sync` | 传 `{v:1,revision}`，使用网关版本。按证书去重，重新落盘启用站点的证书，补齐缺失目标，重建已删除的托管栈或更新现有栈，返回 `{v:1,gateway,task_id}` |
+
+- `site` 和 `items[]` 含 `id,device_id,device_name,cert_id,cert_name,cert_status,deployment_id,deployment_status,domain,upstream,enabled,gateway_stack_id,revision,created_at,updated_at`。证书和分发状态沿用证书中心定义。手动删除分发目标后其 ID 和状态均为 null。托管栈被删除后其 ID 为 null。
+- `gateway` 和 `gateways[]` 含 `device_id,stack_id,root_id,root_path,certs_subdir,certs_host_dir,bind_address,http_port,https_port,site_count,revision,created_at,updated_at`。数量包括禁用站点。新站点和新网关的版本均从 1 开始。每次变更站点或更新、同步网关都会增加网关版本，操作后使用返回值或刷新列表。
+- `domain` 为设备内唯一的小写 ASCII 精确主机名，最长 253 字符，拒绝 IP、通配符、端口和路径。需有证书链和私钥，且域名被精确覆盖或仅最左一段匹配 `*.`。例如 `*.example.com` 覆盖 `a.example.com`，不覆盖 `example.com` 和 `a.b.example.com`。手动替换证书也须继续覆盖关联站点。
+- `upstream` 是端口字符串，或 `host:port`（可加 `http://`、`https://`）。仅接受 ASCII 主机名、IPv4 或方括号内的 IPv6 和 1–65535 端口。拒绝空白、路径、查询、凭据及配置指令。单独端口、`localhost`、`127.0.0.1` 均使用 `host.docker.internal`，保留显式协议。上游需能从容器经宿主机网关访问。
+- 网关默认在 `0.0.0.0` 发布 HTTP 80 和 HTTPS 443。绑定地址须为无方括号的 IP，两端口为不同的 1–65535 整数。已有网关可省略 `gateway`。指定不同地址或端口会影响整台设备，根目录不可另换。根目录必须位于该设备，当前管理员具备 `read,write,upload,permissions`。路径不得含 Compose 短挂载语法的 `:`、`$` 或控制字符。删除根目录会级联删除网关和站点记录，不会停掉设备上的栈。
+- 写入复用文件变更及 Docker 管理授权，要求 Agent 在线且支持两项能力，离线删除除外。创建和编辑会在 `<root_path>/farhelm-gateway/<cert_id>` 创建或复用标准文件名的目标。等待文件任务持久化回执后，站点、网关、重载绑定、栈版本、Compose 任务和审计一起提交。失败时不提交站点变更，清理本次新建的临时目标，已写文件可能保留。换证或删除站点保留旧分发目标及其设备文件。
+- 栈内 `caddy-gateway` 使用 `caddy:2-alpine` 和 `host.docker.internal:host-gateway`，只读挂载 `certs_host_dir` 到 `/etc/caddy/certs`。按域名排序生成内联 `configs.content`，重定向保留 URI，HTTPS 非 443 时带发布端口。无启用站点时 HTTP 返回 404，配置不引用证书文件。服务标签 `io.farhelm.gateway.revision` 随网关版本变化，使 Compose 能识别仅内联配置发生的变化。更新可能重建共享容器。
+- `deployment` 沿用公开分发字段，启用 `auto_deploy`，重载设置为 `docker_stack`、当前 `stack_id` 和 `restart`。站点请求先等文件落盘，再异步部署。返回 `task_id` 表示已持久化任务，`gateway_synced:true` 表示已投递。通过 `GET /api/v1/tasks/:id` 确认最终结果，失败或 `UNKNOWN` 时先核对设备状态再同步。栈有未完成任务时请等待回执后再修改。
+
+站点校验错误为 400 `INVALID_SITE_DOMAIN,CERT_DOMAIN_MISMATCH,INVALID_SITE_UPSTREAM,INVALID_GATEWAY_CONFIG,INVALID_CERT_ROOT,INVALID_COMPOSE_YAML`。找不到站点或网关返回 404 `SITE_NOT_FOUND,GATEWAY_NOT_FOUND`。409 包括 `SITE_DOMAIN_EXISTS,CERT_SITE_IN_USE,CERT_NOT_READY,CERT_BUSY,CERT_PATH_IN_USE,REVISION_CONFLICT,AGENT_OFFLINE,FILE_AGENT_UPDATE_REQUIRED,DOCKER_COMPOSE_AGENT_UPDATE_REQUIRED,DOCKER_STACK_BUSY,DOCKER_STACK_EXISTS`。同名非托管栈不会被接管。文件授权、文件变更、Docker 和限流错误沿用既有错误码。
+
 ### 错误和审计
 
 通用校验沿用 `UNSUPPORTED_VERSION,UNKNOWN_FIELD,INVALID_BODY,INVALID_STRING,INVALID_INTEGER`。业务校验失败返回 400，含 `INVALID_NAME,INVALID_DNS_PROVIDER,INVALID_DNS_CREDENTIALS,INVALID_CERT_SOURCE,INVALID_CERT_STATUS,INVALID_CERT_DOMAINS,INVALID_ACME_EMAIL,INVALID_CERT_PEM,INVALID_KEY_PEM,CERT_KEY_MISMATCH,INVALID_CERT_ROOT,INVALID_CERT_FILENAME,INVALID_CERT_RELOAD,FILE_PROTECTED,INVALID_CONTAINER_ID,INVALID_SERVICE_UNIT`。权限不足返回 403，含 `ADMIN_REQUIRED,CERT_ROOT_PERMISSION_DENIED`。找不到对象返回 404，含 `DNS_PROVIDER_NOT_FOUND,CERT_NOT_FOUND,CERT_DEPLOYMENT_NOT_FOUND,DEVICE_NOT_FOUND,DOCKER_STACK_NOT_FOUND`。冲突返回 409，含 `REVISION_CONFLICT,DNS_PROVIDER_NAME_EXISTS,DNS_PROVIDER_IN_USE,CERT_BUSY,CERT_RETRY_LATER,CERT_NOT_ACME,CERT_NOT_READY,CERT_NO_DEPLOYMENTS,CERT_PATH_IN_USE,DEVICE_REVOKED,FILE_AGENT_REQUIRED`。限流返回 429 `RATE_LIMIT`。
@@ -376,3 +400,5 @@ Use the existing [task result](contracts/v1/result.schema.json), HTTPS artifact 
 异步 `last_error` 只保存错误码。签发可能返回 `DNS_ZONE_NOT_FOUND,DNS_REQUEST_FAILED,DNS_CLEANUP_FAILED,ACME_CHALLENGE_FAILED,ACME_REQUEST_FAILED,ACME_RATE_LIMITED,ACME_CERT_INVALID,ACME_INTERRUPTED`。分发可能返回既有设备、文件、Docker、服务错误码，以及 `CERT_ROOT_PERMISSION_DENIED,SERVICE_PERMISSION_DENIED,CERT_WRITE_FAILED,CERT_RELOAD_NOT_SENT,CERT_RELOAD_FAILED,CERT_RELOAD_UNKNOWN,CERT_DEPLOY_INTERRUPTED`。客户端应保留未知错误码用于排查。
 
 [审计](contracts/v1/audit.schema.json)中的 `cert_center.dns_provider_changed`、`cert_center.certificate_changed`、`cert_center.deployment_changed` 分别记录 `provider_id`、`cert_id`、`cert_id+deployment_id` 与 `operation=create|update|delete`。`cert_center.certificate_issued` 记录 `cert_id,status=issuing|renewing|succeeded|error`。`cert_center.deployed` 记录 `cert_id,deployment_id,status=deploying|succeeded|partial|failed`。沿用设备与任务审计关联，不写入 PEM、DNS 凭据、挑战值或上游响应。
+
+`cert_center.site_changed` 记录 `site_id,cert_id,device_id,domain,operation=create|update|delete`。`cert_center.gateway_changed` 记录 `device_id,stack_id,operation=update|sync`。两者在审计顶层关联设备和 Compose 任务，离线删除的任务 ID 为 null。

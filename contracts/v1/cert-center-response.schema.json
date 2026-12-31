@@ -692,6 +692,166 @@
         "cert_pem",
         "deployments"
       ]
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "device_name": {
+          "type": "string"
+        },
+        "cert_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "cert_name": {
+          "$ref": "#/$defs/name"
+        },
+        "cert_status": {
+          "$ref": "#/$defs/summary/properties/status"
+        },
+        "deployment_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deployment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deployment/properties/last_status"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "domain": {
+          "$ref": "cert-center-request.schema.json#/$defs/siteDomain"
+        },
+        "upstream": {
+          "$ref": "cert-center-request.schema.json#/$defs/siteEndpoint",
+          "type": "string",
+          "pattern": "^(?!(?:https?://)?(?:localhost|127\\.0\\.0\\.1):)(?!.*:0[0-9]+$)[^A-Z]+$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "gateway_stack_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "device_id",
+        "device_name",
+        "cert_id",
+        "cert_name",
+        "cert_status",
+        "deployment_id",
+        "deployment_status",
+        "domain",
+        "upstream",
+        "enabled",
+        "gateway_stack_id",
+        "revision",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "stack_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "root_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "certs_subdir": {
+          "const": "farhelm-gateway"
+        },
+        "bind_address": {
+          "$ref": "cert-center-request.schema.json#/$defs/bindAddress"
+        },
+        "http_port": {
+          "$ref": "cert-center-request.schema.json#/$defs/port"
+        },
+        "https_port": {
+          "$ref": "cert-center-request.schema.json#/$defs/port"
+        },
+        "root_path": {
+          "$ref": "common.schema.json#/$defs/cwd"
+        },
+        "certs_host_dir": {
+          "type": "string",
+          "pattern": "^/.*/farhelm-gateway$"
+        },
+        "site_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "updated_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        }
+      },
+      "required": [
+        "device_id",
+        "stack_id",
+        "root_id",
+        "certs_subdir",
+        "bind_address",
+        "http_port",
+        "https_port",
+        "root_path",
+        "certs_host_dir",
+        "site_count",
+        "revision",
+        "created_at",
+        "updated_at"
+      ]
     }
   },
   "anyOf": [
@@ -791,6 +951,120 @@
       "required": [
         "v",
         "deployment"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/site"
+          }
+        },
+        "gateways": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gateway"
+          }
+        }
+      },
+      "required": [
+        "v",
+        "items",
+        "gateways"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "site": {
+          "$ref": "#/$defs/site"
+        },
+        "gateway": {
+          "$ref": "#/$defs/gateway"
+        },
+        "deployment": {
+          "$ref": "#/$defs/deployment"
+        },
+        "task_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        }
+      },
+      "required": [
+        "v",
+        "site",
+        "gateway",
+        "deployment",
+        "task_id"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "gateway": {
+          "$ref": "#/$defs/gateway"
+        },
+        "task_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        }
+      },
+      "required": [
+        "v",
+        "gateway",
+        "task_id"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "task_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "gateway_synced": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "task_id",
+        "gateway_synced"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "task_id": {
+          "type": "null"
+        },
+        "gateway_synced": {
+          "const": false
+        }
+      },
+      "required": [
+        "v",
+        "task_id",
+        "gateway_synced"
       ]
     }
   ]

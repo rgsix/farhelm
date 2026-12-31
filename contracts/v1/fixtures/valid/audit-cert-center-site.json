@@ -1,0 +1,15 @@
+{
+  "id": 2,
+  "at": 1798651100000,
+  "actor_id": "admin",
+  "device_id": "device-1",
+  "task_id": "bf302831-36c9-4992-ab45-d0ec4bcda315",
+  "action": "cert_center.site_changed",
+  "detail": {
+    "site_id": "d8aecc7a-cb40-4422-bfe2-c220bdfea370",
+    "device_id": "device-1",
+    "cert_id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+    "domain": "orders.example.com",
+    "operation": "create"
+  }
+}

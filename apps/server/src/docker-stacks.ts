@@ -170,6 +170,20 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
     };
   }
 
+  function checkStack(id: string, name: string, current?: Stack) {
+    if (current && pendingStates.includes(current.last_status))
+      fail(409, "DOCKER_STACK_BUSY");
+    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name))
+      fail(400, "INVALID_STACK_NAME");
+    if (
+      !current &&
+      db
+        .prepare("SELECT 1 FROM docker_stacks WHERE device_id=? AND name=?")
+        .get(id, name)
+    )
+      fail(409, "DOCKER_STACK_EXISTS");
+  }
+
   function submit(
     kind: "create" | "update" | "actions" | "rollback",
     id: string,
@@ -178,6 +192,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
     key: string,
     stackId: string | null,
     authorized: () => boolean,
+    persist?: (stackId: string, taskId: string) => void,
   ) {
     const create = kind === "create",
       action = kind === "actions",
@@ -222,18 +237,8 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
       integer(b.revision, 1, Number.MAX_SAFE_INTEGER) !== current?.revision
     )
       fail(409, "REVISION_CONFLICT");
-    if (current && pendingStates.includes(current.last_status))
-      fail(409, "DOCKER_STACK_BUSY");
     const stack_name = current?.name ?? str(b.name, 1, 63);
-    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(stack_name))
-      fail(400, "INVALID_STACK_NAME");
-    if (
-      create &&
-      db
-        .prepare("SELECT 1 FROM docker_stacks WHERE device_id=? AND name=?")
-        .get(id, stack_name)
-    )
-      fail(409, "DOCKER_STACK_EXISTS");
+    checkStack(id, stack_name, current);
     const source = rollback
       ? history(
           stack_id,
@@ -384,6 +389,9 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
             }
           : {}),
       });
+      // Managed callers commit their desired state alongside the stack,
+      // revision, task and audit, before the Agent can see the assignment.
+      persist?.(stack_id, task_id);
     });
     // Retain only the session digest for reauthorization. Never keep
     // the Fastify request (including its plaintext body) in the retry map.
@@ -616,6 +624,55 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
   return {
     tick,
     project,
+    prepareManaged(
+      req: FastifyRequest,
+      id: string,
+      name: string,
+      stackId: string | null,
+      check: () => void,
+    ) {
+      const user = d.account(req, "docker.manage");
+      d.requireScope(user, id);
+      const connection = d.session(id),
+        sessionHash = d.sessionHash(req),
+        authorized = () => {
+          if (!d.authorized(sessionHash, user.id, id)) return false;
+          try {
+            check();
+            return true;
+          } catch {
+            return false;
+          }
+        };
+      const current = stackId ? find(id, stackId) : undefined;
+      // Never adopt an unrelated stack just because its name matches.
+      if (stackId && current?.name !== name) fail(409, "REVISION_CONFLICT");
+      checkStack(id, name, current);
+      rate.check("docker-manage:" + user.id, 30);
+      return (
+        compose_yaml: string,
+        persist: (stackId: string, taskId: string) => void,
+      ) => {
+        check();
+        if (!d.authorized(sessionHash, user.id, id))
+          fail(403, "PERMISSION_DENIED");
+        if (connection !== d.session(id)) fail(409, "AGENT_OFFLINE");
+        return submit(
+          current ? "update" : "create",
+          id,
+          user,
+          {
+            v: 1,
+            compose_yaml,
+            ...(current ? { revision: current.revision } : { name }),
+          },
+          randomUUID(),
+          stackId,
+          authorized,
+          persist,
+        );
+      };
+    },
     restart(id: string, stackId: string, actor: () => User) {
       const user = actor();
       rate.check("docker-manage:" + user.id, 30);

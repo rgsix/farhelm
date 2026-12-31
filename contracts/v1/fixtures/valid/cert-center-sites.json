@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "d8aecc7a-cb40-4422-bfe2-c220bdfea370",
+      "device_id": "device-1",
+      "device_name": "gateway-host",
+      "cert_id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+      "cert_name": "Public HTTPS",
+      "cert_status": "valid",
+      "deployment_id": "202809ae-bd3c-42ec-b05f-bdc090314885",
+      "deployment_status": "succeeded",
+      "domain": "orders.example.com",
+      "upstream": "host.docker.internal:8080",
+      "enabled": true,
+      "gateway_stack_id": "40413429-e51f-42a0-af7d-f6c767ca63fa",
+      "revision": 1,
+      "created_at": 1798651100000,
+      "updated_at": 1798651100000
+    }
+  ],
+  "gateways": [
+    {
+      "device_id": "device-1",
+      "stack_id": "40413429-e51f-42a0-af7d-f6c767ca63fa",
+      "root_id": "9bd99bdf-91a7-4dd7-85a8-748e2c302b7c",
+      "certs_subdir": "farhelm-gateway",
+      "bind_address": "0.0.0.0",
+      "http_port": 80,
+      "https_port": 443,
+      "root_path": "/srv/certs",
+      "certs_host_dir": "/srv/certs/farhelm-gateway",
+      "site_count": 1,
+      "revision": 1,
+      "created_at": 1798651100000,
+      "updated_at": 1798651100000
+    }
+  ]
+}

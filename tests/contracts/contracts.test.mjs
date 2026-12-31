@@ -103,6 +103,133 @@ test("certificate center rejects secret projections, mixed providers, unbounded 
     );
 });
 
+test("HTTPS site and shared gateway contracts restrict Caddy inputs, projections and audit operations", () => {
+  const request = getValidator("cert-center-request"),
+    response = getValidator("cert-center-response");
+  const create = read("fixtures/valid/cert-center-site-create.json"),
+    update = read("fixtures/valid/cert-center-gateway-update.json"),
+    result = read("fixtures/valid/cert-center-site.json");
+  for (const upstream of [
+    "1",
+    "65535",
+    "localhost:80",
+    "127.0.0.1:8080",
+    "http://app:80",
+    "https://host.example.org:443",
+    "[::]:80",
+    "[::ffff:192.0.2.1]:8080",
+    "http://[1:2:3:4:5:6:7::]:443",
+    "https://[2001:db8::1]:8443",
+  ]) {
+    assertValid("cert-center-request", { ...create, upstream });
+    assertValid("cert-center-request", {
+      v: 1,
+      revision: 1,
+      upstream,
+      enabled: false,
+    });
+  }
+  for (const upstream of [
+    8080,
+    "0",
+    "65536",
+    "proxy:0",
+    "proxy:65536",
+    "x:80\n",
+    "x:80 #",
+    "x:80;foo",
+    "x:80{uri}",
+    "x:80$VAR",
+    "bad host:80",
+    "ftp://x:80",
+    "http://x:80/",
+    "x:80?q",
+    "10.0.0.999:1",
+    "2001:db8::1:80",
+    "[fe80::1%en0]:443",
+    "[1:2:3]:80",
+    "[1::2::3]:80",
+  ])
+    assert.equal(request({ ...create, upstream }), false, String(upstream));
+  for (const domain of [
+    "*.example.org",
+    "127.0.0.1",
+    "X.example.org",
+    "x..example.org",
+    "x.example.org:443",
+    "x.example.org\n",
+    "x.org {",
+    "x".repeat(64) + ".org",
+  ])
+    assert.equal(request({ ...create, domain }), false, domain);
+  for (const bad of [
+    { bind_address: "localhost" },
+    { bind_address: "[::]" },
+    { http_port: 0 },
+    { https_port: 65536 },
+    { https_port: "443" },
+    { stack_id: result.gateway.stack_id },
+  ]) {
+    assert.equal(request({ ...update, ...bad }), false);
+    assert.equal(
+      request({ ...create, gateway: { ...create.gateway, ...bad } }),
+      false,
+    );
+  }
+  assert.equal(request({ v: 1, enabled: true }), false);
+  assert.equal(request({ v: 1, bind_address: "::" }), false);
+  assert.equal(request({ ...update, root_id: create.gateway.root_id }), false);
+  assertValid("cert-center-response", {
+    v: 1,
+    gateway: result.gateway,
+    task_id: result.task_id,
+  });
+  assertValid("cert-center-response", {
+    v: 1,
+    task_id: null,
+    gateway_synced: false,
+  });
+  assert.equal(response({ v: 1, task_id: null, gateway_synced: true }), false);
+  for (const bad of [
+    { upstream: "80" },
+    { upstream: "localhost:80" },
+    { enabled: 1 },
+    { cert_pem: "secret" },
+    { deployment_status: "done" },
+    { revision: 0 },
+  ])
+    assert.equal(
+      response({ ...result, site: { ...result.site, ...bad } }),
+      false,
+    );
+  for (const field of ["site", "gateway", "deployment"]) {
+    assert.equal(
+      response({ ...result, [field]: { ...result[field], key_enc: "secret" } }),
+      false,
+    );
+  }
+  for (const [kind, invalid] of [
+    ["site", "sync"],
+    ["gateway", "delete"],
+  ]) {
+    const row = read("fixtures/valid/audit-cert-center-" + kind + ".json");
+    assert.equal(
+      validate("audit", {
+        ...row,
+        detail: { ...row.detail, operation: invalid },
+      }),
+      false,
+    );
+    assert.equal(
+      validate("audit", {
+        ...row,
+        detail: { ...row.detail, upstream: "private" },
+      }),
+      false,
+    );
+  }
+});
+
 test("system upgrades accept only stable targets and bounded job states", () => {
   const sample = (name) =>
     read("fixtures/valid/system-upgrade-" + name + ".json");

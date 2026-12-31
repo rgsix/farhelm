@@ -1,0 +1,13 @@
+{
+  "id": 2,
+  "at": 1798651100000,
+  "actor_id": "admin",
+  "device_id": "device-1",
+  "task_id": "bf302831-36c9-4992-ab45-d0ec4bcda315",
+  "action": "cert_center.gateway_changed",
+  "detail": {
+    "device_id": "device-1",
+    "stack_id": "40413429-e51f-42a0-af7d-f6c767ca63fa",
+    "operation": "sync"
+  }
+}

@@ -781,6 +781,167 @@
         "v",
         "revision"
       ]
+    },
+    "siteDomain": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?![0-9]+$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    },
+    "bindAddress": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9:.]+$",
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "ipv4"
+        },
+        {
+          "type": "string",
+          "format": "ipv6"
+        }
+      ]
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "siteEndpoint": {
+      "type": "string",
+      "maxLength": 267,
+      "pattern": ":(?!0+$)(?:[0-9]{1,4}|[0-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:https?://)?(?=[a-zA-Z0-9.-]{1,253}:)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*(?![0-9]+:)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?:[0-9]{1,5}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:https?://)?(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]):[0-9]{1,5}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:https?://)?\\[(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?!(?::*[0-9a-fA-F]{1,4}:){7}:?[0-9a-fA-F]{1,4})(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6})?::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6})?)\\]:[0-9]{1,5}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:https?://)?\\[(?:(?:[0-9a-fA-F]{1,4}:){6}|(?!(?::*[0-9a-fA-F]{1,4}:){6})(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,4})?::(?:[0-9a-fA-F]{1,4}:){0,5})(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\]:[0-9]{1,5}$"
+        }
+      ]
+    },
+    "siteUpstream": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(?!0+$)(?:[0-9]{1,4}|[0-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
+        },
+        {
+          "$ref": "#/$defs/siteEndpoint"
+        }
+      ]
+    },
+    "siteCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "cert_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "domain": {
+          "$ref": "#/$defs/siteDomain"
+        },
+        "upstream": {
+          "$ref": "#/$defs/siteUpstream"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "root_id": {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            "bind_address": {
+              "$ref": "#/$defs/bindAddress"
+            },
+            "http_port": {
+              "$ref": "#/$defs/port"
+            },
+            "https_port": {
+              "$ref": "#/$defs/port"
+            }
+          },
+          "required": []
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "cert_id",
+        "domain",
+        "upstream"
+      ]
+    },
+    "siteUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "cert_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "domain": {
+          "$ref": "#/$defs/siteDomain"
+        },
+        "upstream": {
+          "$ref": "#/$defs/siteUpstream"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "revision"
+      ]
+    },
+    "gatewayUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "revision": {
+          "$ref": "common.schema.json#/$defs/sequence"
+        },
+        "bind_address": {
+          "$ref": "#/$defs/bindAddress"
+        },
+        "http_port": {
+          "$ref": "#/$defs/port"
+        },
+        "https_port": {
+          "$ref": "#/$defs/port"
+        }
+      },
+      "required": [
+        "v",
+        "revision"
+      ]
     }
   },
   "anyOf": [
@@ -810,6 +971,15 @@
     },
     {
       "$ref": "#/$defs/revision"
+    },
+    {
+      "$ref": "#/$defs/siteCreate"
+    },
+    {
+      "$ref": "#/$defs/siteUpdate"
+    },
+    {
+      "$ref": "#/$defs/gatewayUpdate"
     }
   ]
 }

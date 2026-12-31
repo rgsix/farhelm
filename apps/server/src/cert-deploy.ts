@@ -43,9 +43,16 @@ export type DeployOptions = {
   availableStorage: () => void;
   fileControl: Pick<ReturnType<typeof registerFiles>, "applyManaged">;
   dockerControl: Pick<ReturnType<typeof registerDocker>, "restart">;
-  stacks: Pick<ReturnType<typeof registerDockerStacks>, "restart">;
+  stacks: Pick<
+    ReturnType<typeof registerDockerStacks>,
+    "restart" | "prepareManaged"
+  >;
   serviceControl: Pick<ReturnType<typeof registerServices>, "reload">;
 };
+export function publicDeployment(row: Deployment) {
+  const { actor_id, ...fields } = row;
+  return { ...fields, auto_deploy: !!row.auto_deploy };
+}
 export function booleanFlag(raw: unknown, fallback: boolean) {
   if (raw === undefined) return fallback;
   if (typeof raw !== "boolean") fail(400, "INVALID_BODY");
@@ -158,7 +165,69 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
     };
   }
 
-  function actorFor(row: Deployment, actorId: string) {
+  function get(id: string) {
+    return db
+      .prepare("SELECT * FROM cert_deployments WHERE id=?")
+      .get(id) as Deployment;
+  }
+  function save(
+    certId: string,
+    user: User,
+    b: Record<string, any>,
+    old?: Deployment,
+  ) {
+    if (old?.last_status === "deploying") fail(409, "CERT_BUSY");
+    const cfg = configure(user, b, old),
+      id = old?.id ?? randomUUID(),
+      now = Date.now();
+    const params = [
+      cfg.device_id,
+      cfg.root_id,
+      user.id,
+      cfg.target_dir,
+      cfg.cert_filename,
+      cfg.key_filename,
+      cfg.auto_deploy,
+      cfg.reload_kind,
+      cfg.reload_target,
+      cfg.reload_action,
+    ];
+    if (old) {
+      db.prepare(
+        "UPDATE cert_deployments SET device_id=?,root_id=?,actor_id=?,target_dir=?,cert_filename=?,key_filename=?,auto_deploy=?,reload_kind=?,reload_target=?,reload_action=?,revision=revision+1,updated_at=?,last_status='idle',last_deployed_at=NULL,last_cert_fingerprint=NULL,last_task_id=NULL,last_error=NULL WHERE id=?",
+      ).run(...params, now, id);
+    } else
+      db.prepare(
+        "INSERT INTO cert_deployments(id,cert_id,device_id,root_id,actor_id,target_dir,cert_filename,key_filename,auto_deploy,reload_kind,reload_target,reload_action,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      ).run(id, certId, ...params, now, now);
+    store.audit(
+      "cert_center.deployment_changed",
+      user.id,
+      cfg.device_id,
+      null,
+      {
+        cert_id: certId,
+        deployment_id: id,
+        operation: old ? "update" : "create",
+      },
+    );
+    return get(id);
+  }
+
+  function begin(row: Deployment, actorId: string) {
+    if (row.last_status === "deploying") fail(409, "CERT_BUSY");
+    db.prepare(
+      "UPDATE cert_deployments SET last_status='deploying',last_error=NULL,last_task_id=NULL,revision=revision+1,updated_at=? WHERE id=?",
+    ).run(Date.now(), row.id);
+    store.audit("cert_center.deployed", actorId, row.device_id, null, {
+      cert_id: row.cert_id,
+      deployment_id: row.id,
+      status: "deploying",
+    });
+    return get(row.id);
+  }
+
+  function currentAdmin(actorId: string) {
     signal.throwIfAborted();
     const account = db
       .prepare("SELECT * FROM users WHERE id=? AND enabled=1")
@@ -171,6 +240,22 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
       !hasPermission(user, "devices.read")
     )
       fail(403, "PERMISSION_DENIED");
+    return user;
+  }
+  function checkedRoot(user: User, device: string, rootId: string) {
+    const root = rootFor(user, device, rootId);
+    // Keep only a root snapshot and actor ID for delayed Compose bundle
+    // authorization. Grants, roles and the device may change after submit.
+    const actorId = user.id;
+    function check() {
+      const current = rootFor(currentAdmin(actorId), device, rootId);
+      if (current.revision !== root.revision || current.anchor !== root.anchor)
+        fail(409, "FILE_CHANGED");
+    }
+    return { root, check };
+  }
+  function actorFor(row: Deployment, actorId: string) {
+    const user = currentAdmin(actorId);
     if (
       !db
         .prepare("SELECT 1 FROM cert_deployments WHERE id=? AND revision=?")
@@ -349,26 +434,33 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
               ? "CERT_RELOAD_FAILED"
               : "CERT_WRITE_FAILED";
     }
+    store.transaction(() => finish(row, actorId, fingerprint, task, error));
+  }
+  function finish(
+    row: Deployment,
+    actorId: string,
+    fingerprint: string | null,
+    task: string | null,
+    error: string | null,
+  ) {
     const status = error ? (fingerprint ? "partial" : "failed") : "succeeded";
-    store.transaction(() => {
-      const at = Date.now();
-      db.prepare(
-        "UPDATE cert_deployments SET last_status=?,last_task_id=?,last_error=?,last_deployed_at=coalesce(?,last_deployed_at),last_cert_fingerprint=coalesce(?,last_cert_fingerprint),updated_at=? WHERE id=? AND revision=?",
-      ).run(
-        status,
-        task,
-        error,
-        fingerprint ? at : null,
-        fingerprint,
-        at,
-        row.id,
-        row.revision,
-      );
-      store.audit("cert_center.deployed", actorId, row.device_id, task, {
-        cert_id: row.cert_id,
-        deployment_id: row.id,
-        status,
-      });
+    const at = Date.now();
+    db.prepare(
+      "UPDATE cert_deployments SET last_status=?,last_task_id=?,last_error=?,last_deployed_at=coalesce(?,last_deployed_at),last_cert_fingerprint=coalesce(?,last_cert_fingerprint),updated_at=? WHERE id=? AND revision=?",
+    ).run(
+      status,
+      task,
+      error,
+      fingerprint ? at : null,
+      fingerprint,
+      at,
+      row.id,
+      row.revision,
+    );
+    store.audit("cert_center.deployed", actorId, row.device_id, task, {
+      cert_id: row.cert_id,
+      deployment_id: row.id,
+      status,
     });
   }
   // The task outbox can settle after the deploy response or a disconnect.
@@ -407,5 +499,14 @@ export function certDeployer(d: DeployOptions, signal: AbortSignal) {
       });
     }
   }
-  return { configure, run, reconcileReloads };
+  return {
+    checkedRoot,
+    get,
+    save,
+    begin,
+    writeFiles,
+    finish,
+    run,
+    reconcileReloads,
+  };
 }

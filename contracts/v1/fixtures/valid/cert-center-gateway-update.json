@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "revision": 1,
+  "bind_address": "::",
+  "http_port": 8081,
+  "https_port": 8443
+}

@@ -35,6 +35,46 @@
     "valid": false
   },
   {
+    "path": "valid/cert-center-site-create.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-gateway-update.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-site.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/cert-center-sites.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/audit-cert-center-site.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/audit-cert-center-gateway.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/cert-center-site-injection.json",
+    "schema": "cert-center-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/cert-center-gateway-secret.json",
+    "schema": "cert-center-response.schema.json",
+    "valid": false
+  },
+  {
     "path": "valid/login-totp-response.json",
     "schema": "login-totp-response.schema.json",
     "valid": true

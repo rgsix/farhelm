@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "device_id": "device-1",
+  "cert_id": "595e7bb7-c6b9-4e37-b4e5-289761084589",
+  "domain": "orders.example.com",
+  "upstream": "localhost:8080\n}\n:80 {",
+  "gateway": {
+    "root_id": "9bd99bdf-91a7-4dd7-85a8-748e2c302b7c"
+  }
+}

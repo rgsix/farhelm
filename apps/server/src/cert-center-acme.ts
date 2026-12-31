@@ -18,7 +18,19 @@ export function validity(expiresAt: number, days: number, now = Date.now()) {
   if (expiresAt <= now) return "expired";
   return expiresAt - now <= days * day ? "expiring" : "valid";
 }
-function validName(value: string) {
+export function visibleStatus(row: {
+  status: string;
+  expires_at: number | null;
+  renew_before_days: number;
+}) {
+  if (
+    row.expires_at === null ||
+    ["error", "issuing", "renewing"].includes(row.status)
+  )
+    return row.status;
+  return validity(row.expires_at, row.renew_before_days);
+}
+export function validCertDomain(value: string) {
   const labels = value.replace(/^\*\./, "").split(".");
   return (
     value.length <= 253 &&
@@ -31,7 +43,7 @@ export function domainList(value: unknown) {
   if (!Array.isArray(value) || !value.length || value.length > 32)
     fail(400, "INVALID_CERT_DOMAINS");
   const names = value.map((v) => str(v, 1, 253).toLowerCase());
-  if (new Set(names).size !== names.length || !names.every(validName))
+  if (new Set(names).size !== names.length || !names.every(validCertDomain))
     fail(400, "INVALID_CERT_DOMAINS");
   return names;
 }
@@ -47,7 +59,7 @@ export function accountEmail(value: unknown) {
     local.endsWith(".") ||
     local.includes("..") ||
     host.includes("*") ||
-    !validName(host.toLowerCase())
+    !validCertDomain(host.toLowerCase())
   )
     fail(400, "INVALID_ACME_EMAIL");
   return email;
@@ -113,7 +125,7 @@ export function parsePem(cert: unknown, key: unknown) {
     names.add(match[1]!.toLowerCase());
   const dnsNames = [...names];
   const cn = leaf.toLegacyObject().subject?.CN;
-  if (typeof cn === "string" && validName(cn.toLowerCase()))
+  if (typeof cn === "string" && validCertDomain(cn.toLowerCase()))
     names.add(cn.toLowerCase());
   const valid_from = leaf.validFromDate.getTime(),
     expires_at = leaf.validToDate.getTime();

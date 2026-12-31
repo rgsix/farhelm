@@ -9,11 +9,13 @@ import {
   issueDnsCertificate,
   parsePem,
   validity,
+  visibleStatus,
   type AcmeIssuer,
 } from "./cert-center-acme.js";
 import {
   booleanFlag,
   certDeployer,
+  publicDeployment,
   type Deployment,
   type DeployOptions,
 } from "./cert-deploy.js";
@@ -24,6 +26,7 @@ import {
   type DnsFetch,
   type Provider,
 } from "./dns-providers.js";
+import { registerHttpsSites, coversDomain } from "./cert-https-sites.js";
 import { writeBody } from "./service-policy.js";
 import type { User } from "./types.js";
 import { fail, integer, keys, object, str, type RateLimiter } from "./util.js";
@@ -100,14 +103,6 @@ function checkRevision(b: Record<string, any>, row: { revision: number }) {
   if (integer(b.revision, 1, Number.MAX_SAFE_INTEGER) !== row.revision)
     fail(409, "REVISION_CONFLICT");
 }
-function visibleStatus(row: Certificate) {
-  if (
-    row.expires_at === null ||
-    ["error", "issuing", "renewing"].includes(row.status)
-  )
-    return row.status;
-  return validity(row.expires_at, row.renew_before_days);
-}
 function publicDns({
   id,
   name,
@@ -130,10 +125,6 @@ function publicDns({
     created_at,
     updated_at,
   };
-}
-function publicDeployment(row: Deployment) {
-  const { actor_id, ...fields } = row;
-  return { ...fields, auto_deploy: !!row.auto_deploy };
 }
 function idOf(req: FastifyRequest) {
   return str((req.params as { id: string }).id, 1, 128);
@@ -277,15 +268,7 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
   function enqueue(rows: Deployment[], actor?: string) {
     for (const row of rows) {
       const actorId = actor ?? row.actor_id;
-      if (row.last_status === "deploying") fail(409, "CERT_BUSY");
-      db.prepare(
-        "UPDATE cert_deployments SET last_status='deploying',last_error=NULL,last_task_id=NULL,revision=revision+1,updated_at=? WHERE id=?",
-      ).run(Date.now(), row.id);
-      store.audit("cert_center.deployed", actorId, row.device_id, null, {
-        cert_id: row.cert_id,
-        deployment_id: row.id,
-        status: "deploying",
-      });
+      deployer.begin(row, actorId);
       schedule(async () => {
         const current = db
           .prepare("SELECT * FROM cert_deployments WHERE id=?")
@@ -487,6 +470,15 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     const domains =
       pem?.domains ??
       (old ? JSON.parse(old.domains_json) : domainList(b.domains));
+    if (
+      old &&
+      pem &&
+      db
+        .prepare("SELECT domain FROM https_proxy_sites WHERE cert_id=?")
+        .all(id)
+        .some((s) => !coversDomain(pem.domains, String(s.domain)))
+    )
+      fail(400, "CERT_DOMAIN_MISMATCH");
     const dns = manual
       ? null
       : provider(
@@ -567,48 +559,9 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
       old ? [...deploymentFields, "revision"] : deploymentFields,
     );
     if (old) checkRevision(b, old);
-    if (old?.last_status === "deploying") fail(409, "CERT_BUSY");
-    const cfg = deployer.configure(user, b, old),
-      id = old?.id ?? randomUUID(),
-      now = Date.now();
-    const params = [
-      cfg.device_id,
-      cfg.root_id,
-      user.id,
-      cfg.target_dir,
-      cfg.cert_filename,
-      cfg.key_filename,
-      cfg.auto_deploy,
-      cfg.reload_kind,
-      cfg.reload_target,
-      cfg.reload_action,
-    ];
-    if (old) {
-      db.prepare(
-        "UPDATE cert_deployments SET device_id=?,root_id=?,actor_id=?,target_dir=?,cert_filename=?,key_filename=?,auto_deploy=?,reload_kind=?,reload_target=?,reload_action=?,revision=revision+1,updated_at=?,last_status='idle',last_deployed_at=NULL,last_cert_fingerprint=NULL,last_task_id=NULL,last_error=NULL WHERE id=?",
-      ).run(...params, now, id);
-    } else
-      db.prepare(
-        "INSERT INTO cert_deployments(id,cert_id,device_id,root_id,actor_id,target_dir,cert_filename,key_filename,auto_deploy,reload_kind,reload_target,reload_action,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      ).run(id, c.id, ...params, now, now);
-    store.audit(
-      "cert_center.deployment_changed",
-      user.id,
-      cfg.device_id,
-      null,
-      {
-        cert_id: c.id,
-        deployment_id: id,
-        operation: old ? "update" : "create",
-      },
-    );
     return {
       v: 1,
-      deployment: publicDeployment(
-        db
-          .prepare("SELECT * FROM cert_deployments WHERE id=?")
-          .get(id) as Deployment,
-      ),
+      deployment: publicDeployment(deployer.save(c.id, user, b, old)),
     };
   }
   function read(req: FastifyRequest, fields: string[] = []) {
@@ -618,14 +571,36 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     keys(q, fields);
     return q;
   }
-  function write(req: FastifyRequest, run: (user: User) => unknown) {
+  function writeUser(req: FastifyRequest) {
     const user = d.admin(req);
     if (user.api_token_id) fail(403, "INTERACTIVE_LOGIN_REQUIRED");
     d.rate.check("cert-write:" + user.id, 60);
     keys(object(req.query), []);
     d.availableStorage();
+    return user;
+  }
+  function write(req: FastifyRequest, run: (user: User) => unknown) {
+    const user = writeUser(req);
     return store.transaction(() => run(user));
   }
+  registerHttpsSites(app, {
+    store,
+    stacks: d.stacks,
+    fileSession: d.fileSession,
+    deployer,
+    read,
+    writeUser,
+    checkRevision,
+    readyCertificate(id) {
+      const c = certificate(id);
+      if (!c.cert_pem || !c.key_enc) fail(409, "CERT_NOT_READY");
+      idle(c);
+      return {
+        domains: JSON.parse(c.domains_json) as string[],
+        fingerprint: c.fingerprint,
+      };
+    },
+  });
   app.get(providers, async (req) => {
     read(req);
     const rows = db
@@ -706,6 +681,10 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     write(req, (user) => {
       const c = certificate(idOf(req));
       checkRevision(writeBody(req, ["revision"]), c);
+      if (
+        db.prepare("SELECT 1 FROM https_proxy_sites WHERE cert_id=?").get(c.id)
+      )
+        fail(409, "CERT_SITE_IN_USE");
       idle(c);
       db.prepare("DELETE FROM managed_certificates WHERE id=?").run(c.id);
       store.audit("cert_center.certificate_changed", user.id, null, null, {
