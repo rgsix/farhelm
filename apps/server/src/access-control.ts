@@ -35,52 +35,60 @@ export const permissionCatalog: {
   {
     id: "files.read",
     label: "浏览文件",
-    description: "默认浏览设备根目录，配置目录授权后仅可浏览授权范围",
+    description: "默认浏览设备根目录（/），配置目录授权后仅可浏览授权范围",
   },
   {
     id: "files.preview",
     label: "预览文件",
-    description: "读取受限文本和图片，内容可能含机密",
+    description:
+      "读取受限文本和图片，内容可能含机密；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.download",
     label: "下载文件",
-    description: "下载目录授权范围内的普通文件",
+    description: "下载普通文件；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.upload",
     label: "上传文件",
-    description: "在授权目录添加新文件，禁止覆盖",
+    description:
+      "添加新文件（禁止覆盖）；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.write",
     label: "修改文件",
-    description: "新建、编辑、复制、重命名及替换现有文件",
+    description:
+      "新建、编辑、复制、重命名及替换现有文件；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.delete",
     label: "删除文件",
-    description: "移至回收站或移走原文件",
+    description:
+      "移至回收站或移走原文件；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.permissions",
     label: "修改文件权限",
-    description: "调整普通权限位和受限所属组",
+    description:
+      "调整普通权限位和受限所属组；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.backup",
     label: "管理文件备份",
-    description: "创建、锁定和查看历史版本",
+    description:
+      "创建、锁定和查看历史版本；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.restore",
     label: "恢复文件",
-    description: "恢复版本及回收站内容，另需修改权限",
+    description:
+      "恢复版本及回收站内容（另需修改权限）；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "files.purge",
     label: "彻底删除",
-    description: "永久清理回收站和历史版本，无法撤销",
+    description:
+      "永久清理回收站和历史版本（无法撤销）；未配置目录授权时默认作用于设备根目录（/）",
   },
   {
     id: "docker.read",
@@ -100,12 +108,13 @@ export const permissionCatalog: {
   {
     id: "services.restart",
     label: "重启和重载服务",
-    description: "可重启和重载设备服务，配置服务授权后仅限授权范围",
+    description: "默认可重启和重载设备全部服务，配置服务授权后仅限授权范围",
   },
   {
     id: "services.manage",
     label: "管理服务",
-    description: "可启动、停止、重启和重载设备服务，配置服务授权后仅限授权范围",
+    description:
+      "默认可启动、停止、重启和重载设备全部服务，配置服务授权后仅限授权范围",
   },
   {
     id: "logs.read",

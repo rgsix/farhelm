@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import {
   fileBase,
   labels,
@@ -67,7 +67,7 @@ function add(key: string) {
     });
   selected.value = "";
 }
-async function save(remove = false) {
+async function save(remove = false, confirmRestore = false) {
   const r = draft.value;
   if (!r || r.builtin || busy.value) return;
   if (r.path === "/") {
@@ -76,6 +76,7 @@ async function save(remove = false) {
   }
   if (
     remove &&
+    !confirmRestore &&
     !window.confirm(
       "移除「" + r.name + "」的全部授权和收藏？服务器上的原文件会保留。",
     )
@@ -83,27 +84,48 @@ async function save(remove = false) {
     return;
   busy.value = true;
   err.value = "";
+  const common = {
+    v: 1,
+    id: r.id,
+    revision: r.revision,
+    ...(confirmRestore ? { confirm_restore_default: true } : {}),
+  };
+  const body = remove
+    ? { ...common, remove: true }
+    : {
+        ...common,
+        name: r.name,
+        path: r.path,
+        actions: r.actions,
+        grants: r.grants.map((g) => ({
+          ...g,
+          actions: g.actions.filter((a) => r.actions.includes(a)),
+        })),
+      };
   try {
-    const common = { v: 1, id: r.id, revision: r.revision };
-    await api.request(url, {
-      method: "PUT",
-      body: remove
-        ? { ...common, remove: true }
-        : {
-            ...common,
-            name: r.name,
-            path: r.path,
-            actions: r.actions,
-            grants: r.grants.map((g) => ({
-              ...g,
-              actions: g.actions.filter((a) => r.actions.includes(a)),
-            })),
-          },
-    });
+    await api.request(url, { method: "PUT", body });
     draft.value = undefined;
     emit("changed");
     await load();
   } catch (e) {
+    if (
+      !confirmRestore &&
+      e instanceof ApiError &&
+      e.code === "FILE_POLICY_RESTORES_DEFAULT"
+    ) {
+      if (
+        window.confirm(
+          "此操作将清空部分非管理员在本设备上的最后一条目录规则，使其恢复为默认访问服务器根目录（/）。如需撤销其访问权，请到权限管理中移除设备或文件权限。确认仍要保存并恢复默认访问范围吗？",
+        )
+      ) {
+        busy.value = false;
+        await save(remove, true);
+        return;
+      }
+      err.value =
+        "已取消保存。如需彻底撤销成员的文件访问权，请在权限管理中调整其设备范围或角色权限。";
+      return;
+    }
     err.value = message(e);
   } finally {
     busy.value = false;

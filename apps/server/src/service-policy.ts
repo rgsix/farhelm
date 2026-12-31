@@ -233,14 +233,52 @@ export function servicePolicy(d: ServiceOptions) {
       const b = writeBody(
         req,
         mode === "authorizations"
-          ? [...(settings ? ["unit"] : []), "revision", "grants"]
+          ? [
+              ...(settings ? ["unit"] : []),
+              "revision",
+              "grants",
+              "confirm_restore_default",
+            ]
           : ["revision", "health_revision", "ids"],
       );
       const next = revision(b.revision) + 1;
       let count = 0;
       if (mode === "authorizations") {
-        if (get(id, unit).revision !== b.revision) fail(409, "SERVICE_CHANGED");
+        if (
+          "confirm_restore_default" in b &&
+          typeof b.confirm_restore_default !== "boolean"
+        )
+          fail(400, "INVALID_SERVICE_POLICY");
+        const existing = get(id, unit);
+        if (existing.revision !== b.revision) fail(409, "SERVICE_CHANGED");
         const entries = grants(b.grants);
+        if (b.confirm_restore_default !== true) {
+          const kept = new Set(entries.map((g) => g.kind + "/" + g.id));
+          const removed = existing.grants.filter(
+            (g) => !kept.has(g.kind + "/" + g.id),
+          );
+          if (removed.length) {
+            const admins = new Set(
+              db
+                .prepare("SELECT id FROM users WHERE role='admin'")
+                .all()
+                .map((u) => String(u.id)),
+            );
+            const other = new Set<string>();
+            for (const [otherUnit, policy] of all(id)) {
+              if (otherUnit === unit) continue;
+              for (const g of policy.grants) other.add(g.kind + "/" + g.id);
+            }
+            if (
+              removed.some(
+                (g) =>
+                  !(g.kind === "user" && admins.has(g.id)) &&
+                  !other.has(g.kind + "/" + g.id),
+              )
+            )
+              fail(409, "SERVICE_POLICY_RESTORES_DEFAULT");
+          }
+        }
         count = entries.length;
         db.prepare(
           "INSERT INTO service_authorizations VALUES(?,?,?,?) ON CONFLICT(device_id,unit) DO UPDATE SET revision=excluded.revision,grants_json=excluded.grants_json",

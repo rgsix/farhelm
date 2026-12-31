@@ -142,16 +142,19 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
   assert.equal(other.statusCode, 403);
   assert.equal(other.json().error, "DEVICE_SCOPE_DENIED");
   let revision = 1;
-  for (const [kind, id] of [
-    ["user", member.id],
-    ["role", "editor"],
-    ["group", "team"],
-  ]) {
+  for (const [index, [kind, id]] of (
+    [
+      ["user", member.id],
+      ["role", "editor"],
+      ["group", "team"],
+    ] as const
+  ).entries()) {
     await put({
       ...cfg,
       id: logs.id,
       path: "/srv/logs",
       revision: revision++,
+      ...(index > 0 ? { confirm_restore_default: true } : {}),
       grants: [
         { kind, id, actions: ["read", "preview"] },
         { kind: "user", id: actor, actions: cfg.actions },
@@ -168,7 +171,22 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
     );
     assert.equal((await roots(admin)).length, 3);
   }
-  await put({ ...cfg, id: logs.id, path: "/srv/logs", revision });
+  assert.equal(
+    (await put({ ...cfg, id: logs.id, path: "/srv/logs", revision }, 409))
+      .error,
+    "FILE_POLICY_RESTORES_DEFAULT",
+  );
+  assert.equal(
+    (await put({ id: logs.id, revision, remove: true }, 409)).error,
+    "FILE_POLICY_RESTORES_DEFAULT",
+  );
+  await put({
+    ...cfg,
+    id: logs.id,
+    path: "/srv/logs",
+    revision,
+    confirm_restore_default: true,
+  });
   assert.deepEqual(await roots(reader), [
     { ...system, actions: ["read", "write"] },
   ]);

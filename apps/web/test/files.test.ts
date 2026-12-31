@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { api } from "../src/api/client";
+import { ApiError, api } from "../src/api/client";
 import type { Device, User } from "../src/api/types";
 import * as clipboard from "../src/clipboard";
 import FilePanel from "../src/components/FilePanel.vue";
@@ -203,6 +203,52 @@ it("rejects recreating / and saves a custom root with no self grant", async () =
       grants: [],
     }),
   });
+});
+it("confirms explicitly before clearing the last file grant that restores default root access", async () => {
+  const custom = {
+    ...dir,
+    grants: [{ kind: "user" as const, id: "u2", actions: ["read" as const] }],
+  };
+  let calls = 0;
+  const request = vi.spyOn(api, "request").mockImplementation(async (_p, o) => {
+    if (!o?.method)
+      return {
+        subjects: [{ kind: "user", id: "u2", name: "alice" }],
+        roots: [builtin, custom],
+      };
+    calls++;
+    const body = o.body as Record<string, unknown>;
+    if (!body.confirm_restore_default)
+      throw new ApiError("restore", 409, "FILE_POLICY_RESTORES_DEFAULT");
+    return { v: 1 };
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+  const settings = mount(FileSettings, {
+    props: { device: device.id, userId: user.id },
+  });
+  await flushPromises();
+  await settings.findAll(".rule")[1].get("button").trigger("click");
+  await settings
+    .findAll("button")
+    .find((b) => b.text() === "移除")!
+    .trigger("click");
+  await settings.get("form").trigger("submit");
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(calls).toBe(1);
+  expect(settings.get("[role=alert]").text()).toContain("已取消保存");
+  confirm.mockReturnValueOnce(true);
+  await settings.get("form").trigger("submit");
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(calls).toBe(3);
+  expect(request).toHaveBeenCalledWith(
+    "/devices/one/files/settings",
+    expect.objectContaining({
+      method: "PUT",
+      body: expect.objectContaining({ confirm_restore_default: true }),
+    }),
+  );
 });
 it("matches full authorized path segments and retains special permission bits", () => {
   expect(locate([dir], "/app/logs/中文 空格")).toEqual({

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { actionLabels, type Action, type ServiceDetail } from "../services";
 import type { HealthResponse } from "../api/types";
 const props = defineProps<{
@@ -52,7 +52,10 @@ function add() {
     c.grants.push({ kind: s.kind, id: s.id, actions: [] });
   chosen.value = "";
 }
-async function save(mode: "bindings" | "authorizations") {
+async function save(
+  mode: "bindings" | "authorizations",
+  confirmRestore = false,
+) {
   busy.value = true;
   error.value = "";
   try {
@@ -63,13 +66,36 @@ async function save(mode: "bindings" | "authorizations") {
             health_revision: health.value!.revision,
             ids: ids.value,
           }
-        : { revision: config.value!.revision, grants: config.value!.grants };
+        : {
+            revision: config.value!.revision,
+            grants: config.value!.grants,
+            ...(confirmRestore ? { confirm_restore_default: true } : {}),
+          };
     await api.request(url + "/" + mode, {
       method: "PUT",
       body: { v: 1, ...body },
     });
     emit("saved");
   } catch (e) {
+    if (
+      mode === "authorizations" &&
+      !confirmRestore &&
+      e instanceof ApiError &&
+      e.code === "SERVICE_POLICY_RESTORES_DEFAULT"
+    ) {
+      if (
+        window.confirm(
+          "此操作将清空部分非管理员在本设备上的最后一条服务授权规则；若其具备服务管理或重启角色权限，将恢复为默认可控制设备全部服务。如需撤销其访问权，请到权限管理中移除设备或服务权限。确认仍要保存吗？",
+        )
+      ) {
+        busy.value = false;
+        await save("authorizations", true);
+        return;
+      }
+      error.value =
+        "已取消保存。如需彻底撤销成员的服务控制权，请在权限管理中调整其设备范围或角色权限。";
+      return;
+    }
     error.value = (e as Error).message;
   } finally {
     busy.value = false;

@@ -182,6 +182,8 @@ export class ApiClient {
         FILE_AGENT_UPDATE_REQUIRED:
           "请升级到支持该文件操作的 Agent，检查执行开关、Linux 内核和代理握手头",
         FILE_CHANGED: "文件、目录或授权已变化，请刷新后再试",
+        FILE_POLICY_RESTORES_DEFAULT:
+          "该变更会清空部分成员的最后一条目录限制，使其恢复默认访问服务器根目录（/），请确认后再保存",
         FILE_BUSY: "设备繁忙或并发已满，请稍后再试",
         FILE_FORMAT: "无法安全预览此格式，请选择 UTF-8 文本或支持的图片",
         FILE_EXISTS: "已有同名文件，未覆盖原文件",
@@ -255,6 +257,8 @@ export class ApiClient {
         SYSTEMD_UNAVAILABLE: "此设备未运行受支持的 systemd 或缺少相关工具。",
         SERVICE_NOT_FOUND: "服务不存在或已被移除。",
         SERVICE_CHANGED: "服务、配置或授权已变化，请刷新后重新确认。",
+        SERVICE_POLICY_RESTORES_DEFAULT:
+          "该变更会清空部分成员的最后一条服务限制，使其恢复默认服务控制范围，请确认后再保存。",
         SERVICE_PROTECTED: "该服务受保护或无法核实当前身份。",
         SERVICE_LOG_DENIED: "没有读取此服务日志所需的授权或主机权限。",
         SERVICE_LOG_UNAVAILABLE: "当前设备不支持服务日志。",

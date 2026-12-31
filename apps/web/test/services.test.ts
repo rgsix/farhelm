@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { api } from "../src/api/client";
+import { ApiError, api } from "../src/api/client";
+import ServiceSettings from "../src/components/ServiceSettings.vue";
 import type { Device, User } from "../src/api/types";
 import ServicePanel from "../src/components/ServicePanel.vue";
 import {
@@ -103,6 +104,58 @@ it.each([
     }
   },
 );
+it("confirms explicitly before clearing the last service grant that restores default control", async () => {
+  const detail = {
+    unit: "orders.service",
+    binding: { revision: 0, health_revision: 0, ids: [], stale: false },
+  } as unknown as ServiceDetail;
+  let puts = 0;
+  const request = vi.spyOn(api, "request").mockImplementation(async (_p, o) => {
+    if (!o?.method)
+      return {
+        revision: 1,
+        grants: [{ kind: "user", id: "u2", actions: ["restart"] }],
+        subjects: [{ kind: "user", id: "u2", name: "alice" }],
+      };
+    puts++;
+    const body = o.body as Record<string, unknown>;
+    if (!body.confirm_restore_default)
+      throw new ApiError("restore", 409, "SERVICE_POLICY_RESTORES_DEFAULT");
+    return { v: 1, revision: 2 };
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+  const wrapper = mount(ServiceSettings, {
+    props: { base: "/devices/one", detail, admin: true, editHealth: false },
+  });
+  await flushPromises();
+  await wrapper
+    .findAll("button")
+    .find((b) => b.text() === "移除")!
+    .trigger("click");
+  await wrapper
+    .findAll("button")
+    .find((b) => b.text() === "保存授权")!
+    .trigger("click");
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(puts).toBe(1);
+  expect(wrapper.get("[role=alert]").text()).toContain("已取消保存");
+  confirm.mockReturnValueOnce(true);
+  await wrapper
+    .findAll("button")
+    .find((b) => b.text() === "保存授权")!
+    .trigger("click");
+  await flushPromises();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(puts).toBe(3);
+  expect(request).toHaveBeenCalledWith(
+    "/devices/one/services/orders.service/authorizations",
+    expect.objectContaining({
+      method: "PUT",
+      body: expect.objectContaining({ confirm_restore_default: true }),
+    }),
+  );
+});
 it("restores service navigation via the device fragment", () => {
   const route = { view: "devices", deviceId: "one", tab: "services" } as const;
   expect(readAppRoute(routeHash(route))).toEqual(route);

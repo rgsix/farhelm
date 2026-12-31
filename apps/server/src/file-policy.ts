@@ -377,7 +377,43 @@ export function filePolicy(
       "grants",
       "revision",
       "remove",
+      "confirm_restore_default",
     ]);
+    if (
+      "confirm_restore_default" in b &&
+      typeof b.confirm_restore_default !== "boolean"
+    )
+      fail(400, "INVALID_FILE_GRANT");
+    const confirmRestore = b.confirm_restore_default === true;
+    const restoresDefault = (prev: Root | undefined, next: Grant[]) => {
+      if (!prev) return false;
+      const kept = new Set(next.map((g) => g.kind + "/" + g.id));
+      const removed = grants(prev).filter(
+        (g) => !kept.has(g.kind + "/" + g.id),
+      );
+      if (!removed.length) return false;
+      const admins = new Set(
+        db
+          .prepare("SELECT id FROM users WHERE role='admin'")
+          .all()
+          .map((u) => String(u.id)),
+      );
+      const other = new Set(
+        db
+          .prepare(
+            `SELECT a.kind, a.subject FROM file_authorizations a
+             JOIN file_roots r ON r.id=a.root_id
+             WHERE r.device_id=? AND a.root_id<>?`,
+          )
+          .all(id, prev.id)
+          .map((a) => String(a.kind) + "/" + String(a.subject)),
+      );
+      return removed.some(
+        (g) =>
+          !(g.kind === "user" && admins.has(g.id)) &&
+          !other.has(g.kind + "/" + g.id),
+      );
+    };
     const rev = integer(b.revision, 0, Number.MAX_SAFE_INTEGER),
       key = rev ? str(b.id, 36, 36) : randomUUID();
     const session = b.remove === true ? undefined : d.session(id);
@@ -397,6 +433,10 @@ export function filePolicy(
     if (old?.path === "/" || b.path === "/") fail(400, "FILE_PROTECTED");
     if (b.remove === true && old)
       return store.transaction(() => {
+        const prev = current();
+        if (!prev) fail(409, "FILE_CHANGED");
+        if (!confirmRestore && restoresDefault(prev, []))
+          fail(409, "FILE_POLICY_RESTORES_DEFAULT");
         db.prepare("DELETE FROM file_roots WHERE id=?").run(key);
         store.audit("file.configured", user.id, id, null, {
           operation: "remove",
@@ -439,6 +479,8 @@ export function filePolicy(
     return store.transaction(() => {
       const prev = current();
       if (prev && prev.anchor !== anchor) fail(409, "FILE_CHANGED");
+      if (!confirmRestore && restoresDefault(prev, gs))
+        fail(409, "FILE_POLICY_RESTORES_DEFAULT");
       const existing = roots(id).filter((r) => r.id !== key && r.path !== "/");
       if (
         existing.length >= 64 ||

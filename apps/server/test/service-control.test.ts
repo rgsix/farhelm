@@ -143,6 +143,44 @@ test("service control defaults, device-wide restrictions and live confirmation u
   assert.deepEqual(await actions(), ["restart"]);
   assert.equal((await prepare()).statusCode, 403);
   assert.equal(store.db.prepare("SELECT count(*) n FROM tasks").get()?.n, 0);
+  // Removing one rule while another unit still constrains the member succeeds without confirmation.
+  user = admin;
+  assert.equal(
+    (
+      await app.inject({
+        method: "PUT",
+        url: unit + "/authorizations",
+        payload: { v: 1, revision: 1, grants: [] },
+      })
+    ).statusCode,
+    200,
+  );
+  // Removing the last remaining unit rule for a non-admin requires explicit confirmation.
+  const blocked = await app.inject({
+    method: "PUT",
+    url: base + "/settings",
+    payload: { v: 1, unit: "other.service", revision: 1, grants: [] },
+  });
+  assert.equal(blocked.statusCode, 409);
+  assert.equal(blocked.json().message, "SERVICE_POLICY_RESTORES_DEFAULT");
+  assert.equal(
+    (
+      await app.inject({
+        method: "PUT",
+        url: base + "/settings",
+        payload: {
+          v: 1,
+          unit: "other.service",
+          revision: 1,
+          grants: [],
+          confirm_restore_default: true,
+        },
+      })
+    ).statusCode,
+    200,
+  );
+  user = member;
+  assert.deepEqual(await actions(), ["restart", "reload"]);
 });
 
 test("unit grants are rechecked after asynchronous reads; confirmations are session-bound and durable audit precedes delivery", async () => {
