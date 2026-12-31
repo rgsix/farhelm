@@ -1,6 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { api } from "../api/client";
+import {
+  type AgentReleases,
+  syncErrorText,
+  syncPollInterval,
+} from "../agent-releases";
 import { formatTime } from "../model";
 import type { Device } from "../api/types";
 
@@ -14,6 +26,9 @@ const ttl = ref(3600);
 const startMode = ref("auto");
 const allowSudo = ref(false);
 const architectures = ref<string[]>([]);
+const syncing = ref(false);
+const packageError = ref("");
+const uploadHint = "可前往「Agent 升级 → 升级包管理」手动上传安装包。";
 const loaded = ref(false);
 const busy = ref(false);
 const error = ref("");
@@ -51,7 +66,7 @@ const isLoopback = computed(() => {
 function message(e: unknown) {
   const raw = e instanceof Error ? e.message : "请求失败";
   if (raw.includes("AGENT_PACKAGES_UNAVAILABLE"))
-    return "平台尚未准备 Agent 安装包，请联系管理员。";
+    return "平台尚未准备 Agent 安装包。" + uploadHint;
   if (raw.includes("INVALID_AGENT_SERVER_URL"))
     return "请输入有效的 HTTPS 平台访问地址，不能包含账号、路径或查询参数。";
   if (raw.includes("AGENT_SERVER_URL_UNCONFIGURED"))
@@ -66,13 +81,16 @@ function message(e: unknown) {
   if (raw.includes("DEVICE_NOT_FOUND")) return "设备不存在，请刷新设备列表。";
   return raw;
 }
+function readOptions() {
+  return api.request<{
+    server_url: string;
+    architectures: string[];
+  }>("/agent-install/options");
+}
 async function load() {
   error.value = "";
   try {
-    const options = await api.request<{
-      server_url: string;
-      architectures: string[];
-    }>("/agent-install/options");
+    const options = await readOptions();
     if (disposed) return;
     serverUrl.value = options.server_url;
     defaultServerUrl.value = options.server_url;
@@ -84,6 +102,61 @@ async function load() {
     if (!disposed) error.value = message(e);
   }
 }
+
+// Watch only while editing. A generated command pins its own package digests.
+watch([loaded, result], ([ready, command], [, previousCommand], onCleanup) => {
+  if (!ready || command || architectures.value.length === 2) return;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = setTimeout(
+    () => finish("等待安装包就绪已超时，请稍后重试。"),
+    90_000,
+  );
+  function finish(reason = "") {
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    syncing.value = false;
+    packageError.value = reason;
+  }
+  onCleanup(finish);
+
+  async function refresh(readPackages: boolean) {
+    try {
+      if (readPackages) {
+        const options = await readOptions();
+        if (stopped) return;
+        architectures.value = options.architectures;
+        if (architectures.value.length === 2) return finish();
+      }
+      const { sync, releases } =
+        await api.request<AgentReleases>("/agent-releases");
+      if (stopped) return;
+      // A download may have finished between the options and catalog reads.
+      if (
+        releases.some((r) => r.enabled && !architectures.value.includes(r.arch))
+      ) {
+        const options = await readOptions();
+        if (stopped) return;
+        architectures.value = options.architectures;
+        if (architectures.value.length === 2) return finish();
+      }
+      if (!sync.enabled) return finish("已关闭自动联网同步。");
+      if (sync.state === "error")
+        return finish(syncErrorText(sync.last_error) + "。");
+      if (sync.state !== "syncing")
+        return finish("平台尚未准备 Agent 安装包。");
+      syncing.value = true;
+    } catch {
+      if (stopped) return;
+      if (!syncing.value)
+        return finish("暂时无法读取安装包同步状态，请稍后重试。");
+    }
+    timer = setTimeout(() => void refresh(true), syncPollInterval);
+  }
+  void refresh(!!previousCommand);
+});
+
 async function poll() {
   if (disposed || !result.value) return;
   try {
@@ -303,13 +376,27 @@ onBeforeUnmount(() => {
               不会设置密码或修改 sudoers。设备上线后可在「接入配置」中保存可选
               sudo 密码。
             </p>
-            <p v-if="architectures.length" class="field-hint">
-              自动识别架构，平台已提供：{{ architectures.join("、") }}。目标需要
-              Bash、curl 和常用 Linux 系统工具。
-            </p>
-            <p v-else class="text-warning" role="alert">
-              平台尚未准备 Agent 安装包，请联系管理员。
-            </p>
+            <div role="status" class="field-hint">
+              <p v-if="architectures.length">
+                自动识别架构，平台已提供：{{
+                  architectures.join("、")
+                }}。目标需要 Bash、curl 和常用 Linux 系统工具。
+              </p>
+              <p v-if="syncing" class="package-progress">
+                {{
+                  architectures.length
+                    ? "正在后台补齐其他架构安装包…"
+                    : "正在自动获取官方 Agent 安装包，就绪后将自动开放安装…"
+                }}
+              </p>
+              <p
+                v-else-if="!architectures.length && packageError"
+                class="text-warning"
+              >
+                {{ packageError }}{{ uploadHint }}
+              </p>
+              <p v-else-if="!architectures.length">正在检查安装包同步状态…</p>
+            </div>
           </fieldset>
           <div class="install-actions">
             <button
@@ -389,8 +476,8 @@ onBeforeUnmount(() => {
 .install-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
-  background: #10202c80;
+  z-index: var(--z-drawer);
+  background: color-mix(in srgb, var(--text-primary) 50%, transparent);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -399,15 +486,16 @@ onBeforeUnmount(() => {
   width: min(720px, 100%);
   max-height: calc(100dvh - 40px);
   overflow: auto;
+  font-variant-numeric: tabular-nums;
 }
 .panel-heading {
   padding: 20px 24px 12px;
   align-items: flex-start;
   position: sticky;
   top: 0;
-  background: white;
+  background: var(--surface);
   z-index: 2;
-  border-bottom: 1px solid #e4ebef;
+  border-bottom: 1px solid var(--border);
 }
 .panel-heading p {
   margin-top: 7px;
@@ -428,7 +516,7 @@ fieldset {
 label {
   display: grid;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   min-width: 0;
   margin: 0;
@@ -442,7 +530,9 @@ select {
 }
 textarea {
   resize: vertical;
-  font: 12px/1.6 monospace;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .install-columns {
@@ -457,6 +547,7 @@ textarea {
 }
 .install-check input {
   width: auto;
+  accent-color: var(--accent);
 }
 .install-actions {
   display: flex;
@@ -464,9 +555,12 @@ textarea {
   gap: 10px;
   position: sticky;
   bottom: 0;
-  background: white;
+  background: var(--surface);
   padding: 12px 0;
-  border-top: 1px solid #e4ebef;
+  border-top: 1px solid var(--border);
+}
+.package-progress {
+  color: var(--info-fg);
 }
 .install-status {
   color: var(--ok-fg);

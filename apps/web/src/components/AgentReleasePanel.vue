@@ -1,41 +1,94 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import { api, ApiError } from "../api/client";
+import {
+  type AgentRelease,
+  type AgentReleases,
+  syncErrorText,
+  syncPollInterval,
+} from "../agent-releases";
 import { formatTime } from "../model";
-type Manifest = {
-  version: string;
-  arch: string;
-  sha256: string;
-  size: number;
+type Manifest = Pick<AgentRelease, "version" | "arch" | "sha256" | "size"> & {
   upgrade_protocol: 1;
 };
-type Release = Omit<Manifest, "upgrade_protocol"> & {
-  enabled: boolean;
-  source: string;
-  created_at: number;
+const sources: Record<AgentRelease["source"], string> = {
+  upload: "手动上传",
+  directory: "本地目录",
+  sync: "官方同步",
 };
 const emit = defineEmits<{ changed: [] }>();
-const releases = ref<Release[]>([]),
+const catalog = ref<AgentReleases>(),
   manifest = ref<Manifest>(),
   binary = ref<File>(),
   busy = ref(false),
   loading = ref(false),
   changing = ref(""),
+  loadError = ref(""),
   error = ref(""),
   message = ref("");
+const releases = computed(() => catalog.value?.releases ?? []);
+const sync = computed(() => catalog.value?.sync);
+const syncing = computed(
+  () => sync.value?.enabled && sync.value.state === "syncing",
+);
 let disposed = false,
+  pollTimer: ReturnType<typeof setTimeout> | undefined,
+  loadGeneration = 0,
   readGeneration = 0;
-async function load() {
-  if (loading.value) return;
+
+function checkError(e: unknown) {
+  const code =
+    e instanceof ApiError
+      ? (e.code ?? e.message)
+      : e instanceof Error
+        ? e.message
+        : "";
+  if (code === "INTERACTIVE_LOGIN_REQUIRED")
+    return "请使用管理员账号登录网页后再检查同步。";
+  if (code === "RATE_LIMIT" || (e instanceof ApiError && e.status === 429))
+    return "检查同步过于频繁，请稍后重试。";
+  return syncErrorText(code);
+}
+
+async function load(action: "read" | "check" | "changed" = "read") {
+  if (disposed || (loading.value && action !== "changed")) return;
+  // A completed local change supersedes an earlier poll still in flight.
+  const generation = ++loadGeneration;
+  clearTimeout(pollTimer);
   loading.value = true;
+  let changed = action === "changed";
   try {
-    const r = await api.request<{ releases: Release[] }>("/agent-releases");
-    if (!disposed) releases.value = r.releases;
+    const next =
+      action === "check"
+        ? await api.request<AgentReleases>("/agent-releases/sync", {
+            method: "POST",
+            body: { v: 1 },
+          })
+        : await api.request<AgentReleases>("/agent-releases");
+    if (disposed || generation !== loadGeneration) return;
+    if (catalog.value && !changed) {
+      const known = new Set(releases.value.map((r) => r.sha256));
+      changed = next.releases.some((r) => !known.has(r.sha256));
+    }
+    catalog.value = next;
+    loadError.value = "";
   } catch (e) {
-    if (!disposed)
-      error.value = e instanceof Error ? e.message : "读取安装包失败";
+    if (!disposed && generation === loadGeneration)
+      loadError.value =
+        action === "check"
+          ? checkError(e)
+          : syncing.value
+            ? "暂时无法读取同步进度，正在重试。"
+            : e instanceof Error
+              ? e.message
+              : "读取安装包失败";
   } finally {
-    if (!disposed) loading.value = false;
+    if (!disposed && generation === loadGeneration) {
+      loading.value = false;
+      if (syncing.value)
+        pollTimer = setTimeout(() => void load(), syncPollInterval);
+      if (changed) emit("changed");
+    }
   }
 }
 async function selectManifest(event: Event) {
@@ -93,15 +146,14 @@ async function upload() {
   error.value = "";
   message.value = "";
   try {
-    const result = await api.upload<{ release: Release }>(
+    const result = await api.upload<{ release: AgentRelease }>(
       `/agent-releases/${m.sha256}`,
       file,
       m,
     );
     if (disposed) return;
     message.value = `${m.version} · ${m.arch} 已保存${result.release.enabled ? "，可以选择此版本升级" : "，该包目前已停用"}。`;
-    await load();
-    emit("changed");
+    await load("changed");
   } catch (e) {
     if (!disposed)
       error.value =
@@ -114,7 +166,7 @@ async function upload() {
     if (!disposed) busy.value = false;
   }
 }
-async function setEnabled(release: Release) {
+async function setEnabled(release: AgentRelease) {
   if (changing.value || busy.value) return;
   changing.value = release.sha256;
   error.value = "";
@@ -126,13 +178,11 @@ async function setEnabled(release: Release) {
     });
     if (disposed) return;
     message.value = `${release.version} · ${release.arch} 已${release.enabled ? "停用" : "启用"}。`;
-    await load();
-    emit("changed");
+    await load("changed");
   } catch (e) {
     if (!disposed) {
       error.value = e instanceof Error ? e.message : "更新失败";
-      await load();
-      emit("changed");
+      await load("changed");
     }
   } finally {
     if (!disposed) changing.value = "";
@@ -141,6 +191,7 @@ async function setEnabled(release: Release) {
 onMounted(load);
 onBeforeUnmount(() => {
   disposed = true;
+  clearTimeout(pollTimer);
   readGeneration++;
 });
 </script>
@@ -149,17 +200,58 @@ onBeforeUnmount(() => {
     <div class="release-heading">
       <div>
         <h3 id="release-title">升级包管理</h3>
-        <p class="muted">上传后保留多个版本，升级时选择目标版本</p>
+        <p class="muted">保留多个安装包版本，升级时选择目标版本</p>
       </div>
       <button
         type="button"
         class="button secondary small"
         :disabled="loading"
-        @click="load"
+        @click="load()"
       >
         刷新安装包
       </button>
     </div>
+    <div
+      v-if="sync"
+      class="notice release-sync"
+      :class="{ warning: sync.enabled && sync.state === 'error' }"
+    >
+      <div role="status">
+        <strong>官方自动同步</strong>
+        <span v-if="!sync.enabled"
+          >已关闭自动联网同步（<code>FLEET_AGENT_AUTO_SYNC=0</code>），可通过下方手动上传安装包</span
+        >
+        <span v-else-if="syncing">正在后台自动同步官方最新 Agent 安装包…</span>
+        <template v-else-if="sync.state === 'up_to_date'">
+          <span>{{
+            sync.latest_remote_version
+              ? `已自动同步官方正式版 v${sync.latest_remote_version}`
+              : "已完成官方正式版检查"
+          }}</span>
+          <span class="muted"
+            >上次检查 {{ formatTime(sync.last_checked_at) }}</span
+          >
+        </template>
+        <template v-else-if="sync.state === 'error'">
+          <span>{{ syncErrorText(sync.last_error) }}</span>
+          <span v-if="sync.retry_after != null"
+            >下次重试 {{ formatTime(sync.retry_after) }}</span
+          >
+          <span>已就绪的安装包与手动上传不受影响。</span>
+        </template>
+        <span v-else>等待首次自动检查</span>
+      </div>
+      <button
+        v-if="sync.enabled && !syncing"
+        type="button"
+        class="text-button"
+        :disabled="loading || busy || !!changing"
+        @click="load('check')"
+      >
+        立即检查同步
+      </button>
+    </div>
+    <p v-if="loadError" role="alert" class="notice warning">{{ loadError }}</p>
     <p v-if="error" role="alert" class="notice danger">{{ error }}</p>
     <p v-if="message" role="status" class="release-success">{{ message }}</p>
     <form class="release-upload" @submit.prevent="upload">
@@ -189,8 +281,11 @@ onBeforeUnmount(() => {
         </button>
       </fieldset>
     </form>
-    <p v-if="!releases.length && !loading" class="muted">
-      暂无安装包，上传后即可选择版本。
+    <p
+      v-if="!releases.length && !loading && !syncing && !loadError"
+      class="muted"
+    >
+      暂无安装包。
     </p>
     <div class="release-table">
       <table v-if="releases.length">
@@ -198,7 +293,7 @@ onBeforeUnmount(() => {
           <tr>
             <th>版本 / 架构</th>
             <th>大小 / 校验值</th>
-            <th>入库时间</th>
+            <th>入库时间 / 来源</th>
             <th>状态</th>
             <th>操作</th>
           </tr>
@@ -215,7 +310,10 @@ onBeforeUnmount(() => {
                 >{{ release.sha256.slice(0, 12) }}</small
               >
             </td>
-            <td>{{ formatTime(release.created_at) }}</td>
+            <td>
+              {{ formatTime(release.created_at) }}
+              <small>{{ sources[release.source] }}</small>
+            </td>
             <td>{{ release.enabled ? "可用" : "已停用" }}</td>
             <td>
               <button
@@ -246,16 +344,31 @@ onBeforeUnmount(() => {
 <style scoped>
 .release-panel {
   margin: 24px 0;
-  border-top: 1px solid #e5edf2;
-  border-bottom: 1px solid #e5edf2;
+  border-block: 1px solid var(--border);
   padding: 24px 0;
+  font-variant-numeric: tabular-nums;
 }
-.release-heading {
+.release-heading,
+.release-sync,
+.release-sync [role="status"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+.release-sync [role="status"] {
+  flex: 1 1 360px;
+  justify-content: flex-start;
+  gap: 4px 12px;
+}
+.release-sync strong {
+  color: var(--text-primary);
+}
+.release-sync code,
+.release-preview code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 .release-heading h3 {
   margin: 0;
@@ -283,7 +396,7 @@ input[type="file"] {
   width: 100%;
   box-sizing: border-box;
   padding: 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .field-hint,
 .release-preview {
@@ -296,16 +409,15 @@ input[type="file"] {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  background: #f3f7f9;
-  border-radius: 8px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
   padding: 14px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .release-preview code {
   display: block;
   width: 100%;
   overflow-wrap: anywhere;
-  font-size: 11px;
 }
 .release-upload button {
   justify-self: start;
@@ -317,7 +429,7 @@ input[type="file"] {
 }
 small {
   display: block;
-  color: #7a8b98;
+  color: var(--text-muted);
   margin-top: 6px;
 }
 .release-success {

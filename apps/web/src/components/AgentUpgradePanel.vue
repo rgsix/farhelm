@@ -47,6 +47,7 @@ const data = ref<Snapshot>({ releases: [], devices: [], jobs: [] }),
   message = ref(""),
   pending = ref<Request>();
 let disposed = false,
+  releasesChangedWhileLoading = false,
   timer: ReturnType<typeof setTimeout> | undefined;
 const complete = (status: string) => ["SUCCEEDED", "FAILED"].includes(status);
 const labels: Record<string, string> = {
@@ -179,6 +180,10 @@ function status(d: Device) {
               ? "可升级"
               : "上线后升级";
 }
+function onReleasesChanged() {
+  if (loading.value) releasesChangedWhileLoading = true;
+  else void load();
+}
 async function load() {
   if (loading.value || disposed) return;
   loading.value = true;
@@ -213,7 +218,10 @@ async function load() {
     if (!disposed) {
       loading.value = false;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void load(), 3000);
+      if (releasesChangedWhileLoading) {
+        releasesChangedWhileLoading = false;
+        void load();
+      } else timer = setTimeout(() => void load(), 3000);
     }
   }
 }
@@ -288,7 +296,7 @@ onBeforeUnmount(() => {
       {{ error || loadError }}
     </p>
     <p v-if="message" class="upgrade-success" role="status">{{ message }}</p>
-    <AgentReleasePanel @changed="load" />
+    <AgentReleasePanel @changed="onReleasesChanged" />
     <label class="target-version"
       >目标版本<select
         v-model="selectedVersion"
@@ -318,7 +326,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p v-if="!data.releases.length" class="notice">
-      暂无可用安装包，请在上方上传对应架构的安装包。
+      安装包就绪后，可在此选择目标版本。
     </p>
     <p class="field-hint">
       每批最多 100 台，选中设备后统一升级。开始升级后暂停新的 Agent
@@ -493,6 +501,7 @@ onBeforeUnmount(() => {
 }
 .upgrade-panel {
   padding: 24px;
+  font-variant-numeric: tabular-nums;
 }
 .upgrade-heading,
 .upgrade-actions,
@@ -531,9 +540,9 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 8px;
   padding: 14px;
-  background: #f3f7f9;
-  border-radius: 8px;
-  font-size: 13px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
 }
 .upgrade-table {
   overflow: auto;
@@ -554,14 +563,14 @@ label.inline {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   margin: 0;
 }
 input[type="checkbox"] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: #147d76;
+  accent-color: var(--accent);
 }
 select {
   width: auto;
@@ -569,7 +578,7 @@ select {
 }
 small {
   display: block;
-  color: #7a8b98;
+  color: var(--text-muted);
   margin-top: 6px;
 }
 .upgrade-success {
@@ -586,10 +595,10 @@ small {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 10px;
-  background: #f3f7f9;
-  border-radius: 8px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
   padding: 14px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .upgrade-jobs li div {
@@ -598,7 +607,7 @@ small {
   gap: 12px;
 }
 .upgrade-jobs time {
-  color: #7a8b98;
+  color: var(--text-muted);
 }
 .upgrade-jobs p {
   grid-column: 1/-1;
