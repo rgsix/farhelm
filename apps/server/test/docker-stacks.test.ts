@@ -706,3 +706,82 @@ test("template provenance survives edits without changing the Agent assignment o
     1,
   );
 });
+
+test("Compose stacks mask connection URLs, MYSQL_PWD and credential values while keeping legacy edits working", async (t) => {
+  const { api, connect, bundle, assignments } = await fixture(t);
+  const { finish } = await connect();
+  const created = await api(
+    stacks,
+    {
+      ...create,
+      name: "secret-urls",
+      env: [
+        { key: "PUBLIC_URL", value: "https://example.com/?email=a@b.com" },
+        {
+          key: "DATABASE_URL",
+          value: "postgres://app:db-secret@db:5432/prod",
+          secret: false,
+        },
+        {
+          key: "REDIS_URL",
+          value: "redis://:redis-secret@redis:6379/0",
+          secret: false,
+        },
+        { key: "MYSQL_PWD", value: "mysql-secret", secret: false },
+        {
+          key: "UPSTREAM_ENDPOINT",
+          value: "https://svc:uri-secret@internal.local/api",
+          secret: false,
+        },
+        { key: "AUTH_HEADER", value: "Bearer header-secret", secret: false },
+      ],
+    },
+    "secret-urls-create",
+  );
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  await until(() => assignments.has(created.body.task_id));
+  await finish(created.body.task_id);
+  const url = stacks + "/" + created.body.stack.id;
+  const detail = (await api(url)).body.stack;
+  assert.deepEqual(detail.env, [
+    {
+      key: "PUBLIC_URL",
+      value: "https://example.com/?email=a@b.com",
+      secret: false,
+    },
+    { key: "DATABASE_URL", value: "", secret: true, has_value: true },
+    { key: "REDIS_URL", value: "", secret: true, has_value: true },
+    { key: "MYSQL_PWD", value: "", secret: true, has_value: true },
+    { key: "UPSTREAM_ENDPOINT", value: "", secret: true, has_value: true },
+    { key: "AUTH_HEADER", value: "", secret: true, has_value: true },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(detail),
+    /db-secret|redis-secret|mysql-secret|uri-secret|header-secret/,
+  );
+  const kept = await api(
+    url,
+    {
+      v: 1,
+      revision: 1,
+      compose_yaml: "services: {}",
+      env: [
+        { key: "DATABASE_URL", keep: true },
+        { key: "UPSTREAM_ENDPOINT", keep: true },
+      ],
+    },
+    "secret-urls-keep",
+    "PUT",
+  );
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  await until(() => assignments.has(kept.body.task_id));
+  const payload = (await bundle(kept.body.task_id)).body;
+  assert.deepEqual(payload.env, [
+    { key: "DATABASE_URL", value: "postgres://app:db-secret@db:5432/prod" },
+    {
+      key: "UPSTREAM_ENDPOINT",
+      value: "https://svc:uri-secret@internal.local/api",
+    },
+  ]);
+  await finish(kept.body.task_id);
+});

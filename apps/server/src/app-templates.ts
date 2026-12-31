@@ -7,8 +7,8 @@ import {
 } from "./builtin-app-templates.js";
 import {
   analyzeComposeWarnings,
+  isSensitiveEnv,
   maximumYaml,
-  sensitive,
 } from "./compose-config.js";
 import type { DockerAccess } from "./docker-registries.js";
 import type { Store } from "./store.js";
@@ -90,7 +90,7 @@ function parseParams(raw: unknown) {
         (k) => k in p && typeof p[k] !== "boolean",
       ) ||
       (p.generate && !p.secret) ||
-      ((p.secret || sensitive.test(key)) && value !== "")
+      ((p.secret || isSensitiveEnv(key, value)) && value !== "")
     )
       fail(400, "INVALID_TEMPLATE_PARAMS");
     seen.add(key);

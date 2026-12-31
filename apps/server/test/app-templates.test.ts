@@ -219,6 +219,39 @@ test("reject invalid parameters, secret defaults and oversized or empty YAML", a
     { params: [param, param] },
     { params: [{ ...param, key: "1BAD" }] },
     { params: [{ ...param, secret: false }] },
+    {
+      params: [
+        {
+          ...param,
+          key: "MYSQL_PWD",
+          secret: false,
+          generate: false,
+          default_value: "secret",
+        },
+      ],
+    },
+    {
+      params: [
+        {
+          ...param,
+          key: "DATABASE_URL",
+          secret: false,
+          generate: false,
+          default_value: "postgres://u:p@db/app",
+        },
+      ],
+    },
+    {
+      params: [
+        {
+          ...param,
+          key: "ENDPOINT",
+          secret: false,
+          generate: false,
+          default_value: "https://u:p@api.local",
+        },
+      ],
+    },
     { params: [{ ...param, default_value: "not-empty" }] },
     { params: [{ ...param, required: "yes" }] },
     { params: [{ ...param, extra: true }] },

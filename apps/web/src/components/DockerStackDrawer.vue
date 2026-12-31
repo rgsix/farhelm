@@ -6,7 +6,7 @@ import { formatTime, hasPermission, terminalStates } from "../model";
 import { useListResource } from "../composables/useListResource";
 import {
   analyzeComposeWarnings,
-  sensitiveKey,
+  isSensitiveEnv,
   stackError,
   stacksPath,
   type Registry,
@@ -286,7 +286,7 @@ function deploy() {
       env: env.value.map(({ key, value, secret, keep }) =>
         keep
           ? { key, keep: true }
-          : { key, value, secret: secret || sensitiveKey.test(key) },
+          : { key, value, secret: secret || isSensitiveEnv(key, value) },
       ),
       registry_ids: [...registryIds.value],
     },
@@ -528,9 +528,11 @@ function indent(event: KeyboardEvent) {
               <label class="check"
                 ><input
                   type="checkbox"
-                  :checked="item.secret || sensitiveKey.test(item.key)"
+                  :checked="item.secret || isSensitiveEnv(item.key, item.value)"
                   :disabled="
-                    readOnly || item.keep || sensitiveKey.test(item.key)
+                    readOnly ||
+                    item.keep ||
+                    isSensitiveEnv(item.key, item.value)
                   "
                   @change="
                     item.secret = ($event.target as HTMLInputElement).checked

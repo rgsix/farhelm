@@ -140,11 +140,7 @@ fn string(value: &Value) -> &str {
 fn name(value: &Value) -> &str {
     string(value).trim_start_matches('/')
 }
-fn mask(entry: &str) -> Option<String> {
-    let (key, _) = entry.split_once('=')?;
-    if key.is_empty() {
-        return None;
-    }
+fn is_sensitive_key(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
     if [
         "PASSWORD",
@@ -152,15 +148,144 @@ fn mask(entry: &str) -> Option<String> {
         "TOKEN",
         "KEY",
         "PASS",
+        "PWD",
         "CREDENTIAL",
         "AUTH",
         "PRIVATE",
         "COOKIE",
         "DSN",
+        "CONNECTION_STRING",
+        "CONNECTIONSTRING",
+        "CONN_STR",
+        "CONNSTR",
+        "CONN_STRING",
+        "CONNSTRING",
     ]
     .iter()
     .any(|word| upper.contains(word))
     {
+        return true;
+    }
+    const PREFIXES: &[&str] = &[
+        "DATABASE",
+        "DB",
+        "REDIS",
+        "MONGO",
+        "MONGODB",
+        "POSTGRES",
+        "POSTGRESQL",
+        "PG",
+        "MYSQL",
+        "MARIADB",
+        "AMQP",
+        "RABBITMQ",
+        "BROKER",
+        "JDBC",
+        "SQLALCHEMY",
+    ];
+    for prefix in PREFIXES {
+        for suffix in ["_URL", "_URI"] {
+            let needle = format!("{prefix}{suffix}");
+            if upper.contains(&needle) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn has_uri_userinfo(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut i = 0;
+    while let Some(rel) = value[i..].find("://") {
+        let pos = i + rel;
+        if pos > 0 {
+            let mut start = pos;
+            while start > 0 {
+                let c = bytes[start - 1];
+                if c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.') {
+                    start -= 1;
+                } else {
+                    break;
+                }
+            }
+            if start < pos && bytes[start].is_ascii_alphabetic() {
+                let authority = &value[pos + 3..];
+                let end = authority
+                    .find(|c: char| c == '/' || c.is_ascii_whitespace())
+                    .unwrap_or(authority.len());
+                if let Some(at) = authority[..end].find('@') {
+                    if at > 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        i = pos + 3;
+    }
+    false
+}
+
+fn has_sensitive_param(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    for segment in lower.split(|c: char| matches!(c, ';' | '&' | '?') || c.is_ascii_whitespace()) {
+        if let Some((k, v)) = segment.split_once('=') {
+            if !v.is_empty()
+                && matches!(
+                    k,
+                    "password"
+                        | "passwd"
+                        | "pwd"
+                        | "secret"
+                        | "token"
+                        | "access_token"
+                        | "api_key"
+                        | "apikey"
+                        | "auth"
+                )
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_sensitive_value(value: &str) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    if has_uri_userinfo(value) || has_sensitive_param(value) {
+        return true;
+    }
+    let trimmed = value.trim_start();
+    if let Some((scheme, rest)) = trimmed.split_once(|c: char| c.is_ascii_whitespace()) {
+        if (scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("basic"))
+            && !rest.trim_start().is_empty()
+        {
+            return true;
+        }
+    }
+    if let Some(pos) = value.find("-----BEGIN ") {
+        let rest = &value[pos + 11..];
+        if let Some(end) = rest.find("PRIVATE KEY-----") {
+            if rest[..end]
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b' ')
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn mask(entry: &str) -> Option<String> {
+    let (key, value) = entry.split_once('=')?;
+    if key.is_empty() {
+        return None;
+    }
+    if is_sensitive_key(key) || is_sensitive_value(value) {
         Some(format!("{key}=******"))
     } else {
         Some(entry.into())
@@ -453,14 +578,41 @@ mod tests {
     }
     #[test]
     fn only_projected_fields_and_masked_env_leave_agent() {
-        let raw = json!({"Name":"/demo","Config":{"Env":["App_Token=x=y","DB_PASS=plain","AUTH=plain","MODE=a=b"],"Cmd":["plain"]}});
+        let raw = json!({
+            "Name":"/demo",
+            "Config":{
+                "Env":[
+                    "App_Token=x=y",
+                    "DB_PASS=plain",
+                    "MYSQL_PWD=plain",
+                    "DATABASE_URL=postgres://app:plain@db:5432/prod",
+                    "REDIS_URL=redis://:plain@redis:6379/0",
+                    "CUSTOM_ENDPOINT=https://user:plain@internal.local/api",
+                    "CUSTOM_CONN=host=db;password=plain",
+                    "CUSTOM_HEADER=Bearer plain",
+                    "CUSTOM_CERT=-----BEGIN RSA PRIVATE KEY-----plain",
+                    "AUTH=plain",
+                    "PUBLIC_URL=https://example.com/?email=ops@example.com",
+                    "MODE=a=b"
+                ],
+                "Cmd":["plain"]
+            }
+        });
         let row = container(&raw, true);
         assert_eq!(
             row["env"],
             json!([
                 "App_Token=******",
                 "DB_PASS=******",
+                "MYSQL_PWD=******",
+                "DATABASE_URL=******",
+                "REDIS_URL=******",
+                "CUSTOM_ENDPOINT=******",
+                "CUSTOM_CONN=******",
+                "CUSTOM_HEADER=******",
+                "CUSTOM_CERT=******",
                 "AUTH=******",
+                "PUBLIC_URL=https://example.com/?email=ops@example.com",
                 "MODE=a=b"
             ])
         );

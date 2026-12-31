@@ -7,8 +7,8 @@ import {
 } from "./docker-registries.js";
 import {
   analyzeComposeWarnings,
+  isSensitiveEnv,
   maximumYaml,
-  sensitive,
 } from "./compose-config.js";
 import { templateOrigin } from "./app-templates.js";
 import type { User } from "./types.js";
@@ -71,14 +71,19 @@ function parseEnv(raw: unknown, previous: Env[]): Env[] {
     seen.add(key);
     if (b.keep) {
       const old = previous.find((e) => e.key === key);
-      if (!old?.secret || ("value" in b && b.value !== ""))
+      if (
+        !old ||
+        !(old.secret || isSensitiveEnv(old.key, old.value)) ||
+        ("value" in b && b.value !== "")
+      )
         fail(400, "INVALID_STACK_ENV_KEEP");
-      return old;
+      return { ...old, secret: true };
     }
+    const value = str(b.value, 0, 65536);
     return {
       key,
-      value: str(b.value, 0, 65536),
-      secret: b.secret === true || sensitive.test(key),
+      value,
+      secret: b.secret === true || isSensitiveEnv(key, value),
     };
   });
   if (Buffer.byteLength(JSON.stringify(result)) > 128 * 1024)
@@ -151,7 +156,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
   }
   function masked(id: string, config: Config) {
     return env(id, config).map((e) =>
-      e.secret || sensitive.test(e.key)
+      e.secret || isSensitiveEnv(e.key, e.value)
         ? { key: e.key, secret: true, value: "", has_value: e.value.length > 0 }
         : e,
     );

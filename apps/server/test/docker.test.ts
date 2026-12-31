@@ -69,7 +69,15 @@ const responses: Record<string, any> = {
     started_at: "2026-01-01T00:00:00.000000000Z",
     env: [
       "MODE=dev",
+      "PUBLIC_URL=https://example.com/?email=ops@example.com",
       "db_PASSWORD=hidden",
+      "MYSQL_PWD=hidden",
+      "DATABASE_URL=postgres://app:hidden@db:5432/prod",
+      "REDIS_URL=redis://:hidden@redis:6379/0",
+      "CUSTOM_URI=https://user:hidden@internal.local/v1",
+      "CUSTOM_CONN=host=db;password=hidden",
+      "CUSTOM_HEADER=Bearer hidden",
+      "CUSTOM_PEM=-----BEGIN PRIVATE KEY-----hidden",
       "AppToken=hidden",
       "KEY=hidden",
       "pass=hidden",
@@ -337,14 +345,24 @@ test("Docker reads filter and re-mask, bound log parameters and never audit outp
     assert.equal(queries.at(-1).kind, kind);
     if (kind === "detail") {
       assert.equal(r.body.env[0], "MODE=dev");
-      assert.throws(() =>
-        assertValid("docker-response", {
-          ...r.body,
-          env: ["mixed_SeCrEt=plain"],
-        }),
+      assert.equal(
+        r.body.env[1],
+        "PUBLIC_URL=https://example.com/?email=ops@example.com",
       );
+      for (const bad of [
+        "mixed_SeCrEt=plain",
+        "MYSQL_PWD=plain",
+        "DATABASE_URL=postgres://app:plain@db:5432/prod",
+        "CUSTOM=https://user:plain@internal.local",
+      ])
+        assert.throws(() =>
+          assertValid("docker-response", {
+            ...r.body,
+            env: [bad],
+          }),
+        );
       assert.ok(
-        r.body.env.slice(1).every((s: string) => s.endsWith("=******")),
+        r.body.env.slice(2).every((s: string) => s.endsWith("=******")),
       );
       assert.ok(!JSON.stringify(r.body).includes("hidden"));
       assert.equal(r.body.started_at, Date.UTC(2026, 0, 1));

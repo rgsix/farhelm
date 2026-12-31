@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isSensitiveEnv } from "./compose-config.js";
 import { ApiError, fail, integer, keys, object, str } from "./util.js";
 
 export function containerId(raw: unknown) {
@@ -46,12 +47,9 @@ function mask(entry: unknown) {
   const s = str(entry, 1, 65536),
     i = s.indexOf("=");
   if (i < 1) fail(502, "INVALID_DOCKER_DATA");
-  const name = s.slice(0, i);
-  return /PASSWORD|SECRET|TOKEN|KEY|PASS|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN/i.test(
-    name,
-  )
-    ? name + "=******"
-    : s;
+  const name = s.slice(0, i),
+    value = s.slice(i + 1);
+  return isSensitiveEnv(name, value) ? name + "=******" : s;
 }
 
 export type Kind =

@@ -1,6 +1,24 @@
 export const maximumYaml = 256 * 1024;
 export const sensitive =
-  /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN/i;
+  /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN|CONN(?:ECTION)?_?STR(?:ING)?|(?:DATABASE|DB|REDIS|MONGO(?:DB)?|POSTGRES(?:QL)?|PG|MYSQL|MARIADB|AMQP|RABBITMQ|BROKER|JDBC|SQLALCHEMY)_(?:URL|URI)/i;
+const sensitiveUri = /[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@/i;
+const sensitiveParam =
+  /(?:^|[;&?\s])(?:password|passwd|pwd|secret|token|access_token|api_key|apikey|auth)=[^\s;&]+/i;
+const sensitiveAuthHeader = /^\s*(?:bearer|basic)\s+\S+/i;
+const sensitivePem = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+
+export function isSensitiveValue(value: string): boolean {
+  return (
+    sensitiveUri.test(value) ||
+    sensitiveParam.test(value) ||
+    sensitiveAuthHeader.test(value) ||
+    sensitivePem.test(value)
+  );
+}
+
+export function isSensitiveEnv(key: string, value = ""): boolean {
+  return sensitive.test(key) || (value !== "" && isSensitiveValue(value));
+}
 
 export function analyzeComposeWarnings(yaml: string): string[] {
   const text = yaml.replace(/^[ \t]*#.*$/gm, "").replace(/["']/g, "");

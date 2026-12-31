@@ -119,7 +119,22 @@ export function stackError(error: unknown) {
   return dockerError(error);
 }
 export const sensitiveKey =
-  /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN/i;
+  /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|PRIVATE|COOKIE|DSN|CONN(?:ECTION)?_?STR(?:ING)?|(?:DATABASE|DB|REDIS|MONGO(?:DB)?|POSTGRES(?:QL)?|PG|MYSQL|MARIADB|AMQP|RABBITMQ|BROKER|JDBC|SQLALCHEMY)_(?:URL|URI)/i;
+const sensitiveUri = /[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@/i;
+const sensitiveParam =
+  /(?:^|[;&?\s])(?:password|passwd|pwd|secret|token|access_token|api_key|apikey|auth)=[^\s;&]+/i;
+const sensitiveAuthHeader = /^\s*(?:bearer|basic)\s+\S+/i;
+const sensitivePem = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+export function isSensitiveEnv(key: string, value = ""): boolean {
+  return (
+    sensitiveKey.test(key) ||
+    (value !== "" &&
+      (sensitiveUri.test(value) ||
+        sensitiveParam.test(value) ||
+        sensitiveAuthHeader.test(value) ||
+        sensitivePem.test(value)))
+  );
+}
 
 // Preview the server's advisory checks. These warnings never block submission.
 export function analyzeComposeWarnings(yaml: string): string[] {

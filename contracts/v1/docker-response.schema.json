@@ -242,7 +242,17 @@
             "type": "string",
             "pattern": "^[^=]+=",
             "if": {
-              "pattern": "^[^=]*(?:[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Aa][Uu][Tt][Hh]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]|[Cc][Oo][Oo][Kk][Ii][Ee]|[Dd][Ss][Nn])"
+              "anyOf": [
+                {
+                  "pattern": "^[^=]*(?:[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Aa][Uu][Tt][Hh]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]|[Cc][Oo][Oo][Kk][Ii][Ee]|[Dd][Ss][Nn]|(?:[Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]|[Rr][Ee][Dd][Ii][Ss]|[Mm][Oo][Nn][Gg][Oo](?:[Dd][Bb])?|[Pp][Oo][Ss][Tt][Gg][Rr][Ee][Ss](?:[Qq][Ll])?|[Mm][Yy][Ss][Qq][Ll]|[Aa][Mm][Qq][Pp]|[Rr][Aa][Bb][Bb][Ii][Tt][Mm][Qq])_[Uu][Rr][LlIi])"
+                },
+                {
+                  "pattern": "^[^=]+=.*://[^/\\s@]+@"
+                },
+                {
+                  "pattern": "^[^=]+=.*-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+                }
+              ]
             },
             "then": {
               "pattern": "^[^=]+=\\*{6}$"

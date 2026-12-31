@@ -1,6 +1,6 @@
 import { ApiError } from "./api/client";
 import type { User } from "./api/types";
-import { sensitiveKey, stackError } from "./docker-stacks";
+import { isSensitiveEnv, stackError } from "./docker-stacks";
 import { hasPermission } from "./model";
 
 export const templatePath = "/docker/templates";
@@ -47,8 +47,13 @@ export function generatePassword() {
     (byte) => chars[byte & 63],
   ).join("");
 }
-export function isSecret(p: Pick<TemplateParam, "key" | "secret">) {
-  return !!p.secret || sensitiveKey.test(p.key);
+export function isSecret(
+  p: Pick<TemplateParam, "key" | "secret"> & {
+    value?: string;
+    default_value?: string;
+  },
+) {
+  return !!p.secret || isSensitiveEnv(p.key, p.value ?? p.default_value ?? "");
 }
 export function templateError(e: unknown) {
   const messages: Record<string, string> = {
