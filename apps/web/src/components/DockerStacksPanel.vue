@@ -16,6 +16,7 @@ import AppIcon from "./ui/AppIcon.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
 import DevicePicker from "./DevicePicker.vue";
 import DockerStackDrawer from "./DockerStackDrawer.vue";
+import DockerTableScroll from "./DockerTableScroll.vue";
 import StatusBadge from "./StatusBadge.vue";
 
 const props = defineProps<{
@@ -237,7 +238,7 @@ function action(row: Stack, operation: ComposeOperation) {
         {{ receipt.warnings.join(" ") }}
       </p>
     </template>
-    <div v-if="items.length" class="table-scroll">
+    <DockerTableScroll v-if="items.length">
       <table aria-label="服务栈列表">
         <thead>
           <tr>
@@ -256,7 +257,7 @@ function action(row: Stack, operation: ComposeOperation) {
               <button
                 v-if="row.warnings.length"
                 :title="row.warnings.join(' ')"
-                class="risk"
+                class="risk nowrap"
                 :disabled="locked"
                 @click="open(row)"
               >
@@ -301,8 +302,8 @@ function action(row: Stack, operation: ComposeOperation) {
               }}</template>
               <div class="meta"><StatusBadge :status="row.last_status" /></div>
             </td>
-            <td>{{ formatTime(row.updated_at) }}</td>
-            <td>
+            <td class="nowrap">{{ formatTime(row.updated_at) }}</td>
+            <td class="actions-cell">
               <div class="row-actions">
                 <button
                   class="text-button"
@@ -346,7 +347,7 @@ function action(row: Stack, operation: ComposeOperation) {
           </tr>
         </tbody>
       </table>
-    </div>
+    </DockerTableScroll>
     <p v-else-if="!error" role="status" class="empty">
       {{
         loading

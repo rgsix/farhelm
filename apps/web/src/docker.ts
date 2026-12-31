@@ -155,6 +155,42 @@ export function healthLabel(health: string) {
         ? "检查中"
         : health;
 }
+
+export function formatDockerImage(image: string) {
+  return image.replace(/^docker\.io\/(?:library\/)?/, "");
+}
+
+interface DockerPort {
+  kind: "published" | "exposed" | "unknown";
+  label: string;
+  title: string;
+}
+
+export function summarizeDockerPorts(ports: string[]): DockerPort[] {
+  const published = new Map<string, DockerPort>();
+  const exposed: DockerPort[] = [];
+  const unknown: DockerPort[] = [];
+  for (const raw of new Set(ports)) {
+    const mapping = raw.match(
+      /^(?:(\[[\da-f:.]+\]|(?:\d{1,3}\.){3}\d{1,3}|::):)?(\d+)->(\d+\/(?:tcp|udp|sctp))$/i,
+    );
+    if (!mapping) {
+      if (/^\d+\/(?:tcp|udp|sctp)$/i.test(raw))
+        exposed.push({ kind: "exposed", label: raw, title: raw });
+      else unknown.push({ kind: "unknown", label: raw, title: raw });
+      continue;
+    }
+
+    const [, host, port, target] = mapping;
+    const scoped = host && !["0.0.0.0", "[::]", "::"].includes(host);
+    const label = `${scoped ? host + ":" : ""}${port} → ${target}`;
+    const existing = published.get(label);
+    if (existing) existing.title += "\n" + raw;
+    else published.set(label, { kind: "published", label, title: raw });
+  }
+  return [...published.values(), ...exposed, ...unknown];
+}
+
 export function matchesContainer(
   row: Container,
   search: string,

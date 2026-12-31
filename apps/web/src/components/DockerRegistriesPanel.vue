@@ -7,6 +7,7 @@ import { type Registry, stackError } from "../docker-stacks";
 import { hasPermission, formatTime } from "../model";
 import AppOverlay from "./ui/AppOverlay.vue";
 import AppIcon from "./ui/AppIcon.vue";
+import DockerTableScroll from "./DockerTableScroll.vue";
 
 const props = defineProps<{ user: User }>();
 const canManage = computed(
@@ -92,7 +93,7 @@ async function save() {
       </button>
     </div>
     <p v-if="error" role="alert" class="notice-bar error">{{ error }}</p>
-    <div v-if="items.length" class="table-scroll">
+    <DockerTableScroll v-if="items.length">
       <table aria-label="仓库列表">
         <thead>
           <tr>
@@ -110,8 +111,8 @@ async function save() {
             </td>
             <td class="mono">{{ row.server_address }}</td>
             <td>{{ row.username }}</td>
-            <td>{{ formatTime(row.updated_at) }}</td>
-            <td v-if="canManage">
+            <td class="nowrap">{{ formatTime(row.updated_at) }}</td>
+            <td v-if="canManage" class="actions-cell">
               <div class="row-actions">
                 <button class="text-button" @click="open(row)">编辑</button
                 ><button class="text-button danger" @click="open(row, true)">
@@ -122,7 +123,7 @@ async function save() {
           </tr>
         </tbody>
       </table>
-    </div>
+    </DockerTableScroll>
     <p v-else-if="!error" class="empty" role="status">
       {{ loading ? "正在读取仓库…" : "暂无私有镜像仓库" }}
     </p>

@@ -4,7 +4,12 @@ import type { AuditEntry, Device, User } from "../src/api/types";
 import { auditFields, auditSummary, auditOutcome } from "../src/audit";
 import { readAppRoute, routeHash } from "../src/navigation";
 import { hasPermission } from "../src/model";
-import type { Container, DockerTask } from "../src/docker";
+import {
+  type Container,
+  type DockerTask,
+  formatDockerImage,
+  summarizeDockerPorts,
+} from "../src/docker";
 import DockerPanel from "../src/components/DockerPanel.vue";
 import DeviceDetail from "../src/components/DeviceDetail.vue";
 import TaskDetail from "../src/components/TaskDetail.vue";
@@ -49,7 +54,7 @@ const web: Container = {
   status: "Up 1 hour",
   created_at: 1,
   health: "healthy",
-  ports: ["8080 → 80/tcp"],
+  ports: ["0.0.0.0:8080->80/tcp"],
   managed: true,
   compose_project: "store",
   compose_service: "web",
@@ -154,6 +159,176 @@ async function click(label: string, scope = "") {
   await button(label, scope).trigger("click");
   await flushPromises();
 }
+
+it("groups wildcard bindings by host port, target and protocol, keeping scoped addresses", () => {
+  const wildcards = [
+    "0.0.0.0:11211->11211/tcp",
+    "[::]:11211->11211/tcp",
+    ":::11211->11211/tcp",
+  ];
+  const ports = summarizeDockerPorts([
+    "11010/tcp",
+    ...wildcards,
+    "127.0.0.1:11211->11211/tcp",
+    "192.168.1.2:11211->11211/tcp",
+    "[2001:db8::1]:11211->11211/tcp",
+    "0.0.0.0:11211->11211/udp",
+    "[::]:11212->11211/tcp",
+    "[::]:11211->11212/tcp",
+    "11010/tcp",
+  ]);
+  expect(ports[0]).toEqual({
+    kind: "published",
+    label: "11211 → 11211/tcp",
+    title: wildcards.join("\n"),
+  });
+  expect(ports.map((port) => port.label)).toEqual([
+    "11211 → 11211/tcp",
+    "127.0.0.1:11211 → 11211/tcp",
+    "192.168.1.2:11211 → 11211/tcp",
+    "[2001:db8::1]:11211 → 11211/tcp",
+    "11211 → 11211/udp",
+    "11212 → 11211/tcp",
+    "11211 → 11212/tcp",
+    "11010/tcp",
+  ]);
+  expect(ports.at(-1)?.kind).toBe("exposed");
+});
+
+it("keeps unrecognized port strings verbatim", () => {
+  const unusual = ["unexpected", "127.0.0.1:bad->80/tcp", "9000->bad->90/udp"];
+  expect(summarizeDockerPorts(unusual)).toEqual(
+    unusual.map((raw) => ({ kind: "unknown", label: raw, title: raw })),
+  );
+  expect(summarizeDockerPorts([])).toEqual([]);
+});
+
+it("expands only the selected row, counts merged ports and leaves inspection intact", async () => {
+  const exposed = Array.from({ length: 7 }, (_, i) => `${11010 + i}/tcp`);
+  const published = [
+    "0.0.0.0:11211->11211/tcp",
+    "[::]:11211->11211/tcp",
+    "0.0.0.0:11211->11211/udp",
+  ];
+  const ports = [...exposed, ...published];
+  const request = server({
+    containers: {
+      items: [
+        { ...web, ports },
+        { ...rows[1], ports: exposed },
+        { ...rows[2], ports: ["unrecognized", "443/tcp"] },
+        { ...rows[3], ports: [] },
+      ],
+    },
+    [path]: { ...web, ports, mounts: [], networks: [], env: [] },
+  });
+  await open();
+  const [first, second, third, last] = wrapper.findAll("tbody tr");
+  const chips = () => first.findAll(".port-chip");
+  expect(chips().map((x) => x.text())).toEqual([
+    "11211 → 11211/tcp",
+    "11211 → 11211/udp",
+  ]);
+  expect(chips()[0].attributes("title")).toBe(published.slice(0, 2).join("\n"));
+  const toggle = first.get(".port-toggle");
+  expect(toggle.text()).toBe("+7");
+  expect(toggle.attributes("aria-expanded")).toBe("false");
+  await toggle.trigger("click");
+  expect(toggle.attributes("aria-expanded")).toBe("true");
+  expect(toggle.text()).toBe("收起");
+  expect(
+    chips()
+      .slice(2)
+      .map((x) => x.text()),
+  ).toEqual(exposed);
+  expect(second.findAll(".port-chip.exposed").map((x) => x.text())).toEqual(
+    exposed.slice(0, 2),
+  );
+  expect(second.get(".port-toggle").text()).toBe("+5");
+  expect(third.get(".port-chip.unknown").text()).toBe("unrecognized");
+  expect(third.find(".port-toggle").exists()).toBe(false);
+  expect(last.get(".ports-cell").text()).toBe("—");
+  await toggle.trigger("click");
+  expect(chips()).toHaveLength(2);
+  expect(toggle.text()).toBe("+7");
+  expect(request).toHaveBeenCalledTimes(2);
+  await click("详情");
+  expect(wrapper.get('[role="dialog"] dl').text()).toContain(ports.join("\n"));
+});
+
+it.each([
+  ["docker.io/library/nginx:1.25", "nginx:1.25"],
+  ["docker.io/headscale/headscale:0.29.3", "headscale/headscale:0.29.3"],
+  ["registry.example:5000/team/web:v1", "registry.example:5000/team/web:v1"],
+  ["mirror/docker.io/library/redis", "mirror/docker.io/library/redis"],
+])("shortens only the default Docker registry in %s", (image, label) => {
+  expect(formatDockerImage(image)).toBe(label);
+});
+
+it("retains full image titles and all running container actions in one cell", async () => {
+  const image = "docker.io/headscale/headscale:0.29.3";
+  const tags = [
+    "docker.io/library/nginx:1.25",
+    "registry.example:5000/team/web:v1",
+  ];
+  server({
+    containers: { items: [{ ...web, image }] },
+    images: {
+      items: [
+        {
+          id: "sha256:abc",
+          repo_tags: tags,
+          created_at: 1,
+          size: 2048,
+          containers: 3,
+        },
+      ],
+    },
+  });
+  await open();
+  expect(wrapper.get(".image-name").text()).toBe("headscale/headscale:0.29.3");
+  expect(wrapper.get(".image-name").attributes("title")).toBe(image);
+  expect(
+    wrapper
+      .get("tbody td:last-child .actions")
+      .findAll("button")
+      .map((b) => b.text()),
+  ).toEqual(["详情", "日志", "停止", "重启", "删除"]);
+  await click("镜像");
+  const labels = wrapper.findAll(".image-name");
+  expect(labels.map((el) => el.text())).toEqual(["nginx:1.25", tags[1]]);
+  expect(labels.map((el) => el.attributes("title"))).toEqual(tags);
+});
+
+it("offsets the Docker header only when its scroll wrapper passes under the topbar", async () => {
+  const workspace = document.createElement("div");
+  workspace.className = "workspace";
+  const topbar = document.createElement("header");
+  topbar.className = "topbar";
+  workspace.append(topbar);
+  server();
+  wrapper = mount(DockerPanel, {
+    props: { device, user },
+    attachTo: workspace,
+  });
+  await flushPromises();
+  const area = wrapper.get(".table-scroll").element;
+  const head = wrapper.get("thead").element;
+  const offset = () => head.style.getPropertyValue("--docker-header-top");
+  const barRect = vi.spyOn(topbar, "getBoundingClientRect");
+  const areaRect = vi.spyOn(area, "getBoundingClientRect");
+  barRect.mockReturnValue(new DOMRect(0, 0, 1280, 56));
+  areaRect.mockReturnValue(new DOMRect(0, 37, 900, 1500));
+  window.dispatchEvent(new Event("scroll"));
+  expect(offset()).toBe("19px");
+  barRect.mockReturnValue(new DOMRect(0, 0, 390, 72));
+  areaRect.mockReturnValue(new DOMRect(0, -120, 360, 1500));
+  window.dispatchEvent(new Event("scroll"));
+  expect(offset()).toBe("192px");
+  areaRect.mockReturnValue(new DOMRect(0, 100, 360, 1500));
+  window.dispatchEvent(new Event("scroll"));
+  expect(offset()).toBe("0px");
+});
 
 it("routes Docker under runtime and enforces read permission, device scope and revocation", async () => {
   const route = {

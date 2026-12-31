@@ -14,10 +14,12 @@ import {
   dockerOperations,
   dockerError,
   environmentHints,
+  formatDockerImage,
   sshHint,
   matchesContainer,
   stateLabel,
   healthLabel,
+  summarizeDockerPorts,
 } from "../docker";
 import { useDockerActions } from "../composables/useDockerActions";
 import AppTabs from "./ui/AppTabs.vue";
@@ -25,6 +27,7 @@ import AppIcon from "./ui/AppIcon.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
 import DockerStacksPanel from "./DockerStacksPanel.vue";
 import DockerDrawer from "./DockerDrawer.vue";
+import DockerTableScroll from "./DockerTableScroll.vue";
 
 const props = defineProps<{ device: Device; user: User }>();
 const emit = defineEmits<{ task: [id: string]; files: [path: string] }>();
@@ -64,11 +67,32 @@ const projects = computed(() =>
     ),
   ].sort(),
 );
-const filtered = computed(() =>
-  containers.value.filter((c) =>
-    matchesContainer(c, search.value, state.value, project.value),
-  ),
+const portLimit = 2;
+const expandedPorts = ref(new Set<string>());
+const containerRows = computed(() =>
+  containers.value.map((row) => ({
+    row,
+    ports: summarizeDockerPorts(row.ports),
+  })),
 );
+const filtered = computed(() =>
+  containerRows.value
+    .filter(({ row }) =>
+      matchesContainer(row, search.value, state.value, project.value),
+    )
+    .map(({ row, ports }) => {
+      const expanded = expandedPorts.value.has(row.id);
+      return {
+        row,
+        expanded,
+        ports: expanded ? ports : ports.slice(0, portLimit),
+        extra: ports.length - portLimit,
+      };
+    }),
+);
+function togglePorts(id: string) {
+  if (!expandedPorts.value.delete(id)) expandedPorts.value.add(id);
+}
 const drawer = ref<{ row: Container; logs: boolean }>();
 const removing = ref<Container>();
 const force = ref(false);
@@ -275,7 +299,7 @@ function remove() {
         </select>
       </div>
       <p v-if="error" role="alert" class="empty">{{ error }}</p>
-      <div v-else-if="!loading" class="table-scroll">
+      <DockerTableScroll v-else-if="!loading">
         <table v-if="tab === 'containers'" aria-label="容器">
           <thead>
             <tr>
@@ -287,8 +311,11 @@ function remove() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in filtered" :key="row.id">
-              <td>
+            <tr
+              v-for="{ row, ports, extra, expanded } in filtered"
+              :key="row.id"
+            >
+              <td class="container-cell">
                 <div class="line">
                   <strong>{{ row.name }}</strong>
                   <span
@@ -313,7 +340,11 @@ function remove() {
                   }}</span
                 >
               </td>
-              <td class="mono">{{ row.image }}</td>
+              <td class="image-cell">
+                <span class="mono image-name" :title="row.image">{{
+                  formatDockerImage(row.image)
+                }}</span>
+              </td>
               <td>
                 <span
                   class="pill"
@@ -330,8 +361,36 @@ function remove() {
                   >{{ row.status }}</span
                 >
               </td>
-              <td class="mono">{{ row.ports.join("\n") || "—" }}</td>
-              <td>
+              <td class="ports-cell">
+                <div v-if="ports.length" class="ports mono">
+                  <div class="port-list">
+                    <span
+                      v-for="port in ports"
+                      :key="port.title"
+                      class="port-chip"
+                      :class="port.kind"
+                      :title="port.title"
+                      >{{ port.label }}</span
+                    >
+                  </div>
+                  <button
+                    v-if="extra > 0"
+                    type="button"
+                    class="port-toggle"
+                    :aria-expanded="expanded"
+                    :aria-label="
+                      expanded
+                        ? `收起 ${row.name} 的端口`
+                        : `展开 ${row.name} 的另外 ${extra} 个端口`
+                    "
+                    @click="togglePorts(row.id)"
+                  >
+                    {{ expanded ? "收起" : `+${extra}` }}
+                  </button>
+                </div>
+                <template v-else>—</template>
+              </td>
+              <td class="actions-cell">
                 <div class="line actions">
                   <button
                     class="text-button"
@@ -406,15 +465,22 @@ function remove() {
           </thead>
           <tbody>
             <tr v-for="image in images" :key="image.id">
-              <td>
-                {{ image.repo_tags.join("\n") || "无标签"
-                }}<span class="meta mono" :title="image.id">{{
+              <td class="image-cell">
+                <span
+                  v-for="tag in image.repo_tags"
+                  :key="tag"
+                  class="mono image-name"
+                  :title="tag"
+                  >{{ formatDockerImage(tag) }}</span
+                >
+                <template v-if="!image.repo_tags.length">无标签</template>
+                <span class="meta mono" :title="image.id">{{
                   image.id.replace(/^sha256:/, "").slice(0, 12)
                 }}</span>
               </td>
-              <td>{{ diskBytes(image.size) }}</td>
+              <td class="nowrap">{{ diskBytes(image.size) }}</td>
               <td>{{ image.containers < 0 ? "—" : image.containers }}</td>
-              <td>{{ formatTime(image.created_at) }}</td>
+              <td class="nowrap">{{ formatTime(image.created_at) }}</td>
             </tr>
             <tr v-if="!images.length">
               <td class="empty" colspan="4">暂无镜像</td>
@@ -437,7 +503,9 @@ function remove() {
                 {{ network.name }}<span class="meta">{{ network.scope }}</span>
               </td>
               <td>{{ network.driver }}</td>
-              <td class="mono">{{ network.subnets.join("\n") || "—" }}</td>
+              <td class="mono subnets">
+                {{ network.subnets.join("\n") || "—" }}
+              </td>
               <td>{{ network.internal ? "是" : "否" }}</td>
               <td>{{ network.container_count }}</td>
             </tr>
@@ -462,23 +530,23 @@ function remove() {
               </td>
               <td>{{ volume.driver }}</td>
               <td class="mono">
-                {{ volume.mountpoint || "—" }}
+                <span class="block">{{ volume.mountpoint || "—" }}</span>
                 <button
                   v-if="canFiles && volume.mountpoint.startsWith('/')"
-                  class="text-button"
+                  class="text-button nowrap"
                   @click="emit('files', volume.mountpoint)"
                 >
                   打开文件管理
                 </button>
               </td>
-              <td>{{ formatTime(volume.created_at) }}</td>
+              <td class="nowrap">{{ formatTime(volume.created_at) }}</td>
             </tr>
             <tr v-if="!volumes.length">
               <td class="empty" colspan="4">暂无存储卷</td>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DockerTableScroll>
     </template>
     <p v-if="loading" role="status" class="empty">正在读取 Docker 数据…</p>
     <DockerDrawer
@@ -643,20 +711,87 @@ select {
 .text-button.delete {
   color: var(--danger-fg);
 }
-.actions {
-  min-width: 100px;
-}
-.actions button {
-  white-space: nowrap;
-  padding-block: 4px;
-}
 td {
-  white-space: pre-line;
+  white-space: normal;
   max-width: 280px;
   min-width: 95px;
 }
 td:first-child {
   min-width: 146px;
+}
+.container-cell {
+  width: 20%;
+}
+.container-cell .line {
+  gap: 4px 6px;
+}
+.image-cell {
+  width: 24%;
+  min-width: 126px;
+}
+.image-cell:first-child {
+  width: 48%;
+}
+.image-name {
+  display: block;
+  contain: inline-size;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52ch;
+  white-space: nowrap;
+}
+.subnets {
+  white-space: pre;
+}
+.ports-cell {
+  width: 1%;
+  max-width: none;
+}
+.ports {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-variant-numeric: tabular-nums;
+}
+.port-list {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.port-chip,
+.port-toggle {
+  border-radius: var(--radius-pill);
+  padding: 2px 7px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.port-chip {
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+.port-chip.published {
+  background: var(--accent-soft);
+  color: var(--accent-active);
+}
+.port-chip.exposed {
+  color: var(--text-muted);
+}
+.port-toggle {
+  min-width: 40px;
+  border: 1px solid var(--accent-border);
+  padding-block: 1px;
+  background: var(--surface);
+  color: var(--accent-hover);
+  font-variant-numeric: tabular-nums;
+}
+.port-toggle:hover {
+  background: var(--accent-soft-hover);
+}
+.actions-cell {
+  min-width: 116px;
+}
+.actions button {
+  padding-block: 4px;
 }
 .empty {
   text-align: center;
