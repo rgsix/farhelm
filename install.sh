@@ -287,7 +287,7 @@ unset auth GH_TOKEN GITHUB_TOKEN
 fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 20 --max-time 600 --proto '=https' --proto-redir '=https' "$@"; }
 if [[ -z $source_dir ]]; then
   printf 'Downloading Farhelm source (%s)...\n' "$ref"
-  fetch --config "$work/github.conf" "https://api.github.com/repos/rgsix/farhelm/tarball/$ref" -o "$work/source.tar.gz" || fail "Source download failed. Check the ref and network; for a private repository, authenticate gh or supply --token-file."
+  fetch --config "$work/github.conf" "https://api.github.com/repos/chenrgSix/farhelm/tarball/$ref" -o "$work/source.tar.gz" || fail "Source download failed. Check the ref and network; for a private repository, authenticate gh or supply --token-file."
   mkdir "$work/source"
   tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$work/source"
   source_dir=$work/source

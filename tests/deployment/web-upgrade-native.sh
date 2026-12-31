@@ -57,7 +57,7 @@ cat > "$fixture/curl" <<'MOCK'
 #!/bin/bash
 set -eu
 [[ $(id -un) == farhelm && "$*" == *"--proto =https"* ]]
-base=https://api.github.com/repos/rgsix/farhelm
+base=https://api.github.com/repos/chenrgSix/farhelm
 dir=/opt/farhelm-web-fixture
 tag=$(cat "$dir/tag")
 for url in "$@"; do :; done

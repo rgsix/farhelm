@@ -4,7 +4,7 @@
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
-**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，平台与 Agent 当前正式版均为 **[v0.3.8](https://github.com/rgsix/farhelm/releases/tag/v0.3.8)**。
+**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，平台与 Agent 当前正式版均为 **[v0.3.8](https://github.com/chenrgSix/farhelm/releases/tag/v0.3.8)**。
 
 [v0.3.8 发布说明](docs/releases/v0.3.8.md)汇总了下列 v0.3 系列开发里程碑。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.8.md#升级顺序)。
 
@@ -74,7 +74,7 @@ sudo bash install.sh --source . --host 10.10.0.10 --manage-local --agent-binary 
 
 项目名称为 **Farhelm（遥舵）**，npm 包为 `farhelm`、`@farhelm/server`、`@farhelm/web`，Rust Agent 包及可执行文件为 `farhelm-agent`。
 
-GitHub 仓库为 [rgsix/farhelm](https://github.com/rgsix/farhelm)，本地项目目录统一使用 `farhelm/`。新环境可用 `git clone https://github.com/rgsix/farhelm.git` 获取代码，然后进入 `farhelm/` 执行下方命令。
+GitHub 仓库为 [chenrgSix/farhelm](https://github.com/chenrgSix/farhelm)，本地项目目录统一使用 `farhelm/`。新环境可用 `git clone https://github.com/chenrgSix/farhelm.git` 获取代码，然后进入 `farhelm/` 执行下方命令。
 
 现有 `FLEET_*` 环境变量、服务端 `fleet.sqlite` 数据库文件、开发容器中的 `fleet` 账号和路径继续沿用。v1 签名域 `fleet-v1`、JSON Schema 的 `https://fleet.local/contracts/v1/` 标识与公开测试向量保持兼容；这些是已有配置、数据和协议的固定标识。历史验证日志保留当时的名称和输出。
 
