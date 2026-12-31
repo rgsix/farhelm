@@ -64,6 +64,9 @@ const PlatformStatusPanel = defineAsyncComponent(
 const DockerHubPanel = defineAsyncComponent(
   () => import("./components/DockerHubPanel.vue"),
 );
+const CertCenterPanel = defineAsyncComponent(
+  () => import("./components/CertCenterPanel.vue"),
+);
 const AlertCenter = defineAsyncComponent(
   () => import("./components/AlertCenter.vue"),
 );
@@ -121,6 +124,9 @@ const TerminalPanel = defineAsyncComponent(
 );
 
 const user = ref<User | null>(null);
+const canManageCertificates = computed(
+  () => user.value?.role === "admin" && !user.value.api_token_id,
+);
 const agentEnabled = computed(
   () => user.value?.runtime?.device_access !== "ssh-only",
 );
@@ -419,6 +425,16 @@ const navigation = computed(
             } as const,
           ]
         : []),
+      ...(canManageCertificates.value
+        ? [
+            {
+              id: "certificates",
+              label: "证书中心",
+              icon: "lock",
+              group: "infra",
+            } as const,
+          ]
+        : []),
       ...(hasPermission(user.value, "alerts.read")
         ? [
             {
@@ -513,6 +529,7 @@ const navigationGroups = computed(() => {
 });
 const titles = {
   docker: ["容器与部署", "跨设备管理 Compose 服务栈、容器与私有镜像仓库"],
+  certificates: ["证书中心", "管理业务域名证书、自动续签与设备分发"],
   alerts: ["告警中心", "定位异常设备，跟踪处理进度和恢复情况"],
   api: ["个人账号", "管理 API Token 与登录安全"],
   access: ["访问控制", "组织人员、分配操作权限，管理设备的普通连接授权"],
@@ -1487,6 +1504,7 @@ onBeforeUnmount(() => {
               view !== 'upgrades' &&
               view !== 'access' &&
               view !== 'docker' &&
+              view !== 'certificates' &&
               view !== 'alerts' &&
               view !== 'api'
             "
@@ -1603,6 +1621,12 @@ onBeforeUnmount(() => {
           :key="authorizationKey"
           :user="user"
           @device="openDevice($event, 'docker')"
+          @task="selectTask($event)"
+        />
+        <CertCenterPanel
+          v-if="view === 'certificates' && canManageCertificates"
+          :key="authorizationKey"
+          :user="user"
           @task="selectTask($event)"
         />
         <AlertCenter
@@ -1731,7 +1755,10 @@ onBeforeUnmount(() => {
               id="settings-section-certificates"
               class="settings-section-anchor"
             >
-              <CertificateSettingsPanel :agent-enabled="agentEnabled" />
+              <CertificateSettingsPanel
+                :agent-enabled="agentEnabled"
+                :show-cert-center="canManageCertificates"
+              />
             </div>
           </div>
         </div>
@@ -1852,6 +1879,7 @@ onBeforeUnmount(() => {
             view !== 'upgrades' &&
             view !== 'access' &&
             view !== 'docker' &&
+            view !== 'certificates' &&
             view !== 'alerts' &&
             view !== 'api'
           "

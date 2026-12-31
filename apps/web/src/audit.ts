@@ -135,6 +135,11 @@ export const auditActionLabels: Record<string, string> = {
   "access.device_group_deleted": "删除设备组",
   "access.device_tags_updated": "批量修改设备标签",
   "device.agent_enabled": "设备启用 Agent",
+  "cert_center.dns_provider_changed": "DNS 服务商配置变更",
+  "cert_center.certificate_changed": "业务证书变更",
+  "cert_center.certificate_issued": "业务证书签发与续签",
+  "cert_center.deployment_changed": "证书分发目标变更",
+  "cert_center.deployed": "证书分发",
   "certificate.configured": "修改证书配置",
   "certificate.check_requested": "发起证书检查或续签",
   "certificate.issued": "证书签发成功",
@@ -240,6 +245,9 @@ const labels: Record<string, string> = {
   permissions: "权限",
   description: "说明",
   operation: "操作",
+  provider_id: "DNS 服务商 ID",
+  cert_id: "证书 ID",
+  deployment_id: "分发目标 ID",
   registry_id: "仓库 ID",
   template_id: "模板 ID",
   template_version: "模板版本",
@@ -454,6 +462,21 @@ const actionFieldLabels: Record<string, Record<string, string>> = {
   },
   "docker.registry.changed.operation": changeOperations,
   "docker.template.changed.operation": changeOperations,
+  "cert_center.dns_provider_changed.operation": changeOperations,
+  "cert_center.certificate_changed.operation": changeOperations,
+  "cert_center.deployment_changed.operation": changeOperations,
+  "cert_center.certificate_issued.status": {
+    issuing: "签发中",
+    renewing: "续签中",
+    succeeded: "签发成功",
+    error: "签发失败",
+  },
+  "cert_center.deployed.status": {
+    deploying: "分发中",
+    succeeded: "分发成功",
+    partial: "部分成功",
+    failed: "分发失败",
+  },
 };
 function formatActionField(entry: AuditEntry, key: string, value: unknown) {
   const labels: Record<string, string> | undefined =
@@ -484,6 +507,15 @@ export function auditFields(entry: AuditEntry) {
 export function auditSummary(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
+  if (entry.action.startsWith("cert_center."))
+    return [
+      auditOutcome(entry),
+      detail.provider_id && "DNS 服务商 " + detail.provider_id,
+      detail.cert_id && "证书 " + detail.cert_id,
+      detail.deployment_id && "目标 " + detail.deployment_id,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   if (
     entry.action === "system.upgrade_requested" &&
     detail.from_version &&
@@ -651,7 +683,10 @@ export function auditOutcome(entry: AuditEntry): string {
   const detail = object(entry.detail),
     payload = object(detail.payload);
   const status = payload.status ?? detail.status;
-  if (typeof status === "string") return format("status", status);
+  if (typeof status === "string")
+    return formatActionField(entry, "status", status);
+  if (entry.action.startsWith("cert_center.") && detail.operation)
+    return formatActionField(entry, "operation", detail.operation);
   if (
     entry.action.endsWith("failed") ||
     entry.action === "system.upgrade_denied" ||

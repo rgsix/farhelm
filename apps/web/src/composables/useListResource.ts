@@ -6,6 +6,7 @@ import type { HistoryPage } from "../api/types";
 export function useListResource<T, P = HistoryPage>(
   path: string | (() => string),
   field: string,
+  formatError?: (error: unknown) => string,
 ) {
   const items = shallowRef<T[]>([]);
   const loading = ref(false);
@@ -50,7 +51,8 @@ export function useListResource<T, P = HistoryPage>(
           error.value = "";
         } catch (e) {
           if (current !== generation) return;
-          error.value = e instanceof Error ? e.message : "刷新失败";
+          error.value =
+            formatError?.(e) ?? (e instanceof Error ? e.message : "刷新失败");
         }
       } while (pending);
     })().finally(() => {

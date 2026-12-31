@@ -2,7 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import AgentCASyncPanel from "./AgentCASyncPanel.vue";
 import { api, ApiError } from "../api/client";
-withDefaults(defineProps<{ agentEnabled?: boolean }>(), { agentEnabled: true });
+withDefaults(
+  defineProps<{ agentEnabled?: boolean; showCertCenter?: boolean }>(),
+  {
+    agentEnabled: true,
+  },
+);
 const formatTime = (value: number) =>
   new Intl.DateTimeFormat("zh-CN", {
     year: "numeric",
@@ -347,6 +352,13 @@ onBeforeUnmount(() => {
       <div>
         <h2 id="certificate-title">HTTPS 证书</h2>
         <p class="muted">Agent HTTPS / 网页 HTTPS · 公网证书 / 内网私有 CA</p>
+        <p class="field-hint">
+          此处管理平台控制台自身的 HTTPS 证书。<template v-if="showCertCenter"
+            >如需为业务域名或 Docker 服务栈托管多张证书并自动分发，请前往
+            <a class="text-button" href="#/certificates">证书中心</a
+            >。</template
+          >
+        </p>
       </div>
       <span
         v-if="state"

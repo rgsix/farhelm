@@ -114,7 +114,13 @@ it("filters the catalog by category and search, and keeps template writes global
     permissions: ["devices.read", "docker.read", "docker.manage"],
   });
   await click("应用模板");
-  expect(wrapper.findAll(".card-grid article")).toHaveLength(12);
+  expect(wrapper.findAll(".card-grid article")).toHaveLength(builtin.length);
+  expect(wrapper.get('article[aria-label="Caddy"]').text()).toContain(
+    "HTTP 站点",
+  );
+  expect(
+    wrapper.get('article[aria-label="Caddy HTTPS 反向代理"]').text(),
+  ).toContain("证书中心");
   expect(button("新建模板")).toBeUndefined();
   expect(button("复制为我的模板")).toBeUndefined();
   await click("数据库与缓存");

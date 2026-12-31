@@ -1,6 +1,7 @@
 export const views = [
   "devices",
   "docker",
+  "certificates",
   "alerts",
   "tasks",
   "audit",

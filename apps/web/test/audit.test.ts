@@ -198,3 +198,60 @@ it("offers Chinese event filters while submitting the exact server event code", 
   expect((wrapper.emitted("apply")![0]![0] as any).action).toBe("user.login");
   wrapper.unmount();
 });
+
+it("translates certificate operations and asynchronous outcomes without reporting early success", () => {
+  for (const [name, label, operation, text] of [
+    ["dns_provider_changed", "DNS 服务商配置变更", "create", "新增"],
+    ["certificate_changed", "业务证书变更", "update", "编辑"],
+    ["deployment_changed", "证书分发目标变更", "delete", "删除"],
+  ]) {
+    const row = {
+      ...entry,
+      action: "cert_center." + name,
+      detail: {
+        operation,
+        ...(name === "dns_provider_changed"
+          ? { provider_id: "abc" }
+          : { cert_id: "abc" }),
+      },
+    };
+    expect(auditActionLabels[row.action]).toBe(label);
+    expect(auditOutcome(row)).toBe(text);
+    expect(auditSummary(row)).toContain(text);
+    expect(auditSummary(row)).toContain("abc");
+    expect(auditFields(row)[1].label).toBe(
+      name === "dns_provider_changed" ? "DNS 服务商 ID" : "证书 ID",
+    );
+  }
+  for (const [action, status, text] of [
+    ["certificate_issued", "issuing", "签发中"],
+    ["certificate_issued", "renewing", "续签中"],
+    ["certificate_issued", "succeeded", "签发成功"],
+    ["certificate_issued", "error", "签发失败"],
+    ["deployed", "deploying", "分发中"],
+    ["deployed", "partial", "部分成功"],
+    ["deployed", "failed", "分发失败"],
+    ["deployed", "succeeded", "分发成功"],
+  ]) {
+    const row = {
+      ...entry,
+      action: "cert_center." + action,
+      detail: {
+        cert_id: "c",
+        ...(action === "deployed" && { deployment_id: "target" }),
+        status,
+      },
+    };
+    expect(auditActionLabels[row.action]).toBe(
+      action === "deployed" ? "证书分发" : "业务证书签发与续签",
+    );
+    expect(auditOutcome(row)).toBe(text);
+    expect(auditSummary(row)).toContain(text);
+    expect(auditFields(row)).toContainEqual({ label: "状态", value: text });
+    if (action === "deployed")
+      expect(auditFields(row)).toContainEqual({
+        label: "分发目标 ID",
+        value: "target",
+      });
+  }
+});

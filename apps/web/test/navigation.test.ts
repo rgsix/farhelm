@@ -128,3 +128,47 @@ it("does not query a bookmarked device outside the current user's scope", async 
   expect(wrapper!.text()).toContain("无权查看");
   expect(request.mock.calls.every(([p]) => p === "/me")).toBe(true);
 });
+
+it.each([
+  { role: "admin", api_token_id: undefined, visible: true },
+  { role: "business", api_token_id: undefined, visible: false },
+  { role: "admin", api_token_id: "api-session", visible: false },
+])(
+  "gates the certificate link and bookmarked route for $role / $api_token_id",
+  async ({ role, api_token_id, visible }) => {
+    const route = { view: "certificates", deviceId: null } as const;
+    expect(readAppRoute(routeHash(route))).toEqual(route);
+    window.history.replaceState(null, "", "/#/certificates");
+    writeTabSession({ token: "session", view: "certificates" });
+    const request = vi
+      .spyOn(api, "request")
+      .mockImplementation(async (path) => {
+        if (path === "/me") return { ...admin, role, api_token_id };
+        if (path.startsWith("/devices")) return { devices: [] };
+        if (path === "/tasks/summary") return { active: 0, unknown: 0 };
+        return { v: 1, items: [] };
+      });
+    mountApp();
+    await flushPromises();
+    if (visible) {
+      await vi.waitFor(() =>
+        expect(wrapper!.find('section[aria-label="证书中心"]').exists()).toBe(
+          true,
+        ),
+      );
+      expect(wrapper!.get("h1").text()).toBe("证书中心");
+      expect(window.location.hash).toBe("#/certificates");
+    } else {
+      expect(wrapper!.find('section[aria-label="证书中心"]').exists()).toBe(
+        false,
+      );
+      expect(window.location.hash).not.toBe("#/certificates");
+    }
+    expect(
+      wrapper!.get('nav[aria-label="主导航"]').text().includes("证书中心"),
+    ).toBe(visible);
+    expect(
+      request.mock.calls.some(([path]) => path.startsWith("/cert-center/")),
+    ).toBe(visible);
+  },
+);
