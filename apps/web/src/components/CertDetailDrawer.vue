@@ -26,6 +26,7 @@ import {
   type Deployment,
 } from "../cert-center";
 import { deploymentRoots } from "../cert-deployment";
+import { activeAgent, canBindSite } from "../cert-https-sites";
 import { copyText } from "../clipboard";
 import { useListResource } from "../composables/useListResource";
 import { join, type Folder } from "../files";
@@ -40,7 +41,12 @@ const props = defineProps<{
   initial?: CertificateDetail;
   user: User;
 }>();
-const emit = defineEmits<{ changed: []; close: []; task: [id: string] }>();
+const emit = defineEmits<{
+  changed: [];
+  close: [];
+  task: [id: string];
+  bind: [id: string];
+}>();
 const cert = shallowRef(props.initial);
 const coolingDown = useRetryClock(() => (cert.value ? [cert.value] : []));
 const form = ref<{ row?: Deployment }>();
@@ -109,11 +115,7 @@ onMounted(() => {
   if (!props.initial) void load();
   void loadDevices();
 });
-const agents = computed(() =>
-  devices.value.filter(
-    (d) => d.connection_kind === "agent" && d.revoked_at == null,
-  ),
-);
+const agents = computed(() => devices.value.filter(activeAgent));
 const deviceIndex = computed(
   () => new Map(devices.value.map((d) => [d.id, d])),
 );
@@ -204,6 +206,14 @@ async function copyChain() {
       <header class="cert-line">
         <h2>{{ cert?.name ?? "证书详情与分发" }}</h2>
         <div class="cert-actions">
+          <button
+            v-if="cert && canBindSite(cert)"
+            class="button primary small"
+            :disabled="locked"
+            @click="emit('bind', cert.id)"
+          >
+            <AppIcon name="lock" :size="14" />一键绑定 HTTPS 站点
+          </button>
           <button
             class="icon-button"
             aria-label="刷新详情"

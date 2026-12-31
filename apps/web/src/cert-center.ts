@@ -183,6 +183,26 @@ const errors: Record<string, string> = {
   INVALID_CERT_PEM: "证书链无效，请从叶证书开始按顺序提供 PEM 证书。",
   INVALID_KEY_PEM: "私钥无效，请提供未加密的 PEM 私钥。",
   CERT_KEY_MISMATCH: "证书与私钥不匹配，请重新选择配套的私钥。",
+  INVALID_SITE_DOMAIN:
+    "请输入完整的站点域名，不含通配符、IP、协议、端口或路径。",
+  CERT_DOMAIN_MISMATCH:
+    "所选证书未覆盖该域名，通配符只能匹配最左侧的一层子域名。",
+  INVALID_SITE_UPSTREAM:
+    "请输入 1–65535 的端口或主机名加端口，可带 http:// 或 https://，不含路径或凭据。",
+  INVALID_GATEWAY_CONFIG:
+    "请核对网关 IP 和两个不同的监听端口（1–65535）。证书目录不能包含冒号或 $，已有网关不能更换根目录。",
+  INVALID_COMPOSE_YAML: "生成的网关配置无效或过大，请检查该设备的站点配置。",
+  COMPOSE_BUNDLE_TOO_LARGE: "网关部署配置过大，请精简该设备的站点配置。",
+  SITE_NOT_FOUND: "HTTPS 站点不存在，请刷新列表。",
+  GATEWAY_NOT_FOUND: "该设备的 HTTPS 网关不存在，请刷新列表。",
+  SITE_DOMAIN_EXISTS: "此设备已绑定该域名，请编辑已有站点或更换域名。",
+  CERT_SITE_IN_USE:
+    "该证书仍被 HTTPS 站点引用，已停用的站点也会保留引用。请先在「HTTPS 站点」中更换绑定证书或删除相关站点。",
+  DOCKER_COMPOSE_AGENT_UPDATE_REQUIRED:
+    "请升级到支持 Docker Compose 的 Agent 后重试。",
+  DOCKER_STACK_BUSY: "服务栈仍有任务在执行，请等待任务回执后再操作。",
+  DOCKER_STACK_EXISTS:
+    "设备已有同名服务栈，请先核对并处理名称冲突。网关不会接管已有的非托管栈。",
   INVALID_CERT_ROOT: "文件根目录无效，请重新选择。",
   INVALID_CERT_FILENAME:
     "文件名必须不同，以字母或数字开头，仅可包含英文、数字、点、下划线和短横线，不能包含连续的点。",
@@ -229,6 +249,15 @@ const errors: Record<string, string> = {
   FILE_OWNER: "Agent 账号没有修改权限，请检查文件所有者。",
   FILE_NOT_FOUND: "文件或目录不存在。",
   FILE_WRITE_UNAVAILABLE: "无法安全写入，请检查目录权限和文件系统。",
+  FILE_OVERLAP:
+    "目录与已有授权范围重叠或已达到目录上限，请选用已有目录或独立的专用目录。",
+  INVALID_FILE_GRANT: "目录授权无效，请检查授权对象、权限及授权数量。",
+  FILE_HTTPS_REQUIRED: "请通过 HTTPS 访问管理页面后再操作文件。",
+  FILE_UNSUPPORTED: "设备不支持所需的安全文件操作，请检查系统与 Agent 版本。",
+  FILE_VAULT_MOUNT: "目标与备份区不在同一挂载点，请配置同盘私有存储。",
+  FILE_VAULT_UNSAFE: "请确保备份区由 Agent 账号独占，目录权限为 0700。",
+  FILE_ATTRIBUTES: "无法保留文件权限、ACL 或扩展属性，已停止写入。",
+  FILE_LIMIT: "文件或请求超过限制，请检查证书大小和目录层级。",
   FILE_NO_SPACE: "写入空间不足，请检查磁盘、inode 和配额。",
   FILE_QUOTA: "备份配额不足，请先清理过期内容。",
   FILE_INTEGRITY: "文件大小或校验值不符，已中止写入。",

@@ -16,6 +16,7 @@ import {
   type CertificateDetail,
   type CertificateSummary,
 } from "../cert-center";
+import { canBindSite } from "../cert-https-sites";
 import { useListResource } from "../composables/useListResource";
 import AppTabs from "./ui/AppTabs.vue";
 import AppIcon from "./ui/AppIcon.vue";
@@ -23,6 +24,8 @@ import AppOverlay from "./ui/AppOverlay.vue";
 import CertValidity from "./CertValidity.vue";
 import CertDetailDrawer from "./CertDetailDrawer.vue";
 import CertFormDrawer from "./CertFormDrawer.vue";
+import CertSiteDrawer from "./CertSiteDrawer.vue";
+import CertSitesPanel from "./CertSitesPanel.vue";
 import DnsProvidersPanel from "./DnsProvidersPanel.vue";
 
 defineProps<{ user: User }>();
@@ -30,6 +33,7 @@ const emit = defineEmits<{ task: [id: string] }>();
 const tab = ref("certificates");
 const tabs = [
   { id: "certificates", label: "证书列表" },
+  { id: "sites", label: "HTTPS 站点" },
   { id: "dns", label: "DNS 服务商" },
 ];
 const search = ref("");
@@ -48,6 +52,7 @@ const { items, loading, error, load, reset } =
 const coolingDown = useRetryClock(() => items.value);
 const form = ref<{ row?: CertificateSummary }>();
 const detail = ref<{ id: string; initial?: CertificateDetail }>();
+const binding = ref("");
 const removing = ref<CertificateSummary>();
 const submitting = ref(false);
 const problem = ref("");
@@ -93,6 +98,10 @@ function saved(row: CertificateDetail) {
   if (inProgress(row)) detail.value = { id: row.id, initial: row };
   refresh();
 }
+function bindSite(id: string) {
+  detail.value = undefined;
+  binding.value = id;
+}
 async function run(
   row: CertificateSummary,
   action: "issue" | "deploy" | "delete",
@@ -125,6 +134,11 @@ async function run(
   <section class="panel cert-center" aria-label="证书中心">
     <AppTabs v-model="tab" label="证书中心" :items="tabs" />
     <DnsProvidersPanel v-if="tab === 'dns'" />
+    <CertSitesPanel
+      v-else-if="tab === 'sites'"
+      :user="user"
+      @task="emit('task', $event)"
+    />
     <template v-else>
       <form class="cert-toolbar" role="search" @submit.prevent="refresh">
         <input
@@ -221,6 +235,14 @@ async function run(
               <td>
                 <div class="cert-actions">
                   <button
+                    v-if="canBindSite(row)"
+                    class="text-button cert-bind-action"
+                    :disabled="submitting"
+                    @click="bindSite(row.id)"
+                  >
+                    <AppIcon name="lock" :size="14" />一键绑定 HTTPS 站点
+                  </button>
+                  <button
                     class="text-button"
                     :disabled="submitting"
                     @click="detail = { id: row.id }"
@@ -292,8 +314,17 @@ async function run(
         :key="detail.id"
         v-bind="detail"
         :user="user"
+        @bind="bindSite"
         @changed="load"
         @close="detail = undefined"
+        @task="emit('task', $event)"
+      />
+      <CertSiteDrawer
+        v-if="binding"
+        :cert-id="binding"
+        :user="user"
+        @changed="load"
+        @close="binding = ''"
         @task="emit('task', $event)"
       />
       <AppOverlay

@@ -11,12 +11,9 @@ import {
   type ReloadAction,
   type ReloadKind,
 } from "../cert-center";
-import {
-  deploymentRoots,
-  reloadOptions,
-  servicesPath,
-} from "../cert-deployment";
+import { reloadOptions, servicesPath } from "../cert-deployment";
 import type { Folder } from "../files";
+import CertRootPicker from "./CertRootPicker.vue";
 import { actionLabels, type ServiceDetail } from "../services";
 
 const props = defineProps<{
@@ -47,39 +44,10 @@ const error = ref("");
 const device = computed(() =>
   props.devices.find((item) => item.id === deviceId.value),
 );
-const roots = ref<Folder[]>([]);
-const fromSettings = ref(false);
-const loadingRoots = ref(false);
-const rootsError = ref("");
-watch(
-  device,
-  async (selected, previous, cleanup) => {
-    let active = true;
-    cleanup(() => {
-      active = false;
-    });
-    if (previous) rootId.value = "";
-    roots.value = [];
-    fromSettings.value = false;
-    rootsError.value = "";
-    loadingRoots.value = !!selected;
-    if (!selected) return;
-    try {
-      const result = await deploymentRoots(selected, props.user);
-      if (!active) return;
-      roots.value = result.roots;
-      fromSettings.value = result.fromSettings;
-      if (!roots.value.some((root) => root.id === rootId.value))
-        rootId.value = "";
-      emit("roots", result.roots);
-    } catch (e) {
-      if (active) rootsError.value = certError(e);
-    } finally {
-      if (active) loadingRoots.value = false;
-    }
-  },
-  { immediate: true },
-);
+function setSaving(value: boolean) {
+  saving.value = value;
+  emit("saving", value);
+}
 
 const options = ref<{ id: string; name: string }[]>([]);
 const partial = ref(false);
@@ -167,7 +135,7 @@ watch(
 const ready = computed(
   () =>
     !!device.value &&
-    roots.value.some((r) => r.id === rootId.value) &&
+    !!rootId.value &&
     (kind.value === "none" ||
       (options.value.some((o) => o.id === target.value) &&
         (kind.value !== "systemd_service" ||
@@ -209,8 +177,7 @@ async function save() {
           ? action.value || null
           : "restart",
   };
-  saving.value = true;
-  emit("saving", true);
+  setSaving(true);
   error.value = "";
   try {
     await api.request(deploymentPath(props.certId, current?.id), {
@@ -221,8 +188,7 @@ async function save() {
   } catch (e) {
     error.value = certError(e);
   } finally {
-    saving.value = false;
-    emit("saving", false);
+    setSaving(false);
   }
 }
 </script>
@@ -241,41 +207,13 @@ async function save() {
           </option>
         </select>
       </label>
-      <div>
-        <label
-          >文件根目录
-          <select
-            v-model="rootId"
-            name="root_id"
-            required
-            :disabled="!device || loadingRoots"
-          >
-            <option value="" disabled>
-              {{ loadingRoots ? "正在读取目录…" : "请选择专用可写目录" }}
-            </option>
-            <option v-for="root in roots" :key="root.id" :value="root.id">
-              {{ root.name }} · {{ root.path }}
-            </option>
-          </select>
-        </label>
-        <p v-if="rootsError" class="notice danger" role="alert">
-          {{ rootsError }}
-        </p>
-        <p
-          v-if="device && !loadingRoots && (fromSettings || !roots.length)"
-          class="notice warning"
-        >
-          {{
-            roots.length
-              ? "当前按文件设置列出目录，分发时将重新核验在线权限。"
-              : "暂无可用的文件根目录。"
-          }}
-          请在设备的文件访问设置中配置专用可写目录，授予浏览、修改、上传和改权权限。
-        </p>
-        <p class="field-hint">
-          私钥权限为 0600。请限制目录的读取、下载和备份权限。
-        </p>
-      </div>
+      <CertRootPicker
+        v-model="rootId"
+        :device="device"
+        :user="user"
+        @roots="emit('roots', $event)"
+        @saving="setSaving"
+      />
       <label
         >相对子目录<input
           v-model.trim="dir"

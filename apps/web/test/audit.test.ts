@@ -255,3 +255,66 @@ it("translates certificate operations and asynchronous outcomes without reportin
       });
   }
 });
+
+it("identifies site and gateway changes independently of deployment results", () => {
+  const site = {
+    ...entry,
+    action: "cert_center.site_changed",
+    detail: {
+      site_id: "site-1",
+      cert_id: "cert-1",
+      device_id: "agent-1",
+      domain: "app.example.com",
+      operation: "create",
+    },
+  };
+  expect(auditActionLabels[site.action]).toBe("HTTPS 站点变更");
+  expect(auditFields(site)).toEqual([
+    { label: "站点 ID", value: "site-1" },
+    { label: "证书 ID", value: "cert-1" },
+    { label: "设备 ID", value: "agent-1" },
+    { label: "域名", value: "app.example.com" },
+    { label: "操作", value: "新增" },
+  ]);
+  for (const value of [
+    "新增",
+    "app.example.com",
+    "site-1",
+    "cert-1",
+    "agent-1",
+  ])
+    expect(auditSummary(site)).toContain(value);
+  for (const [operation, label] of [
+    ["update", "编辑"],
+    ["delete", "删除"],
+  ]) {
+    const changed = {
+      ...site,
+      task_id: operation === "delete" ? null : site.task_id,
+      detail: { ...site.detail, operation },
+    };
+    expect(auditOutcome(changed)).toBe(label);
+    expect(auditSummary(changed)).toContain("app.example.com");
+    expect(auditSummary(changed)).not.toContain("成功");
+  }
+  for (const [operation, label] of [
+    ["update", "编辑"],
+    ["sync", "同步"],
+  ]) {
+    const gateway = {
+      ...entry,
+      action: "cert_center.gateway_changed",
+      detail: { device_id: "agent-1", stack_id: "stack-1", operation },
+    };
+    expect(auditActionLabels[gateway.action]).toBe("HTTPS 网关变更");
+    expect(auditFields(gateway)).toEqual([
+      { label: "设备 ID", value: "agent-1" },
+      { label: "服务栈 ID", value: "stack-1" },
+      { label: "操作", value: label },
+    ]);
+    expect(auditOutcome(gateway)).toBe(label);
+    expect(auditSummary(gateway)).toContain("stack-1");
+    expect(auditSummary(gateway)).toContain("agent-1");
+    expect(auditSummary(gateway)).not.toContain("成功");
+  }
+});
