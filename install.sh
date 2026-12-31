@@ -17,7 +17,8 @@ Usage: bash install.sh --upgrade [--ref TAG_OR_BRANCH | --source DIRECTORY] [--a
   --local-device-name NAME  Device label (default: short hostname or local-host)
   --local-agent-user USER   New system account (default: farhelm-agent)
   --local-stacks-dir DIR    New private absolute directory for Compose stacks
-  --agent-binary FILE       Trusted prebuilt Linux Agent for this architecture
+  --agent-binary FILE       Import a trusted native Linux Agent; install it locally
+                            only when --manage-local is also given
   --local-agent-docker      Join the docker group if present. Rootful Docker
                             socket access grants effective host root privileges.
 Downloads the source and a checksum-verified private Node.js runtime, builds both
@@ -35,6 +36,8 @@ if [[ ${1:-} == --upgrade || ${1:-} == --rollback ]]; then
 fi
 public_host=""; web_port=8443; agent_port=8444; ssh_port=2222; source_dir=""; ref=main; token_file=""; device_access=agent-ssh; protocol=https
 manage_local=0; local_options=0; local_docker=0; local_user=farhelm-agent; local_name=""; local_stacks=""; agent_binary=""
+auto_sync=1
+if [[ ${FLEET_AGENT_AUTO_SYNC:-} == 0 ]]; then auto_sync=0; fi
 local_certs=/var/lib/farhelm-certs
 web_upgrade=1
 while (($#)); do
@@ -50,7 +53,7 @@ while (($#)); do
     --local-agent-docker) local_options=1; local_docker=1; shift;;
     --local-device-name|--local-agent-user|--local-stacks-dir|--agent-binary)
       [[ -n ${2:-} && $2 != --* ]] || fail "Missing value for $1"
-      local_options=1
+      if [[ $1 != --agent-binary ]]; then local_options=1; fi
       case "$1" in
         --local-device-name) local_name=$2;; --local-agent-user) local_user=$2;;
         --local-stacks-dir) local_stacks=$2;; --agent-binary) agent_binary=$2;;
@@ -71,10 +74,11 @@ if ((manage_local)); then
     local_stacks=${local_stacks%/}
     [[ $local_stacks/ != "$local_certs/"* && $local_certs/ != "$local_stacks/"* ]] || fail "--local-stacks-dir must not overlap $local_certs"
   fi
-  if [[ -n $agent_binary && $agent_binary != /* ]]; then agent_binary=$PWD/$agent_binary; fi
 elif ((local_options)); then
   fail "Local Agent options require --manage-local"
 fi
+if [[ -n $agent_binary && $agent_binary != /* ]]; then agent_binary=$PWD/$agent_binary; fi
+if ((!manage_local)) && [[ -n $agent_binary && ! -f $agent_binary ]]; then fail "Invalid --agent-binary"; fi
 [[ $(uname -s) == Linux ]] || fail "The native installer needs Linux; use Docker Compose on other systems."
 [[ $ref =~ ^[a-zA-Z0-9._/-]+$ && $ref != *..* ]] || fail "Invalid source ref"
 [[ $web_port =~ ^[1-9][0-9]{0,4}$ && $ssh_port =~ ^[1-9][0-9]{0,4}$ && $agent_port =~ ^[1-9][0-9]{0,4}$ ]] || fail "Invalid port"
@@ -95,13 +99,13 @@ if ((EUID != 0)); then
   [[ $protocol == https ]] || args+=(--web-http)
   [[ $device_access != ssh-only ]] || args+=(--ssh-only-http)
   ((web_upgrade)) || args+=(--no-web-upgrade)
+  [[ -z $agent_binary ]] || args+=(--agent-binary "$agent_binary")
   if ((manage_local)); then
     args+=(--manage-local --local-device-name "$local_name" --local-agent-user "$local_user")
     [[ -z $local_stacks ]] || args+=(--local-stacks-dir "$local_stacks")
-    [[ -z $agent_binary ]] || args+=(--agent-binary "$agent_binary")
     ((local_docker == 0)) || args+=(--local-agent-docker)
   fi
-  sudo bash "$0" "${args[@]}"
+  sudo FLEET_AGENT_AUTO_SYNC="$auto_sync" bash "$0" "${args[@]}"
   exit $?
 fi
 [[ -d /run/systemd/system ]] || fail "A running systemd is required; use Docker Compose for containers."
@@ -117,12 +121,30 @@ fi
 exec 9>/run/lock/farhelm-install.lock
 flock -n 9 || fail "Another Farhelm installer is running"
 prefix=/opt/farhelm; data=/var/lib/farhelm; config=/etc/farhelm/server.env
+seed_agent_release() {
+  local helper=$prefix/current/apps/server/resources/seed-agent-release.mjs
+  [[ -f $helper ]] || return 0
+  runuser -u farhelm -- env -i PATH=/usr/bin:/bin FLEET_DATA_DIR="$data" \
+    "$prefix/runtime/bin/node" "$helper" "$1" "$2" 8>&- 9>&- || true
+}
+import_agent_binary() (
+  # An explicit input may be under /root. Give farhelm only a read-only
+  # executable copy; let the service account handle all data-directory writes.
+  local stage machine
+  machine=$(uname -m)
+  if [[ $machine == arm64 ]]; then machine=aarch64; fi
+  stage=$(mktemp -d "$prefix/.agent-import.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  install -o root -g root -m 755 "$agent_binary" "$stage/agent"
+  chmod 711 "$stage"
+  seed_agent_release "$stage/agent" "$machine"
+)
 install_local_agent() (
   set -Eeuo pipefail
   local state=/var/lib/farhelm-agent agent_env=/etc/farhelm/agent.env ca=/etc/farhelm/agent-ca.crt
   local unit=/etc/systemd/system/farhelm-agent.service helper=$prefix/current/deploy/server/enroll-local.mjs
   local machine path parent tmp web_url group build=""
-  local node=$prefix/runtime/bin/node
+  local node=$prefix/runtime/bin/node candidate=$agent_binary
   exec 8>/run/lock/farhelm-agent-install.lock
   flock -n 8 || fail "Another Agent installation is running"
   for path in "$unit" "$agent_env" "$ca" "$state" "$local_certs" "$prefix/agent" /etc/farhelm-agent /usr/local/bin/farhelm-agent; do
@@ -153,36 +175,36 @@ install_local_agent() (
   if [[ $machine == arm64 ]]; then machine=aarch64; fi
   tmp=$(mktemp -d /run/farhelm-enroll.XXXXXXXX)
   trap 'rm -rf -- "$tmp"; if [[ -n $build ]]; then rm -rf -- "$build"; fi' EXIT
-  if [[ -z $agent_binary ]]; then
+  if [[ -z $candidate ]]; then
     for path in "$data/agent-dist/farhelm-agent-linux-$machine" "$data/agent-dist/farhelm-agent"; do
       if [[ -f $path && ! -L $path ]]; then
         runuser -u farhelm -- cat "$path" > "$tmp/agent"
-        agent_binary=$tmp/agent
+        candidate=$tmp/agent
         break
       fi
     done
-    if [[ -z $agent_binary && -n $source_dir ]]; then
-      agent_binary=$source_dir/agent/target/release/farhelm-agent
+    if [[ -z $candidate && -n $source_dir ]]; then
+      candidate=$source_dir/agent/target/release/farhelm-agent
       # Use only a system toolchain accessible to the unprivileged builder.
       # Never invoke Cargo or dependency build scripts as root.
-      if [[ ! -f $agent_binary && -f $source_dir/agent/Cargo.lock ]] && command -v cargo >/dev/null; then
+      if [[ ! -f $candidate && -f $source_dir/agent/Cargo.lock ]] && command -v cargo >/dev/null; then
         printf 'Building the local Linux Agent as farhelm...\n'
         build=$(mktemp -d /tmp/farhelm-agent-build.XXXXXXXX)
         (cd "$source_dir"; tar -cf - agent/Cargo.toml agent/Cargo.lock agent/src lib) | (cd "$build"; tar -xf -)
         chown -R farhelm "$build"
         if runuser -u farhelm -- env -i HOME="$build" PATH=/usr/local/bin:/usr/bin:/bin cargo build --manifest-path "$build/agent/Cargo.toml" --locked --release; then
           runuser -u farhelm -- cat "$build/agent/target/release/farhelm-agent" > "$tmp/agent"
-          agent_binary=$tmp/agent
+          candidate=$tmp/agent
         fi
       fi
     fi
   fi
-  [[ -f $agent_binary ]] || fail "Server is installed. Build with cargo build --manifest-path agent/Cargo.toml --release --locked or supply a Linux $machine binary. Retry with --manage-local --agent-binary FILE."
+  [[ -f $candidate ]] || fail "Server is installed. Build with cargo build --manifest-path agent/Cargo.toml --release --locked or supply a Linux $machine binary. Retry with --manage-local --agent-binary FILE."
   "$node" -e '
     const bytes = require("node:fs").readFileSync(process.argv[1]);
     if (bytes.length < 64 || bytes.subarray(0, 6).toString("hex") !== "7f454c460201" ||
         bytes.readUInt16LE(18) !== (process.argv[2] === "aarch64" ? 183 : 62)) process.exit(1);
-  ' "$agent_binary" "$machine" || fail "Invalid --agent-binary; expected a Linux $machine Agent"
+  ' "$candidate" "$machine" || fail "Invalid --agent-binary; expected a Linux $machine Agent"
   runuser -u farhelm -- env FLEET_DATA_DIR="$data" "$node" "$prefix/current/deploy/server/healthcheck.mjs" || fail "Check farhelm.service health before installing the local Agent"
   local -a enroll=(runuser -u farhelm -- env FLEET_DATA_DIR="$data" "$node" "$helper")
   "${enroll[@]}" --issue "$local_name" "$local_user" > "$tmp/issued.json"
@@ -211,7 +233,8 @@ JS
   [[ $(id -u "$local_user") != 0 && $(id -u "$local_user") != "$(id -u farhelm)" ]] || fail "Agent requires a separate non-root UID"
   group=$(id -gn "$local_user")
   install -d -m 755 "$prefix/agent"
-  install -o root -g root -m 755 "$agent_binary" "$prefix/agent/farhelm-agent"
+  install -o root -g root -m 755 "$candidate" "$prefix/agent/farhelm-agent"
+  seed_agent_release "$prefix/agent/farhelm-agent" "$machine"
   install -d -o "$local_user" -g "$group" -m 700 "$state"
   install -d -o "$local_user" -g "$group" -m 700 "$local_certs"
   if [[ -n $local_stacks ]]; then
@@ -269,6 +292,7 @@ EOF
 )
 if [[ -f $prefix/installed ]]; then
   if ((manage_local)); then install_local_agent; exit 0; fi
+  if [[ -n $agent_binary ]]; then import_agent_binary; fi
   printf 'Farhelm is already installed. Configuration and data were preserved.\nUse systemctl status farhelm; read initial credentials with sudo cat %s/bootstrap-admin.json\n' "$data"
   exit 0
 fi
@@ -387,6 +411,7 @@ FLEET_WEB_PROTOCOL=$protocol
 FLEET_DATA_DIR=$data
 FLEET_WEB_DIST=$prefix/current/apps/web/dist
 FLEET_AGENT_DIST_DIR=$data/agent-dist
+FLEET_AGENT_AUTO_SYNC=$auto_sync
 FLEET_SSH_HOST=0.0.0.0
 FLEET_SSH_PORT=$ssh_port
 FLEET_SSH_PUBLIC_HOST=$public_host
@@ -425,6 +450,7 @@ fi
 printf '\n[Install]\nWantedBy=multi-user.target\n' >> /etc/systemd/system/farhelm.service
 chmod 600 "$config"
 chmod 644 /etc/systemd/system/farhelm.service
+if [[ -n $agent_binary ]] && ((!manage_local)); then import_agent_binary; fi
 systemctl daemon-reload
 systemctl enable --now farhelm.service
 ready=0

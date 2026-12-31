@@ -90,6 +90,8 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env) {
     webProtocol,
     dataDir: resolve(env.FLEET_DATA_DIR ?? "./data"),
     webUpgradeEnabled: env.FLEET_WEB_UPGRADE_ENABLED === "1",
+    agentReleaseAutoSync:
+      agentEnabled && !testMode && env.FLEET_AGENT_AUTO_SYNC !== "0",
     adminUsername: env.FLEET_ADMIN_USER,
     adminPassword: env.FLEET_ADMIN_PASSWORD,
     testMode,
@@ -128,7 +130,10 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env) {
     ...(agentEnabled
       ? {
           agentInstall: {
-            distDir: resolve(env.FLEET_AGENT_DIST_DIR ?? "./data/agent-dist"),
+            distDir: resolve(
+              env.FLEET_AGENT_DIST_DIR ??
+                join(env.FLEET_DATA_DIR ?? "./data", "agent-dist"),
+            ),
             publicUrl: env.FLEET_PUBLIC_URL ?? "",
             caCert: env.FLEET_AGENT_CA_CERT ?? env.FLEET_CA_CERT,
           },

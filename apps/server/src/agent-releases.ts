@@ -11,6 +11,7 @@ import {
   closeSync,
   renameSync,
   unlinkSync,
+  watch,
 } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "./store.js";
@@ -33,7 +34,7 @@ export type Release = {
   version: string;
   size: number;
   enabled: boolean;
-  source: "upload" | "directory";
+  source: "upload" | "directory" | "sync";
   created_at: number;
 };
 type Manifest = Pick<Release, "sha256" | "arch" | "version" | "size"> & {
@@ -51,7 +52,7 @@ export function compareVersion(a: string, b: string) {
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
   return 0;
 }
-function manifest(value: unknown): Manifest {
+export function manifest(value: unknown): Manifest {
   const m = object(value);
   keys(m, ["arch", "version", "sha256", "size", "upgrade_protocol"]);
   const arch = str(m.arch, 1, 16),
@@ -126,6 +127,9 @@ export function registerAgentReleases(
   const row = (sha: string) =>
     db.prepare("SELECT * FROM agent_releases WHERE sha256=?").get(sha) as
       (Omit<Release, "enabled"> & { enabled: number }) | undefined;
+  const byVersion = db.prepare(
+    "SELECT sha256 FROM agent_releases WHERE version=? AND arch=?",
+  );
   function save(
     m: Manifest,
     bytes: Buffer,
@@ -134,9 +138,7 @@ export function registerAgentReleases(
   ) {
     validate(bytes, m);
     const old = row(m.sha256),
-      sameVersion = db
-        .prepare("SELECT sha256 FROM agent_releases WHERE version=? AND arch=?")
-        .get(m.version, m.arch) as { sha256: string } | undefined;
+      sameVersion = byVersion.get(m.version, m.arch);
     if (
       (old &&
         (old.version !== m.version ||
@@ -176,7 +178,9 @@ export function registerAgentReleases(
         d.store.audit(
           source === "upload"
             ? "agent.release_uploaded"
-            : "agent.release_imported",
+            : source === "sync"
+              ? "agent.release_synced"
+              : "agent.release_imported",
           actor,
           null,
           null,
@@ -190,15 +194,12 @@ export function registerAgentReleases(
     if (!d.distDir) return;
     for (const arch of machines) {
       try {
-        const m = manifest(
-          JSON.parse(
-            readFileSync(
-              join(d.distDir, `farhelm-agent-linux-${arch}.json`),
-              "utf8",
-            ),
-          ),
-        );
-        if (m.arch !== arch || row(m.sha256)) continue;
+        const path = join(d.distDir, `farhelm-agent-linux-${arch}.json`);
+        const stat = lstatSync(path);
+        if (!stat.isFile() || stat.size > 4096) continue;
+        const m = manifest(JSON.parse(readFileSync(path, "utf8")));
+        if (m.arch !== arch || row(m.sha256) || byVersion.get(m.version, arch))
+          continue;
         const file = d.artifact(arch);
         if (file) save(m, file.bytes, "directory", null);
       } catch {
@@ -265,10 +266,6 @@ export function registerAgentReleases(
       return { v: 1, release: save(m, req.body, "upload", user.id) };
     },
   );
-  app.get("/api/v1/agent-releases", async (req) => {
-    d.admin(req);
-    return { v: 1, releases: list() };
-  });
   app.post<{ Params: { sha256: string } }>(
     "/api/v1/agent-releases/:sha256",
     async (req) => {
@@ -293,6 +290,21 @@ export function registerAgentReleases(
       return { v: 1, release: { ...r, enabled: b.enabled } };
     },
   );
+  // Native upgrades replace the local Agent only after the Server is healthy.
+  // Also import manifest renames while offline, without waiting for a list request.
+  if (d.distDir === join(d.store.dataDir, "agent-dist")) {
+    try {
+      mkdirSync(d.distDir, { recursive: true, mode: 0o700 });
+      const watcher = watch(d.distDir, { persistent: false }, (_, name) => {
+        if (!name || /^farhelm-agent-linux-(x86_64|aarch64)\.json$/.test(name))
+          importDirectory();
+      });
+      watcher.on("error", () => watcher.close());
+      app.addHook("preClose", async () => watcher.close());
+    } catch {
+      // Read-only deployments can still discover packages on demand.
+    }
+  }
   importDirectory();
-  return { list, get, latest, has };
+  return { list, get, latest, has, save };
 }

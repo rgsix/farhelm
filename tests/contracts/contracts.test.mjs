@@ -20,6 +20,47 @@ const read = (name) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
 const base = "https://fleet.local/contracts/v1/";
 const fixtures = read("fixtures/manifest.json");
 
+test("Agent sync exposes bounded status, fixed source and digest-only package identity in audit", () => {
+  const response = read("fixtures/valid/agent-releases-response.json");
+  const { sync, releases } = response;
+  const valid = (fields) =>
+    validate("agent-releases-response", {
+      ...response,
+      sync: { ...sync, ...fields },
+    });
+  for (const state of ["idle", "syncing", "up_to_date"])
+    assert.ok(valid({ state, last_error: null, retry_after: null }));
+  for (const change of [
+    { enabled: 1 },
+    { state: "upgrading" },
+    { last_synced_at: -1 },
+    { retry_after: "tomorrow" },
+    { latest_remote_version: "v1.2.3-rc" },
+    { last_error: "https://example.invalid/signed" },
+    { last_error: "unexpected" },
+  ])
+    assert.equal(valid(change), false);
+  assert.equal(validate("agent-releases-response", { v: 1, releases }), false);
+  assertValid("agent-release-response", { v: 1, release: releases[0] });
+  assert.equal(
+    validate("agent-release-response", {
+      v: 1,
+      release: { ...releases[0], source: "remote" },
+    }),
+    false,
+  );
+  const audit = read("fixtures/valid/agent-release-synced-audit.json");
+  for (const detail of [
+    { url: "https://example.invalid" },
+    { size: 0 },
+    { sha256: "invalid" },
+  ])
+    assert.equal(
+      validate("audit", { ...audit, detail: { ...audit.detail, ...detail } }),
+      false,
+    );
+});
+
 test("certificate center rejects secret projections, mixed providers, unbounded domains and unsafe targets", () => {
   const request = getValidator("cert-center-request"),
     response = getValidator("cert-center-response");

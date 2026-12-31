@@ -33,7 +33,7 @@
             "type": "boolean"
           },
           "source": {
-            "enum": ["upload", "directory"]
+            "enum": ["upload", "directory", "sync"]
           },
           "created_at": {
             "$ref": "common.schema.json#/$defs/timestamp"
@@ -49,7 +49,53 @@
           "created_at"
         ]
       }
+    },
+    "sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "state": { "enum": ["idle", "syncing", "up_to_date", "error"] },
+        "last_checked_at": { "$ref": "#/$defs/nullableTime" },
+        "last_synced_at": { "$ref": "#/$defs/nullableTime" },
+        "latest_remote_version": {
+          "anyOf": [
+            {
+              "$ref": "agent-release-manifest.schema.json#/properties/version"
+            },
+            { "type": "null" }
+          ]
+        },
+        "retry_after": { "$ref": "#/$defs/nullableTime" },
+        "last_error": {
+          "enum": [
+            null,
+            "AGENT_SYNC_FAILED",
+            "AGENT_SYNC_RATE_LIMITED",
+            "AGENT_SYNC_ASSET_MISSING",
+            "AGENT_SYNC_CHECKSUM_MISMATCH",
+            "AGENT_SYNC_UNTRUSTED_REDIRECT"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "state",
+        "last_checked_at",
+        "last_synced_at",
+        "latest_remote_version",
+        "retry_after",
+        "last_error"
+      ]
     }
   },
-  "required": ["v", "releases"]
+  "required": ["v", "releases", "sync"],
+  "$defs": {
+    "nullableTime": {
+      "anyOf": [
+        { "$ref": "common.schema.json#/$defs/timestamp" },
+        { "type": "null" }
+      ]
+    }
+  }
 }

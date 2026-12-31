@@ -7,8 +7,17 @@
       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "size": 128,
       "enabled": true,
-      "source": "upload",
+      "source": "sync",
       "created_at": 1
     }
-  ]
+  ],
+  "sync": {
+    "enabled": true,
+    "state": "error",
+    "last_checked_at": 2,
+    "last_synced_at": 1,
+    "latest_remote_version": "0.3.0",
+    "retry_after": 900002,
+    "last_error": "AGENT_SYNC_ASSET_MISSING"
+  }
 }

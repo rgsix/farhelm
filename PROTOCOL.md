@@ -157,7 +157,23 @@ Admin-only `GET /api/v1/settings/agent-sync` and `POST /api/v1/settings/agent-sy
 
 管理员 `PUT /api/v1/agent-releases/:sha256` 以 `application/octet-stream` 上传二进制，并在 `X-Agent-Manifest` 头提供 `{arch,version,sha256,size,upgrade_protocol:1}`。在读取请求体前校验管理员身份和清单；最大 64 MiB，最多同时两个上传。平台仅检查文件，不执行上传程序。Agent 的运行时检查和回退协议不变。文件按摘要固定，版本与架构唯一；同一包重试幂等，不允许覆盖另一构建。
 
-`GET /api/v1/agent-releases` 返回所有版本；`POST /api/v1/agent-releases/:sha256` 用 `{v:1,enabled:boolean}` 设置可用状态。升级快照可包含同架构的多个可用版本，前端用所选版本的 SHA-256 提交原批量升级请求。停用禁止创建新的引用，不改变旧批次或未过期安装命令。新安装按架构选最高可用版本并固定摘要。相关闭合结构见 `agent-release-manifest`、`agent-release-response`、`agent-releases-response` 和 `agent-release-availability` 契约。
+管理员 `GET /api/v1/agent-releases` 返回 `{v:1,releases,sync}`（`agent-releases-response.schema.json`）。每个版本的 `source` 为 `upload`、`directory` 或 `sync`。管理员 `GET /api/v1/agent-install/options` 和别名 `GET /api/v1/agent-install/availability` 均返回 `agent-install-options.schema.json`。上述三个 GET 在缺少任一架构时可提前触发后台检查，直接返回本地快照，遵守正在执行的检查和冷却期。
+
+交互式管理员可用 `POST /api/v1/agent-releases/sync` 提交 `{v:1}`（`agent-release-sync-request.schema.json`），不接受 API Token、仓库、地址或版本参数。成功响应与版本列表相同。触发后立即返回，可轮询列表查看进度。已在同步、开关关闭或上游限流期内只返回当前状态。手动请求可提前重试普通失败，实际启动次数全局每分钟最多 3 次，超出返回 HTTP 429 `RATE_LIMIT`。
+
+`sync.enabled` 表示是否允许联网，`state` 为 `idle | syncing | up_to_date | error`。时间均为 Unix 毫秒，尚无值时为 `null`。`last_checked_at` 是上次检查结束时间，`last_synced_at` 是上次成功入库新包的时间，`retry_after` 是出错后下次自动重试的绝对时间。`latest_remote_version` 为最近一次确认的正式版本号（无 `v` 前缀）或 `null`。状态仅保存在当前进程。`last_error` 只返回 `null` 或以下错误码。
+
+| 错误码 | 含义 |
+| --- | --- |
+| `AGENT_SYNC_FAILED` | 网络、超时、格式、大小限制、ELF 校验或存储失败 |
+| `AGENT_SYNC_RATE_LIMITED` | 上游返回 403 或 429 |
+| `AGENT_SYNC_ASSET_MISSING` | 发布文件不存在或名称不唯一 |
+| `AGENT_SYNC_CHECKSUM_MISMATCH` | 校验和、清单身份或二进制内容不一致 |
+| `AGENT_SYNC_UNTRUSTED_REDIRECT` | 下载地址或跳转不受信任，或超过三次跳转 |
+
+同步只读取 `rgsix/farhelm` 最新非草稿、非预发布的 `vX.Y.Z`。按架构跳过已有同版本或更高版本的包，包括已停用包和不同摘要的本地构建。校验 `SHA256SUMS`（含清单摘要时也必须匹配）、严格 JSON 清单和实际二进制后，逐包持久化并写入 `agent.release_synced` 审计，详情仅含 `{arch,version,sha256,size}`。自动检查的 `actor_id` 为 `null`，手动触发时为管理员 ID。单架构失败时保留已入库的包，列表可能同时包含新版本和 `error` 状态。同步不会创建升级任务、向设备下发消息或重启 Agent。
+
+`POST /api/v1/agent-releases/:sha256` 用 `{v:1,enabled:boolean}` 设置可用状态。升级快照可包含同架构的多个可用版本，前端用所选版本的 SHA-256 提交原批量升级请求。停用禁止创建新的引用，不改变旧批次或未过期安装命令。新安装按架构选最高可用版本并固定摘要。相关闭合结构见 `agent-release-manifest`、`agent-release-response` 和 `agent-release-availability` 契约。
 
 ## On-demand Linux process snapshots (v0.3.2)
 

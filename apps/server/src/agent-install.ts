@@ -41,6 +41,7 @@ export function registerAgentInstall(
     serverUrl: () => string;
     ca?: (url: string, fallback: string) => string;
     releases: ReleaseCatalog;
+    checkReleases: () => void;
     artifact: (arch: string) => Artifact | undefined;
   },
 ) {
@@ -151,15 +152,19 @@ export function registerAgentInstall(
     ].join("\n");
     return template.replace("# INSTALL_CONFIGURATION", prefix);
   }
-  app.get("/api/v1/agent-install/options", async (req) => {
+  async function options(req: FastifyRequest) {
     d.admin(req);
+    const architectures = Object.keys(available());
+    d.checkReleases();
     return {
       v: 1,
       server_url: d.serverUrl() ? serverOrigin() : "",
-      architectures: Object.keys(available()),
+      architectures,
       private_ca: !!(d.serverUrl() ? (d.ca?.(serverOrigin(), ca) ?? ca) : ca),
     };
-  });
+  }
+  app.get("/api/v1/agent-install/options", options);
+  app.get("/api/v1/agent-install/availability", options);
   app.post("/api/v1/agent-installations", async (req) => {
     const user = d.admin(req);
     d.rate.check("agent-install:" + user.id, 12);

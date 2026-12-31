@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign, X509Certificate } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import { join, resolve } from "node:path";
@@ -12,6 +20,11 @@ import { Store } from "../../apps/server/dist/store.js";
 import { hash } from "../../apps/server/dist/util.js";
 import { initialize } from "../../deploy/server/bootstrap.mjs";
 import { issueLocal, waitDevice } from "../../deploy/server/enroll-local.mjs";
+import {
+  agentBinary,
+  assertSeed,
+  seedFixture,
+} from "./agent-release-fixture.mjs";
 
 const { WebSocket } = createRequire(import.meta.url)(
   "../../apps/server/node_modules/ws",
@@ -273,4 +286,153 @@ test("installer validates local arguments before sudo or platform checks", () =>
     script,
     /install -d -o "\$local_user" -g "\$group" -m 700 "\$local_certs"/,
   );
+});
+
+// Exercise the installed-Server branch in a private tree. Skip the Linux
+// preflight/privilege escalation and simulate systemd and account management.
+function nativeInstaller(t) {
+  const root = mkdtempSync(join(os.tmpdir(), "fh-install-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const data = join(root, "var/lib/farhelm");
+  const prefix = join(root, "opt/farhelm");
+  const input = join(root, "input");
+  const script = join(root, "install.sh");
+  for (const dir of [
+    "var/lib/farhelm",
+    "opt/farhelm/current/deploy/server",
+    "opt/farhelm/current/apps/server/resources",
+    "opt/farhelm/runtime/bin",
+    "run/lock",
+    "etc/systemd/system",
+    "etc/farhelm",
+  ])
+    mkdirSync(join(root, dir), { recursive: true });
+  symlinkSync(process.execPath, join(prefix, "runtime/bin/node"));
+  writeFileSync(join(prefix, "installed"), "");
+  writeFileSync(join(data, "ca.crt"), "fixture");
+  writeFileSync(
+    join(prefix, "current/apps/server/resources/seed-agent-release.mjs"),
+    seedFixture,
+  );
+  writeFileSync(join(prefix, "current/deploy/server/healthcheck.mjs"), "");
+  writeFileSync(
+    join(prefix, "current/deploy/server/enroll-local.mjs"),
+    `
+    if (process.argv[2] === "--issue")
+      console.log(JSON.stringify({
+        enrollment_token: "x".repeat(43), server_url:"https://127.0.0.1:8444", web_url:"https://localhost:8443"
+      }));
+  `,
+  );
+  const shell = readFileSync(
+    resolve(import.meta.dirname, "../../install.sh"),
+    "utf8",
+  );
+  const mocks = `
+uname() { echo arm64; }
+flock() { :; }
+getent() { return 1; }
+useradd() { :; }
+chgrp() { :; }
+id() { if [[ $2 == farhelm ]]; then echo 123; else echo 124; fi; }
+systemctl() { if [[ $1 == show ]]; then echo not-found; fi; }
+runuser() {
+  [[ $1 == -u && $2 == farhelm && $3 == -- ]] || return 1
+  shift 3; "$@"
+}
+install() {
+  local args=()
+  while (($#)); do
+    case "$1" in -o|-g) shift 2;; *) args+=("$1"); shift;; esac
+  done
+  command install "\${args[@]}"
+}
+`;
+  const isolated =
+    shell.slice(0, shell.indexOf("[[ $(uname -s)")) +
+    mocks +
+    shell.slice(
+      shell.indexOf("prefix=/opt/farhelm;"),
+      shell.indexOf("[[ ! -e $prefix ||"),
+    );
+  writeFileSync(
+    script,
+    isolated.replaceAll(
+      /\/(opt\/farhelm|var\/lib\/farhelm|etc\/farhelm|etc\/systemd|usr\/local\/bin|run\/farhelm-enroll|run\/lock)/g,
+      root + "$&",
+    ),
+  );
+  function install(bytes, ...args) {
+    writeFileSync(input, bytes);
+    const result = spawnSync(
+      "bash",
+      [script, "--agent-binary", input, ...args],
+      {
+        encoding: "utf8",
+        timeout: 10000,
+      },
+    );
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return result;
+  }
+  return { data, prefix, install };
+}
+
+test("managed installation publishes the running architecture and a live offline Server discovers it without a list request", async (t) => {
+  const { data, prefix, install } = nativeInstaller(t);
+  const tls = await fixture(t);
+  const { cert, key } = JSON.parse(
+    readFileSync(join(tls, "certificates/active.json")),
+  );
+  const server = await buildServer({
+    dataDir: data,
+    tlsCert: cert,
+    tlsKey: key,
+    agentReleaseAutoSync: false,
+    agentInstall: {
+      distDir: join(data, "agent-dist"),
+      publicUrl: "https://localhost",
+    },
+  });
+  t.after(() => server.close());
+  const bytes = agentBinary("aarch64");
+  install(bytes, "--manage-local", "--local-device-name", "test");
+  assert.deepEqual(readFileSync(join(prefix, "agent/farhelm-agent")), bytes);
+  const manifest = assertSeed(data, "aarch64", bytes);
+  const release = server.store.db.prepare(
+    "SELECT * FROM agent_releases WHERE arch='aarch64'",
+  );
+  await t.waitFor(() => assert.equal(release.get()?.sha256, manifest.sha256), {
+    timeout: 3000,
+  });
+  assert.equal(release.get().source, "directory");
+  assert.equal(
+    server.store.db
+      .prepare(
+        "SELECT count(*) n FROM audit WHERE action='agent.release_imported'",
+      )
+      .get().n,
+    1,
+  );
+});
+
+test("binary-only install seeds packages without a service and preserves equal/newer builds and unreadable build info", (t) => {
+  const { data, prefix, install } = nativeInstaller(t);
+  const bytes = agentBinary("aarch64");
+  install(bytes);
+  assert.equal(existsSync(join(prefix, "agent")), false);
+  assertSeed(data, "aarch64", bytes);
+  for (const input of [
+    agentBinary("aarch64", "1.9.9"),
+    agentBinary("aarch64", "1.10.0", 1),
+    agentBinary("aarch64", "invalid"),
+    agentBinary("aarch64").subarray(0, 64),
+    agentBinary("x86_64"),
+  ]) {
+    install(input);
+    assertSeed(data, "aarch64", bytes);
+  }
+  const newer = agentBinary("aarch64", "1.11.0");
+  install(newer);
+  assertSeed(data, "aarch64", newer, "1.11.0");
 });

@@ -31,7 +31,7 @@
           "type": "boolean"
         },
         "source": {
-          "enum": ["upload", "directory"]
+          "enum": ["upload", "directory", "sync"]
         },
         "created_at": {
           "$ref": "common.schema.json#/$defs/timestamp"

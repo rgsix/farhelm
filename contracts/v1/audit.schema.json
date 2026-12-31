@@ -304,6 +304,7 @@
         "agent.upgrade_status",
         "agent.release_uploaded",
         "agent.release_imported",
+        "agent.release_synced",
         "agent.release_availability",
         "alert.action", "network.probes_configured", "network.diagnostic",
         "access.user_created",
@@ -2669,7 +2670,7 @@
       "if": {
         "properties": {
           "action": {
-            "const": "agent.release_imported"
+            "enum": ["agent.release_imported", "agent.release_synced"]
           }
         }
       },

@@ -20,6 +20,11 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { assertValid } from "../contracts/validate.mjs";
+import {
+  agentBinary,
+  assertSeed,
+  seedFixture,
+} from "./agent-release-fixture.mjs";
 
 const upgrade = resolve("deploy/server/upgrade.sh");
 const installer = resolve("install.sh");
@@ -140,7 +145,7 @@ uname() { if [[ $1 == -m ]]; then echo x86_64; else echo Linux; fi; }
 id() { echo 123; }
 chown() { :; }
 flock() { [[ ! -e "${root}/lock-busy" ]]; }
-runuser() { shift 3; "$@"; }
+runuser() { [[ $1 == -u && $2 == farhelm && $3 == -- ]] || return 1; shift 3; "$@"; }
 install() {
   local args=()
   while (($#)); do
@@ -153,7 +158,7 @@ systemctl() {
   case "$1" in
     show) echo "path=${prefix}/agent/farhelm-agent ;";;
     is-enabled) if [[ -e "${root}/mask-$2" ]]; then echo masked; return 1; fi;;
-    restart) ! grep -aq broken "${prefix}/agent/farhelm-agent";;
+    restart) if [[ -f "${root}/fail-agent" ]]; then rm "${root}/fail-agent"; return 1; fi;;
     start) if [[ -f "${root}/fail-start" ]]; then rm "${root}/fail-start"; return 1; fi;;
   esac
 }
@@ -399,20 +404,25 @@ test("local Linux Agent is replaced atomically and restarted independently, fail
   const agent = join(f.prefix, "agent/farhelm-agent"),
     binary = join(f.source, "farhelm-agent-linux-x86_64");
   f.put(agent, "original");
-  const elf = Buffer.alloc(80);
-  elf.write("7f454c460201", "hex");
-  elf.writeUInt16LE(62, 18);
+  f.put(
+    join(f.source, "apps/server/resources/seed-agent-release.mjs"),
+    seedFixture,
+  );
+  const elf = agentBinary("x86_64");
   f.put(binary, elf);
   ok(f.update());
   assert.deepEqual(readFileSync(agent), elf);
   assert.equal(statSync(agent).mode & 0o777, 0o755);
   assert.equal(read(agent + ".previous"), "original");
-  f.put(binary, Buffer.concat([elf, Buffer.from("broken")]));
+  assertSeed(f.data, "x86_64", elf);
+  f.put(binary, agentBinary("x86_64", "1.11.0", 1));
+  f.put(join(f.root, "fail-agent"));
   const failed = f.update("--agent-binary", binary);
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /Restoring previous binary/);
   assert.equal(read(f.log).match(/restart farhelm-agent.service/g).length, 3);
   assert.deepEqual(readFileSync(agent), elf);
+  assertSeed(f.data, "x86_64", elf);
   assert.equal(f.version(), "new");
   f.check();
 });

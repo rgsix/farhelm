@@ -126,6 +126,7 @@ import {
   sshRouteAvailable,
 } from "./device-connections.js";
 import { registerAgentReleases, legacyArtifacts } from "./agent-releases.js";
+import { registerAgentReleaseSync } from "./agent-release-sync.js";
 import { registerAgentInstall } from "./agent-install.js";
 import { registerSettings } from "./settings.js";
 import { certificateMatches, managedCertificate } from "./certificate-files.js";
@@ -881,8 +882,24 @@ export async function buildServer(config: ServerConfig) {
     distDir: config.agentInstall?.distDir,
     artifact: legacyArtifact,
   });
+  const releaseSync = registerAgentReleaseSync(app, {
+    admin,
+    rate,
+    releases,
+    // Existing tests also construct production-shaped configurations. No test
+    // process may fall back to the public network for package discovery.
+    fetcher:
+      agentEnabled && config.agentReleaseAutoSync === true
+        ? (config.agentReleaseFetcher ??
+          (config.testMode || process.env.NODE_TEST_CONTEXT
+            ? undefined
+            : fetch))
+        : undefined,
+  });
+  app.addHook("preClose", async () => releaseSync.close());
   const installations = registerAgentInstall(app, {
     releases,
+    checkReleases: releaseSync.onDemand,
     artifact: legacyArtifact,
     store,
     config,
@@ -4264,6 +4281,7 @@ export async function buildServer(config: ServerConfig) {
     await app.close();
     throw error;
   }
+  releaseSync.start();
   return {
     app,
     store,

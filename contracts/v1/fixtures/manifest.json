@@ -1715,6 +1715,21 @@
     "valid": true
   },
   {
+    "path": "valid/agent-release-sync-request.json",
+    "schema": "agent-release-sync-request.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/agent-release-sync-url.json",
+    "schema": "agent-release-sync-request.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/agent-release-synced-audit.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
     "path": "valid/agent-release-availability.json",
     "schema": "agent-release-availability.schema.json",
     "valid": true

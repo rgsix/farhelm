@@ -42,6 +42,8 @@ export interface ServerConfig {
   dataDir: string;
   webUpgradeEnabled?: boolean;
   releaseFetcher?: typeof fetch;
+  agentReleaseAutoSync?: boolean;
+  agentReleaseFetcher?: typeof fetch;
   separateListeners?: boolean;
   agentPort?: number;
   agentPublicPort?: number;

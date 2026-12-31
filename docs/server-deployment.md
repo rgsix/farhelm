@@ -1,8 +1,21 @@
 # 服务端部署：一键安装与 Docker Compose
 
-两种方式都包含构建后的 Vue 网页、API、Agent 接入和 SSH 统一入口；Farhelm 直接提供 HTTP/HTTPS 网页、API 和独立 Agent HTTPS，无需安装 Nginx、单独启动 Vite 或安装 Rust。默认启用 Agent + SSH、HTTPS、平台私有 CA 自动签发/续签。为其他设备分发 Agent 时，二进制和 JSON 清单可在登录后通过「Agent 升级 → 升级包管理」上传。
+两种方式都包含构建后的 Vue 网页、API、Agent 接入和 SSH 统一入口。Farhelm 直接提供 HTTP/HTTPS 网页、API 和独立 Agent HTTPS，无需安装 Nginx、单独启动 Vite 或安装 Rust。默认启用 Agent + SSH、HTTPS、平台私有 CA 自动签发/续签。启用 Agent 接入时，Server 默认在后台准备两个 Linux 架构的安装包。
 
 部署前选择客户端可达的域名或 IP，例如 `10.10.0.10`；不要照抄示例地址。EasyTier 由部署者单独安装，地址和网络策略在系统设置配置。
+
+## Agent 安装包自动准备与离线运行
+
+Server 启动约 2 秒后检查 GitHub 上 `rgsix/farhelm` 的最新正式 Release，此后每 6 小时检查一次。缺少 x86_64 或 aarch64 安装包时，管理员打开安装选项或版本列表也可提前触发检查。**同步只向控制台版本库添加安装包，不会推送升级或重启已接入的设备。** 新安装命令使用对应架构最高的可用版本，已有命令仍使用原来的摘要。
+
+如需配置出口，只允许通过 HTTPS 访问 `api.github.com`、`github.com`、`objects.githubusercontent.com` 和 `release-assets.githubusercontent.com`。Server 核对 `SHA256SUMS`、清单版本、架构和协议，再校验 ELF、实际字节数与 SHA-256。已有同版本或更高版本的架构会跳过，包括本地自编译和已停用的包。下载失败不影响启动、健康检查或已有包。普通失败按 15 分钟、1 小时、6 小时退避，403/429 按 `Retry-After` 或等待 6 小时。管理员可从 [版本库接口](../PROTOCOL.md#agent-安装包版本库扩展) 查看状态和手动重试。
+
+**关闭联网同步**时，将 Server 环境变量设为 `FLEET_AGENT_AUTO_SYNC=0`。自动检查、按需补齐和手动同步都不会访问 GitHub。本地目录导入和「Agent 升级 → 升级包管理」中的手动上传仍可用。
+
+- 原生安装可使用 `sudo FLEET_AGENT_AUTO_SYNC=0 bash install.sh --source . --agent-binary ./farhelm-agent-linux-x86_64`。首次构建仍需准备 Node.js 和 npm 依赖。已安装的服务请编辑 `/etc/farhelm/server.env`，再执行 `sudo systemctl restart farhelm`。
+- Compose 在 `services.server.environment` 中设置 `FLEET_AGENT_AUTO_SYNC: "0"`，再执行 `docker compose up -d --wait` 重新创建服务。要恢复同步，移除该变量或设为 `1` 后重启服务或重建容器。
+
+原生安装使用 `--manage-local` 或 `--agent-binary FILE` 时，以及原生升级成功替换本机 Agent 后，安装器会以非 root 的 `farhelm` 身份读取可信二进制的 `--build-info`，计算实际摘要和大小，把 `farhelm-agent-linux-<架构>` 及同名 `.json` 发布到 `/var/lib/farhelm/agent-dist/`。单独使用 `--agent-binary` 只导入安装包，不创建本机 Agent 服务。无法执行或构建信息无效时跳过导入。Server 启动、发现新清单或读取列表时会校验并导入目录里的包。同版本不同摘要的包发生冲突时保留已入库的版本。
 
 ## 方式一：Linux 一键安装
 
@@ -156,7 +169,7 @@ docker compose ps
 docker compose logs -f server
 ```
 
-**纳管 Compose 宿主机**。登录后在「Agent 升级 → 升级包管理」上传对应架构的二进制和 JSON 清单，选择「添加设备 → Agent 接入」，填写独立非 root 账号（如 `farhelm-agent`）和宿主机可达、证书覆盖的 Agent HTTPS 地址。在宿主机的 Bash 中执行生成的一次性命令，确认设备在线。无需向 Server 容器挂载 Docker 套接字或宿主机目录。详见 [Agent 一键安装](agent-installation.md)。
+**纳管 Compose 宿主机**。登录后选择「添加设备 → Agent 接入」，确认对应架构的安装包已就绪，填写独立非 root 账号（如 `farhelm-agent`）和宿主机可达、证书覆盖的 Agent HTTPS 地址。在宿主机的 Bash 中执行生成的一次性命令，确认设备在线。无需向 Server 容器挂载 Docker 套接字或宿主机目录。详见 [Agent 一键安装](agent-installation.md)。
 
 从桥接模式迁移时，移除自定义 Compose 覆盖里的 `ports` 和桥接网络配置，并在宿主机防火墙上放行需要访问的端口。网页端口映射直接绑定宿主机 IP，无需重新创建容器；原桥接网络内的服务名需换成宿主机可达的地址。
 

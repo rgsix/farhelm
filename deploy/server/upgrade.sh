@@ -410,6 +410,10 @@ if [[ -f $work/agent ]]; then
   mv -f "$work/agent" "$agent"
   restart_agent || fail "Server upgraded, Agent startup failed"
   state=complete
+  seed=$current/apps/server/resources/seed-agent-release.mjs
+  if [[ -f $seed ]]; then
+    as_farhelm "$node" "$seed" "$agent" "$machine" 8>&- || true
+  fi
   printf 'Server and local Agent upgraded and running.\n'
 else
   printf 'Server 已升级，如需同步更新 Agent 可在网页「Agent 升级」推送或下次升级传 --agent-binary\n'
