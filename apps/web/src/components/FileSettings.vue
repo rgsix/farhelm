@@ -42,6 +42,7 @@ async function load() {
   }
 }
 function edit(row?: Policy) {
+  if (row?.builtin) return;
   err.value = "";
   selected.value = "";
   draft.value = row
@@ -68,7 +69,11 @@ function add(key: string) {
 }
 async function save(remove = false) {
   const r = draft.value;
-  if (!r || busy.value) return;
+  if (!r || r.builtin || busy.value) return;
+  if (r.path === "/") {
+    err.value = "服务器根目录由系统管理，请填写自定义子目录的绝对路径。";
+    return;
+  }
   if (
     remove &&
     !window.confirm(
@@ -163,20 +168,28 @@ onMounted(load);
       </button>
     </header>
     <p class="field-hint">
-      目录和操作需明确授权，管理员同样适用。主机使用 Agent 的非 root
-      账号。上传建议选择专用接收目录。修改脚本或热加载目录中的文件可能触发执行，请按需授权。
+      管理员默认可访问已开放目录。具备设备与文件角色权限的成员默认可访问服务器根目录（受安全黑名单与
+      Linux
+      账号权限约束）。如需将特定成员限制在某子目录内，可在此添加自定义目录规则。
     </p>
     <p v-if="err" role="alert" class="notice danger">{{ err }}</p>
     <template v-if="data && !draft">
       <p v-if="!data.roots.length" class="notice neutral">
-        尚未开放任何目录。添加主机上的已有目录，并指定可访问的人员。
+        暂无已登记目录。新版 Agent
+        在线时，首次浏览文件会自动开放服务器根目录，也可手动添加已有目录。
       </p>
       <div v-for="r in data.roots" :key="r.id" class="rule">
         <div>
-          <strong>{{ r.name }}</strong> · {{ r.path
-          }}<small>{{ names(r.actions) }} · {{ r.grants.length }} 条授权</small>
+          <strong>{{ r.name }}</strong> · <bdi class="mono">{{ r.path }}</bdi>
+          <small
+            >{{ names(r.actions)
+            }}<template v-if="!r.builtin">
+              · {{ r.grants.length }} 条授权</template
+            ></small
+          >
         </div>
-        <button class="button secondary small" @click="edit(r)">
+        <span v-if="r.builtin" class="builtin">系统默认根目录</span>
+        <button v-else class="button secondary small" @click="edit(r)">
           调整授权
         </button>
       </div>
@@ -267,7 +280,8 @@ onMounted(load);
               :key="subjectKey(s)"
               :value="subjectKey(s)"
             >
-              {{ role[s.kind] }} · {{ s.name }}
+              {{ role[s.kind] }} · {{ s.name
+              }}{{ s.kind === "user" && s.id === userId ? "（当前账号）" : "" }}
             </option>
           </select>
           <button
@@ -278,20 +292,9 @@ onMounted(load);
           >
             添加授权
           </button>
-          <button
-            v-if="
-              userId &&
-              candidates.some((s) => subjectKey(s) === 'user/' + userId)
-            "
-            type="button"
-            class="button secondary small"
-            @click="add('user/' + userId)"
-          >
-            授权给我
-          </button>
         </div>
-        <p v-if="!draft.grants.length" class="notice warning">
-          当前没有任何人能访问，包括管理员。
+        <p v-if="!draft.grants.length" class="field-hint">
+          管理员无需单独授权。按需添加成员规则以限制访问范围。
         </p>
         <div v-for="(g, i) in draft.grants" :key="subjectKey(g)" class="rule">
           <div>
@@ -316,7 +319,7 @@ onMounted(load);
           </button>
         </div>
         <p class="field-hint">
-          仍需具备对应角色权限和设备范围。预览与下载可能暴露业务机密。单独的上传权限只添加新文件。授予修改权后可覆盖配置，请避开自动执行目录。
+          匹配规则后，成员只能访问本设备上明确授权的目录，仍需具备对应角色权限。移除最后一条匹配规则会恢复默认访问范围。授予修改权后可覆盖配置，请避开自动执行目录。
         </p>
         <div class="choices">
           <button class="button primary">
@@ -356,6 +359,7 @@ fieldset {
   display: grid;
   gap: 14px;
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 fieldset {
   border: 0;
@@ -386,13 +390,21 @@ header,
 }
 small {
   display: block;
-  color: var(--muted);
+  color: var(--text-muted);
+}
+.builtin {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 input:not([type="checkbox"]),
 select {
-  border: 1px solid #cad6df;
-  background: white;
-  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  border-radius: var(--radius-sm);
   padding: 8px;
   min-width: 0;
   max-width: 100%;
@@ -404,7 +416,7 @@ input:not([type="checkbox"]) {
 input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
   margin: 0;
 }
 </style>

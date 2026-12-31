@@ -49,6 +49,13 @@ const root = {
   id: "ssl",
   actions: ["read", "write", "upload", "permissions"],
 };
+const builtin = {
+  ...root,
+  id: "system",
+  name: "服务器根目录",
+  path: "/",
+  builtin: true,
+};
 const target: Deployment = {
   ...version,
   revision: 19,
@@ -573,6 +580,101 @@ const reloadRoutes = {
   },
   [agent + "/services/web%40public.service"]: { actions: ["start", "stop"] },
 };
+it("saves a new default deployment without root_id, target_dir or self authorization", async () => {
+  const { paths, writes } = server({
+    [agent + "/files/roots"]: { roots: [root, builtin] },
+    ["POST " + deployments]: { deployment: target },
+  });
+  await panel();
+  await click("详情与分发");
+  await click("新增分发目标");
+  await set("device_id", device.id);
+  expect(field("use_default_dir").element.checked).toBe(true);
+  expect(wrapper.get(dialog).text()).toContain("/var/lib/farhelm-certs/cert");
+  expect(wrapper.find('[name="root_id"], [name="target_dir"]').exists()).toBe(
+    false,
+  );
+  expect(paths()).not.toContain(agent + "/files/settings");
+  await click("保存目标");
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]).toMatchObject({
+    path: "/api/v1" + deployments,
+    method: "POST",
+    body: { v: 1, device_id: device.id },
+  });
+  expect(writes()[0].body).not.toHaveProperty("root_id");
+  expect(writes()[0].body).not.toHaveProperty("target_dir");
+});
+
+it.each([
+  [builtin.id, "srv/keys"],
+  [root.id, "site"],
+  [root.id, ""],
+])(
+  "keeps an explicit deployment path on %s including an empty target_dir (%s)",
+  async (rootId, dir) => {
+    const { writes } = server({
+      [agent + "/files/roots"]: { roots: [root, builtin] },
+      ["POST " + deployments]: { deployment: target },
+    });
+    await panel();
+    await click("详情与分发");
+    await click("新增分发目标");
+    await set("device_id", device.id);
+    await set("use_default_dir", false);
+    expect(field("root_id").element.value).toBe(builtin.id);
+    expect(field("root_id").text()).toContain("系统默认根目录");
+    await set("root_id", rootId);
+    await set("target_dir", dir);
+    await click("保存目标");
+    expect(writes()[0].body).toMatchObject({
+      root_id: rootId,
+      target_dir: dir,
+    });
+  },
+);
+
+it("preserves edits to existing roots and sends the resolved path when resetting via PUT", async () => {
+  const path = deployments + "/" + target.id;
+  const { writes } = server({
+    [detail]: { certificate: withTarget() },
+    [agent + "/files/roots"]: { roots: [builtin, root] },
+    ["PUT " + path]: { deployment: target },
+  });
+  await panel();
+  await click("详情与分发");
+  await click("编辑", dialog);
+  expect(field("use_default_dir").element.checked).toBe(false);
+  expect(field("root_id").element.value).toBe(target.root_id);
+  expect(field("target_dir").element.value).toBe(target.target_dir);
+  await set("use_default_dir", true);
+  await click("保存目标");
+  expect(writes()[0]).toMatchObject({
+    method: "PUT",
+    body: {
+      revision: target.revision,
+      root_id: builtin.id,
+      target_dir: "var/lib/farhelm-certs/cert",
+    },
+  });
+});
+
+it("never auto-selects a read-only built-in root or offers to edit its permissions", async () => {
+  const { writes } = server({
+    [agent + "/files/roots"]: { roots: [{ ...builtin, actions: ["read"] }] },
+    [agent + "/files/settings"]: { roots: [{ ...builtin, grants: [] }] },
+  });
+  await panel();
+  await click("详情与分发");
+  await click("新增分发目标");
+  await set("device_id", device.id);
+  expect(
+    wrapper.find('[name="use_default_dir"], [name="grant_root_id"]').exists(),
+  ).toBe(false);
+  expect(button("保存目标").attributes("disabled")).toBeDefined();
+  expect(writes()).toHaveLength(0);
+});
+
 it("limits deployment to eligible Agent roots, discovers all reload kinds and validates service actions", async () => {
   const { paths, writes } = server({
     ...reloadRoutes,
@@ -715,7 +817,7 @@ it.each([
 );
 
 it.each([true, false])(
-  "falls back to file settings with effective grants when online=%s and no usable live root",
+  "uses the root actions in admin settings without a self grant when online=%s and no usable live root",
   async (online) => {
     const { paths } = server({
       "/devices": { devices: [{ ...device, control_online: online }] },
@@ -745,7 +847,7 @@ it.each([true, false])(
     expect(paths().includes(agent + "/files/roots")).toBe(online);
     expect(paths()).toContain(agent + "/files/settings");
     expect(field("root_id").text()).toContain(root.name);
-    expect(field("root_id").text()).not.toContain("其他人的目录");
+    expect(field("root_id").text()).toContain("其他人的目录");
     expect(wrapper.get(".cert-target .notice").text()).toContain(
       "专用可写目录",
     );

@@ -78,6 +78,14 @@ const root = {
   actions,
   grants: [grant],
 };
+const builtin = {
+  ...root,
+  id: "system",
+  name: "服务器根目录",
+  path: "/",
+  builtin: true,
+  grants: [],
+};
 const empty = { items: [], gateways: [] };
 const failure = (error: string, status = 409) =>
   Response.json({ v: 1, error }, { status });
@@ -107,6 +115,7 @@ async function start(routes: Record<string, unknown> = {}) {
       ],
     },
     [sites]: { items: [site], gateways: [gateway] },
+    [roots]: { roots: [] },
     ["POST " + sites]: result,
     ["PUT " + sitePath]: result,
     [task]: { task_id, status: "SUCCEEDED" },
@@ -262,6 +271,155 @@ it("opens a single preselected wizard from both certificate actions and respects
   expect(field("domain").element.value).toBe("app.example.com");
 });
 
+it.each([false, true])(
+  "uses the built-in root for a first site without sending gateway (advanced opened=%s)",
+  async (opened) => {
+    const { paths, writes } = await start({
+      [sites]: empty,
+      [roots]: { roots: [root, builtin] },
+    });
+    await openSite();
+    expect(paths()).toContain(roots);
+    expect(paths()).not.toContain(settings);
+    expect(page.get(dialog).text()).toContain(
+      "/var/lib/farhelm-certs/farhelm-gateway",
+    );
+    expect(page.get(dialog).text()).toContain("0.0.0.0:80 / 443");
+    expect(
+      page.get("details.cert-gateway-options").attributes("open"),
+    ).toBeUndefined();
+    if (opened)
+      await page.get("details.cert-gateway-options summary").trigger("click");
+    await set("upstream", "8080");
+    expect(button("一键部署").attributes("disabled")).toBeUndefined();
+    await click("一键部署");
+    expect(writes()).toEqual([
+      {
+        url: "/api/v1" + sites,
+        method: "POST",
+        body: {
+          v: 1,
+          device_id: agent.id,
+          cert_id: certificate.id,
+          domain: site.domain,
+          upstream: "8080",
+        },
+      },
+    ]);
+  },
+);
+
+it("sends custom relative gateway paths and ports on the built-in root", async () => {
+  const { writes } = await start({
+    [sites]: empty,
+    [roots]: { roots: [builtin, root] },
+  });
+  await openSite();
+  await page.get("details.cert-gateway-options summary").trigger("click");
+  expect(field("root_id").text()).toContain("系统默认根目录");
+  expect(field("root_id").element.value).toBe(builtin.id);
+  await set("upstream", "8080");
+  await set("http_port", "8081");
+  await set("https_port", "8443");
+  await set("bind_address", "127.0.0.1");
+  for (const dir of ["../certs", "/srv/ssl", "ssl//key", "a:$b"]) {
+    await set("certs_subdir", dir);
+    await click("一键部署");
+    expect(page.get("[role=alert]").text()).toContain("相对子目录");
+    expect(writes()).toHaveLength(0);
+  }
+  await set("certs_subdir", "srv/ssl");
+  expect(page.get(".cert-gateway-info").text()).toContain("/srv/ssl");
+  expect(page.get(".cert-gateway-info").text()).not.toContain("//srv");
+  await click("一键部署");
+  expect(writes()[0].body.gateway).toEqual({
+    certs_subdir: "srv/ssl",
+    bind_address: "127.0.0.1",
+    http_port: 8081,
+    https_port: 8443,
+  });
+});
+
+it("switches to a custom gateway root without submitting an empty certs_subdir", async () => {
+  const { writes } = await start({
+    [sites]: empty,
+    [roots]: { roots: [builtin, root] },
+  });
+  await openSite();
+  await page.get("details.cert-gateway-options summary").trigger("click");
+  await set("root_id", root.id);
+  expect(field("certs_subdir").attributes("placeholder")).toBe(
+    "farhelm-gateway",
+  );
+  await set("upstream", "8080");
+  await click("一键部署");
+  expect(writes()[0].body.gateway).toEqual({
+    root_id: root.id,
+    bind_address: "0.0.0.0",
+    http_port: 80,
+    https_port: 443,
+  });
+});
+
+it("requires a custom directory on a legacy Agent and never offers to grant a stored built-in root", async () => {
+  const { writes } = await start({
+    [sites]: empty,
+    [settings]: {
+      roots: [
+        builtin,
+        { ...root, grants: [] },
+        { ...root, id: "incomplete", actions: ["read"] },
+      ],
+    },
+  });
+  await openSite();
+  await set("upstream", "8080");
+  expect(button("一键部署").attributes("disabled")).toBeDefined();
+  expect(field("root_id").text()).not.toContain(builtin.name);
+  expect(field("grant_root_id").text()).not.toContain(builtin.name);
+  await set("root_id", root.id);
+  await click("一键部署");
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0].body.gateway.root_id).toBe(root.id);
+});
+
+it("clears advanced options when switching devices and skips root discovery for an existing gateway", async () => {
+  const { paths, writes } = await start({
+    "/devices": {
+      devices: [
+        agent,
+        { ...agent, id: "legacy" },
+        { ...agent, id: "configured" },
+      ],
+    },
+    [sites]: (path: string) =>
+      path.endsWith("=configured")
+        ? { items: [], gateways: [{ ...gateway, device_id: "configured" }] }
+        : empty,
+    [roots]: { roots: [builtin] },
+    "/devices/legacy/files/roots": { roots: [root] },
+  });
+  await openSite();
+  await set("upstream", "8080");
+  await page.get("details.cert-gateway-options summary").trigger("click");
+  await set("certs_subdir", "srv/keys");
+  await set("http_port", "8081");
+  await set("device_id", "configured");
+  expect(page.get(dialog).text()).toContain("将复用");
+  expect(paths()).not.toContain("/devices/configured/files/roots");
+  await set("device_id", "legacy");
+  expect(button("一键部署").attributes("disabled")).toBeDefined();
+  expect(field("certs_subdir").element.value).toBe("");
+  expect(field("http_port").element.value).toBe("80");
+  await set("root_id", root.id);
+  await click("一键部署");
+  expect(writes()[0].body).toMatchObject({
+    device_id: "legacy",
+    gateway: { root_id: root.id, http_port: 80 },
+  });
+  expect(writes()[0].body.gateway).not.toHaveProperty("certs_subdir");
+});
+
 it("creates, verifies and selects a directory inside the wizard, then deploys with the first gateway defaults", async () => {
   const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue();
   let saved = false;
@@ -356,7 +514,7 @@ it("creates, verifies and selects a directory inside the wizard, then deploys wi
   expect(page.get(dialog).text()).toContain("部署成功");
 });
 
-it("uses effective group grants, repairs both permission ceilings without losing other grants, and takes custom ports", async () => {
+it("repairs a custom root's action ceiling without losing other grants and takes custom ports", async () => {
   const group = { ...grant, kind: "group", id: "ops" };
   const other = { kind: "role", id: admin.id, actions: ["read", "preview"] };
   const partial = {
@@ -382,6 +540,7 @@ it("uses effective group grants, repairs both permission ceilings without losing
     [docker]: () => failure("DOCKER_READ_FAILED"),
   });
   await openSite();
+  await set("root_id", "group");
   expect(field("root_id").element.value).toBe("group");
   expect(field("root_id").text()).not.toContain("$cert");
   expect(field("root_id").text()).not.toContain("control");
@@ -435,7 +594,7 @@ it.each(["create", "repair"])(
   "reuses inline %s authorization in the deployment target form",
   async (action) => {
     const other = { ...grant, id: "another-admin" };
-    const original = { ...root, grants: [other] };
+    const original = { ...root, actions: ["read"], grants: [other] };
     let saved = false;
     const path = certs + "/" + certificate.id + "/deployments";
     const { writes } = await start({
@@ -622,7 +781,9 @@ it("shows inline file policy errors and reloads the latest revision before grant
   let revision = 4;
   const { writes } = await start({
     [sites]: empty,
-    [settings]: () => ({ roots: [{ ...root, revision, grants: [] }] }),
+    [settings]: () => ({
+      roots: [{ ...root, revision, actions: ["read"], grants: [] }],
+    }),
     ["PUT " + settings]: () =>
       failure(revision++ === 4 ? "FILE_CHANGED" : "FILE_WRITE_UNAVAILABLE"),
   });

@@ -18,6 +18,7 @@ export type Folder = {
   id: string;
   name: string;
   path: string;
+  builtin?: boolean;
   mount: string | null;
   revision: number;
   actions: FileAction[];
@@ -50,14 +51,25 @@ export const types = {
   blocked: "受限文件",
 };
 export const join = (parent: string, name: string) =>
-  [parent, name].filter(Boolean).join("/");
+  parent === "/"
+    ? "/" + name.replace(/^\/+/, "")
+    : [parent, name].filter(Boolean).join("/");
 export const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 export const imageName = (name: string) =>
   /\.(png|jpg|jpeg|gif|webp)$/i.test(name);
 export function locate(roots: Folder[], path: string): Location {
-  const r = roots.find((r) => path === r.path || path.startsWith(r.path + "/"));
-  if (!r) throw Error("此路径不在已授权的目录中");
-  return { root_id: r.id, path: path.slice(r.path.length + 1) };
+  if (!path.startsWith("/")) throw Error("请输入完整的绝对路径");
+  const absolute = path.replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
+  // Prefer a matching custom root, which may have its own mount and actions.
+  const root =
+    roots.find(
+      (r) => absolute === r.path || absolute.startsWith(r.path + "/"),
+    ) ?? roots.find((r) => r.path === "/");
+  if (!root) throw Error("此路径不在已开放的目录中");
+  return {
+    root_id: root.id,
+    path: absolute.slice(root.path === "/" ? 1 : root.path.length + 1),
+  };
 }
 export function permission(mode: number) {
   const s = "rwxrwxrwx".split("").map((c, i) => (mode & (256 >> i) ? c : "-"));

@@ -345,9 +345,11 @@ onBeforeUnmount(() => {
           >
             <span
               ><b>{{ r.unit }}</b
-              ><small :title="r.description">{{
-                r.description || r.load
-              }}</small></span
+              ><small :title="r.description"
+                ><span v-if="!ssh" :class="{ operable: r.operable }"
+                  >{{ r.operable ? "可操作" : "只读" }} ·</span
+                >{{ r.description || r.load }}</small
+              ></span
             >
             <span
               :class="{ bad: r.state === 'failed', ok: r.state === 'active' }"
@@ -611,7 +613,8 @@ onBeforeUnmount(() => {
   display: grid;
   min-width: 0;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   grid-template-columns: minmax(0, 1fr);
 }
 .line {
@@ -628,7 +631,7 @@ p {
   margin: 0;
 }
 h3 {
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .toolbar,
 .inspector {
@@ -642,7 +645,7 @@ input[type="search"] {
   max-width: 100%;
   min-height: 32px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .stats button,
 .star,
@@ -656,14 +659,14 @@ input[type="search"] {
 .stats button {
   padding: 6px 10px;
   border-radius: 6px;
-  background: #f4f7fa;
+  background: var(--surface-hover);
 }
 .stats b {
   margin-left: 4px;
 }
 .stats [aria-pressed="true"] {
-  background: #dff4f0;
-  color: #075d57;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
 }
 .columns {
   align-items: start;
@@ -700,18 +703,18 @@ label input {
   border-bottom: 1px solid var(--border);
 }
 .head {
-  color: var(--muted);
-  font-size: 12px;
-  background: #f7f9fc;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  background: var(--surface-subtle);
   min-height: 36px;
 }
 .star {
   font-size: 21px;
-  color: #8896a5;
+  color: var(--text-muted);
   padding: 6px;
 }
 .star[aria-pressed="true"] {
-  color: #af7209;
+  color: var(--warn-fg);
 }
 .row {
   display: grid;
@@ -731,22 +734,25 @@ label input {
 }
 .row small {
   display: block;
-  color: var(--muted);
+  color: var(--text-muted);
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
+}
+.operable {
+  color: var(--accent-hover);
 }
 .entry:hover,
 .chosen {
-  background: #f0faf8;
+  background: var(--accent-soft);
 }
 .chosen {
-  box-shadow: inset 3px 0 var(--teal);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .bad {
-  color: #b83932;
+  color: var(--danger-fg);
 }
 .ok {
-  color: var(--teal);
+  color: var(--ok-fg);
 }
 .empty {
   padding: 24px;
@@ -767,7 +773,7 @@ label input {
 }
 .tabs button[aria-pressed="true"] {
   font-weight: 700;
-  color: var(--teal);
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 6px;
 }
@@ -777,17 +783,17 @@ label input {
   gap: 10px;
 }
 .plots > div {
-  background: #f3f8fa;
+  background: var(--surface-subtle);
   border-radius: 8px;
   padding: 10px;
-  color: var(--teal);
+  color: var(--accent);
   display: grid;
   gap: 6px;
   min-width: 0;
 }
 .plots b {
   font-size: 18px;
-  color: var(--navy);
+  color: var(--text-primary);
 }
 svg {
   width: 100%;
@@ -802,7 +808,7 @@ dd {
   margin: 0;
 }
 dt {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 @container (max-width:800px) {
   .grid {

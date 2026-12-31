@@ -75,14 +75,14 @@ async function toggle() {
   align-items: center;
   border-radius: 7px;
   margin: 2px 0;
-  color: #3c5368;
+  color: var(--text-secondary);
 }
 .node:hover {
-  background: #eff3f6;
+  background: var(--surface-hover);
 }
 .node.active {
-  background: #e0f2f0;
-  color: #076d66;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
   font-weight: 600;
 }
 button {
@@ -105,6 +105,6 @@ button[aria-expanded] {
 }
 small {
   margin-left: 22px;
-  color: #738999;
+  color: var(--text-muted);
 }
 </style>

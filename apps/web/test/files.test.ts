@@ -1,7 +1,19 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { api } from "../src/api/client";
-import { locate, permission, uniqueName, type Folder } from "../src/files";
+import type { Device, User } from "../src/api/types";
+import * as clipboard from "../src/clipboard";
+import FilePanel from "../src/components/FilePanel.vue";
+import FileSettings from "../src/components/FileSettings.vue";
+import {
+  join,
+  locate,
+  permission,
+  uniqueName,
+  type Folder,
+} from "../src/files";
 import { cancel, enqueue, jobs, resetFiles, maxFile } from "../src/file-queue";
+enableAutoUnmount(afterEach);
 afterEach(() => {
   resetFiles();
   vi.restoreAllMocks();
@@ -14,6 +26,184 @@ const dir: Folder = {
   mount: "/",
   actions: ["read"],
 };
+const builtin: Folder = {
+  ...dir,
+  id: "system-root",
+  name: "服务器根目录",
+  path: "/",
+  builtin: true,
+  revision: 4,
+};
+const device = {
+  id: "one",
+  name: "主机",
+  connection_kind: "agent",
+  control_online: true,
+} as Device;
+const user: User = {
+  id: "a",
+  username: "管理员",
+  role: "admin",
+  device_scope: "*",
+};
+
+it("resolves / and its children without shadowing a custom root", () => {
+  const roots = [builtin, dir];
+  expect(join("/", "")).toBe("/");
+  expect(join("/", "etc/nginx")).toBe("/etc/nginx");
+  expect(join("/", "/etc/nginx")).toBe("/etc/nginx");
+  expect(locate(roots, "/")).toEqual({ root_id: builtin.id, path: "" });
+  expect(locate(roots, "/etc/nginx/")).toEqual({
+    root_id: builtin.id,
+    path: "etc/nginx",
+  });
+  expect(locate(roots, "/app/logs/current")).toEqual({
+    root_id: dir.id,
+    path: "current",
+  });
+  expect(locate(roots, "/app/logs-old")).toEqual({
+    root_id: builtin.id,
+    path: "app/logs-old",
+  });
+  expect(() => locate(roots, "etc")).toThrow();
+});
+it("browses the default root using relative requests, single-slash breadcrumbs and absolute copies", async () => {
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue();
+  const request = vi
+    .spyOn(api, "request")
+    .mockImplementation(async (path, options) => {
+      if (path.endsWith("/roots")) return { roots: [dir, builtin] };
+      if (path.endsWith("/favorites")) return { favorites: [] };
+      if (path.endsWith("/list")) {
+        const { path: at } = options!.body as { path: string };
+        const name = at === "" ? "etc" : "nginx";
+        return {
+          total: 1,
+          free: 200,
+          entries: [{ name, kind: "dir", mode: 0o755, modified: 1 }],
+        };
+      }
+      throw Error(path);
+    });
+  const panel = mount(FilePanel, {
+    props: { device, user },
+    global: { stubs: { FileActions: true } },
+  });
+  await flushPromises();
+  const listing = () =>
+    request.mock.calls.filter(([path]) => path.endsWith("/list")).at(-1)?.[1]
+      ?.body;
+  const crumbs = () => panel.get(".crumbs").text();
+  expect(listing()).toMatchObject({ root_id: builtin.id, path: "" });
+  expect(crumbs()).toBe("/");
+  for (const path of ["etc", "etc/nginx"]) {
+    await panel.get("button.entry").trigger("click");
+    await flushPromises();
+    expect(crumbs()).toBe("/" + path);
+    expect(listing()).toMatchObject({ root_id: builtin.id, path });
+  }
+  await panel.get('[aria-label="复制当前路径"]').trigger("click");
+  expect(copy).toHaveBeenCalledWith("/etc/nginx");
+  await panel.findAll(".crumbs button")[1].trigger("click");
+  await flushPromises();
+  expect(crumbs()).toBe("/etc");
+  await panel.get('[aria-label="输入路径"]').trigger("click");
+  const input = panel.get('[aria-label="输入完整路径"]');
+  await input.setValue("/");
+  await input.trigger("keydown.enter");
+  await flushPromises();
+  expect(crumbs()).toBe("/");
+  expect(listing()).toMatchObject({ root_id: builtin.id, path: "" });
+});
+it("opens an absolute service path under / for a member without reading admin settings", async () => {
+  const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
+    if (path.endsWith("/roots")) return { roots: [builtin] };
+    if (path.endsWith("/favorites")) return { favorites: [] };
+    if (path.endsWith("/stat")) return { entry: { kind: "dir" } };
+    if (path.endsWith("/list")) return { entries: [], free: 12, total: 0 };
+    throw Error(path);
+  });
+  const panel = mount(FilePanel, {
+    props: {
+      device,
+      user: {
+        ...user,
+        role: "ops",
+        permissions: ["devices.read", "files.read"],
+      },
+      start: { path: "/etc/nginx", mount: false },
+    },
+    global: { stubs: { FileActions: true } },
+  });
+  await flushPromises();
+  expect(request).toHaveBeenCalledWith("/devices/one/files/stat", {
+    method: "POST",
+    body: { v: 1, root_id: builtin.id, path: "etc/nginx" },
+  });
+  expect(panel.get(".crumbs").text()).toBe("/etc/nginx");
+  expect(panel.text()).not.toContain("目录授权");
+  expect(request).toHaveBeenCalledTimes(4);
+});
+it("shows upgrade and custom directory options without requiring self grants", async () => {
+  vi.spyOn(api, "request").mockImplementation(async () => ({
+    roots: [],
+    favorites: [],
+  }));
+  const panel = mount(FilePanel, { props: { device, user } });
+  await flushPromises();
+  expect(panel.text()).toContain("升级 Agent");
+  expect(panel.text()).toContain("手动添加");
+  expect(panel.text()).not.toContain("授予自己");
+});
+it("labels the immutable root and keeps editing and removal on custom rules only", async () => {
+  const request = vi.spyOn(api, "request").mockResolvedValue({
+    subjects: [{ kind: "user", id: user.id, name: user.username }],
+    roots: [builtin, dir].map((root) => ({ ...root, grants: [] })),
+  });
+  const settings = mount(FileSettings, {
+    props: { device: device.id, userId: user.id },
+  });
+  await flushPromises();
+  const [system, custom] = settings.findAll(".rule");
+  expect(settings.text()).toContain("管理员默认可访问已开放目录");
+  expect(system.text()).toContain("系统默认根目录");
+  expect(system.find("button").exists()).toBe(false);
+  await custom.get("button").trigger("click");
+  expect(
+    settings.get<HTMLInputElement>('[placeholder="/data/orders/logs"]').element
+      .value,
+  ).toBe(dir.path);
+  expect(settings.text()).toContain("移除目录授权");
+  expect(settings.text()).not.toContain("授权给我");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+it("rejects recreating / and saves a custom root with no self grant", async () => {
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValue({ subjects: [], roots: [] });
+  const settings = mount(FileSettings, {
+    props: { device: device.id, userId: user.id },
+  });
+  await flushPromises();
+  await settings.get("header button").trigger("click");
+  await settings.get('[placeholder="订单服务日志"]').setValue("日志");
+  const path = settings.get('[placeholder="/data/orders/logs"]');
+  await path.setValue("/");
+  await settings.get("form").trigger("submit");
+  expect(settings.get("[role=alert]").text()).toContain("系统管理");
+  expect(request).toHaveBeenCalledTimes(1);
+  await path.setValue(dir.path);
+  await settings.get("form").trigger("submit");
+  expect(request).toHaveBeenCalledWith("/devices/one/files/settings", {
+    method: "PUT",
+    body: expect.objectContaining({
+      path: dir.path,
+      revision: 0,
+      actions: ["read"],
+      grants: [],
+    }),
+  });
+});
 it("matches full authorized path segments and retains special permission bits", () => {
   expect(locate([dir], "/app/logs/中文 空格")).toEqual({
     root_id: "r",

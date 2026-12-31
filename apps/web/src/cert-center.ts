@@ -90,8 +90,8 @@ export type ReloadKind = keyof typeof reloadLabels;
 export type ReloadAction = "reload" | "restart";
 export interface DeploymentConfig {
   device_id: string;
-  root_id: string;
-  target_dir: string;
+  root_id?: string;
+  target_dir?: string;
   cert_filename: string;
   key_filename: string;
   auto_deploy: boolean;
@@ -99,7 +99,7 @@ export interface DeploymentConfig {
   reload_target: string | null;
   reload_action: ReloadAction | null;
 }
-export interface Deployment extends Versioned, DeploymentConfig {
+export interface Deployment extends Versioned, Required<DeploymentConfig> {
   cert_id: string;
   last_status: keyof typeof deploymentLabels;
   last_error: string | null;

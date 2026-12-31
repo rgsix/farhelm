@@ -11,7 +11,14 @@ import {
   type ReloadAction,
   type ReloadKind,
 } from "../cert-center";
-import { reloadOptions, servicesPath } from "../cert-deployment";
+import {
+  defaultCertDir,
+  reloadOptions,
+  servicesPath,
+  subdirError,
+  useCertRoots,
+  validCertSubdir,
+} from "../cert-deployment";
 import type { Folder } from "../files";
 import CertRootPicker from "./CertRootPicker.vue";
 import { actionLabels, type ServiceDetail } from "../services";
@@ -30,7 +37,7 @@ const emit = defineEmits<{
 }>();
 const current = props.row;
 const deviceId = ref(current?.device_id ?? "");
-const rootId = ref(current?.root_id ?? "");
+const preferDefault = ref(!current);
 const dir = ref(current?.target_dir ?? "");
 const certFile = ref(current?.cert_filename ?? "fullchain.pem");
 const keyFile = ref(current?.key_filename ?? "privkey.pem");
@@ -44,6 +51,20 @@ const error = ref("");
 const device = computed(() =>
   props.devices.find((item) => item.id === deviceId.value),
 );
+const picker = useCertRoots(() => device.value, props.user, {
+  initialRootId: current?.root_id,
+});
+const defaultDir = defaultCertDir(props.certId);
+const defaultRoot = computed(() => preferDefault.value && picker.builtin);
+watch(
+  () => picker.roots,
+  (items) => emit("roots", items),
+);
+watch(deviceId, () => {
+  preferDefault.value = true;
+  dir.value = "";
+  error.value = "";
+});
 function setSaving(value: boolean) {
   saving.value = value;
   emit("saving", value);
@@ -122,7 +143,8 @@ watch(
       else if (!previous && actions.value.length === 1)
         action.value = actions.value[0];
       if (!actions.value.length)
-        actionsError.value = "该服务未授权重载或重启，请检查服务授权。";
+        actionsError.value =
+          "该服务当前不支持重载或重启，请核对服务状态和操作权限。";
     } catch (e) {
       if (active) actionsError.value = certError(e);
     } finally {
@@ -135,7 +157,7 @@ watch(
 const ready = computed(
   () =>
     !!device.value &&
-    !!rootId.value &&
+    (defaultRoot.value || picker.root) &&
     (kind.value === "none" ||
       (options.value.some((o) => o.id === target.value) &&
         (kind.value !== "systemd_service" ||
@@ -153,18 +175,12 @@ async function save() {
     error.value = certError("INVALID_CERT_FILENAME");
     return;
   }
-  if (
-    dir.value &&
-    (/^[A-Za-z]:|\\|\.\./.test(dir.value) ||
-      dir.value.split("/").some((segment) => !segment || segment === "."))
-  ) {
-    error.value = "请使用相对子目录，不可包含绝对路径、反斜杠、空段或点段。";
+  if (!defaultRoot.value && !validCertSubdir(dir.value)) {
+    error.value = subdirError;
     return;
   }
   const config: DeploymentConfig = {
     device_id: deviceId.value,
-    root_id: rootId.value,
-    target_dir: dir.value,
     cert_filename: certFile.value,
     key_filename: keyFile.value,
     auto_deploy: auto.value,
@@ -177,6 +193,15 @@ async function save() {
           ? action.value || null
           : "restart",
   };
+  // POST resolves omitted paths. PUT preserves omitted fields, so resetting an
+  // existing target to the default requires the full destination.
+  if (!defaultRoot.value) {
+    config.root_id = picker.rootId;
+    config.target_dir = dir.value;
+  } else if (current) {
+    config.root_id = defaultRoot.value.id;
+    config.target_dir = defaultDir;
+  }
   setSaving(true);
   error.value = "";
   try {
@@ -207,20 +232,27 @@ async function save() {
           </option>
         </select>
       </label>
-      <CertRootPicker
-        v-model="rootId"
-        :device="device"
-        :user="user"
-        @roots="emit('roots', $event)"
-        @saving="setSaving"
-      />
-      <label
-        >相对子目录<input
-          v-model.trim="dir"
-          name="target_dir"
-          maxlength="2048"
-          placeholder="留空表示根目录，例如 sites/example.com"
-      /></label>
+      <label v-if="picker.builtin" class="cert-toggle">
+        <input v-model="preferDefault" name="use_default_dir" type="checkbox" />
+        使用默认证书目录 <bdi class="mono">/{{ defaultDir }}</bdi>
+      </label>
+      <template v-if="device && !defaultRoot">
+        <CertRootPicker :picker="picker" @saving="setSaving" />
+        <label v-if="!picker.loading && picker.roots.length">
+          相对子目录
+          <input
+            v-model.trim="dir"
+            name="target_dir"
+            maxlength="2048"
+            placeholder="例如 sites/example.com"
+          />
+          <span class="field-hint"
+            >留空将直接写入所选根目录<bdi v-if="picker.root" class="mono">
+              {{ picker.root.path }}</bdi
+            >。</span
+          >
+        </label>
+      </template>
       <div class="cert-columns">
         <label
           >证书文件名<input

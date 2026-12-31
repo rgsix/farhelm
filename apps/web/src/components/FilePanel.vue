@@ -383,7 +383,7 @@ async function init() {
     }
     const first = start
       ? roots.value.find((r) => r.mount === start.path)
-      : roots.value[0];
+      : (roots.value.find((r) => r.builtin) ?? roots.value[0]);
     if (!first) {
       error.value = "当前挂载点下没有已授权的目录。可在目录栏选择其他位置。";
       drawer.value = true;
@@ -443,7 +443,8 @@ onBeforeUnmount(() => {
 async function jump(path: string) {
   const n = seq;
   try {
-    const l = locate(roots.value, path.replace(/\/+$/, ""));
+    const l = locate(roots.value, path);
+    if (!l.path) return visit(l);
     const { entry } = await post<{ entry: Entry }>(device, "stat", l);
     if (!alive || seq !== n) return;
     if (entry.kind === "dir") await visit(l);
@@ -652,8 +653,8 @@ function title(r: Entry) {
     <div v-if="ssh" class="empty">
       <strong>文件管理需要 Linux Agent</strong>
       <p>
-        当前设备使用 SSH 接入。安装 Agent 后可授权目录，文件操作不会自动切换到
-        SSH。
+        当前设备使用 SSH 接入。安装新版 Agent
+        后可浏览服务器根目录，文件操作不会自动切换到 SSH。
       </p>
       <button class="button primary" v-if="isAdmin" @click="emit('install')">
         安装 Agent
@@ -677,13 +678,13 @@ function title(r: Entry) {
             ? "正在连接目录…"
             : error
               ? "暂时无法访问文件"
-              : "没有已授权的目录"
+              : "暂无可访问的目录"
         }}</strong>
         <p v-if="!busy && !error">
           {{
             isAdmin
-              ? "选择「目录授权」添加服务器上的已有目录，再将访问权限授予自己或协作者。"
-              : "联系管理员申请访问指定目录。"
+              ? "升级 Agent 后默认支持浏览服务器根目录，也可在「目录授权」中手动添加已有目录。"
+              : "新版 Agent 默认支持浏览服务器根目录。请联系管理员核对 Agent 版本、设备范围和文件权限。"
           }}
         </p>
       </div>
@@ -759,7 +760,7 @@ function title(r: Entry) {
                   {{ root.path }}
                 </button>
                 <template v-for="(part, i) in crumbs" :key="i"
-                  ><span>/</span
+                  ><span v-if="i > 0 || root.path !== '/'">/</span
                   ><button
                     @click="
                       visit({
@@ -926,7 +927,7 @@ function title(r: Entry) {
                           />
                           <path
                             d="M2 10h20v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"
-                            fill="#f5bb49"
+                            fill="var(--warn-border)"
                           />
                         </svg>
                         <svg

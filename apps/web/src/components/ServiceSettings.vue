@@ -98,8 +98,10 @@ async function save(mode: "bindings" | "authorizations") {
   <fieldset v-if="config" :disabled="busy">
     <legend>此服务的访问授权</legend>
     <p class="muted">
-      授权仅对 {{ detail.unit }} 生效。还需对应角色权限、设备范围及 Linux
-      权限。未授权时管理员也无法操作或读取日志。
+      管理员及拥有对应服务角色权限的成员默认可直接操作服务。仅需开放日志或对特定成员收窄单服务权限时在此配置。
+    </p>
+    <p class="field-hint">
+      日志需单独授权。匹配规则后，普通成员只能在本设备上执行明确授权的服务操作。移除最后一条匹配规则会恢复角色默认权限。
     </p>
     <div v-for="(g, i) in config.grants" :key="g.kind + g.id" class="grant">
       <b
@@ -159,6 +161,7 @@ label {
 input[type="checkbox"] {
   margin: 0;
   width: auto;
+  accent-color: var(--accent);
 }
 .grant {
   padding: 8px 0;

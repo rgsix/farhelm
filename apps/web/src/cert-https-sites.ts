@@ -7,6 +7,7 @@ import {
   type Deployment,
 } from "./cert-center";
 import type { Container } from "./docker";
+import type { Folder } from "./files";
 
 export const sitesPath = "/cert-center/sites";
 export const sitePath = (id: string) =>
@@ -98,6 +99,27 @@ export function gatewayConfig(gateway?: GatewayConfig): GatewayConfig {
     bind_address: gateway?.bind_address ?? "0.0.0.0",
     http_port: gateway?.http_port ?? 80,
     https_port: gateway?.https_port ?? 443,
+  };
+}
+export function firstGatewayOptions(
+  root: Folder | undefined,
+  subdir: string,
+  config: GatewayConfig,
+) {
+  if (!root) return;
+  const defaults = gatewayConfig();
+  if (
+    root.builtin &&
+    !subdir &&
+    config.bind_address === defaults.bind_address &&
+    config.http_port === defaults.http_port &&
+    config.https_port === defaults.https_port
+  )
+    return;
+  return {
+    ...(!root.builtin && { root_id: root.id }),
+    ...(subdir && { certs_subdir: subdir }),
+    ...config,
   };
 }
 export function gatewayAddress(config: GatewayConfig) {

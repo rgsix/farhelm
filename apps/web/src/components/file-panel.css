@@ -6,11 +6,11 @@ input[type="file"][hidden],
   .actions .sort-mobile {
     display: flex;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .sort-mobile select {
-    color: #456174;
-    background: white;
+    color: var(--text-secondary);
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 4px;
@@ -35,7 +35,8 @@ input[type="file"][hidden],
   container-type: inline-size;
   overflow: hidden;
   min-width: 0;
-  color: var(--navy);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
   margin: 14px 0;
   position: relative;
 }
@@ -73,13 +74,13 @@ footer {
   border-bottom: 1px solid var(--border);
 }
 h3 {
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .context,
 .hint,
 footer {
-  color: #657b8c;
-  font-size: 12px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
 }
 .layout {
   display: grid;
@@ -87,7 +88,7 @@ footer {
   min-height: 430px;
 }
 aside {
-  background: #f7f9fb;
+  background: var(--surface-subtle);
   padding: 8px 12px 20px;
   border-right: 1px solid var(--border);
   overflow: auto;
@@ -95,8 +96,8 @@ aside {
 }
 aside h4 {
   padding: 16px 6px 7px;
-  font-size: 12px;
-  color: #607487;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 .hint {
   padding: 3px 6px 12px;
@@ -116,7 +117,7 @@ footer {
   border-bottom: 1px solid var(--border);
 }
 .actions {
-  font-size: 13px;
+  font-size: var(--text-sm);
   gap: 14px;
   justify-content: flex-start;
 }
@@ -124,7 +125,7 @@ footer {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #496476;
+  color: var(--text-secondary);
 }
 .actions form {
   flex: 0 1 270px;
@@ -144,7 +145,7 @@ button:not(.button) {
   border-radius: 5px;
 }
 button:not(.button):disabled {
-  color: #aab5c0;
+  color: var(--text-muted);
   cursor: default;
 }
 button:not(.button):not(:disabled):hover {
@@ -158,8 +159,8 @@ button.favorite {
   overflow: hidden;
   text-overflow: ellipsis;
   width: 100%;
-  color: #456176;
-  font-size: 13px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   padding: 6px;
 }
 .bar > button:not(.button) {
@@ -169,26 +170,26 @@ button.favorite {
   flex: none;
 }
 .bar > button.star {
-  color: #c28612;
+  color: var(--warn-fg);
 }
 .crumbs,
 input:not([type="checkbox"]) {
   flex: 1;
   min-width: 0;
-  background: white;
-  border: 1px solid #d4dee5;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   height: 34px;
   padding: 0 9px;
-  outline-color: var(--teal);
-  font-size: 13px;
+  outline-color: var(--accent);
+  font-size: var(--text-sm);
 }
 .crumbs {
   overflow: auto;
   gap: 2px;
   white-space: nowrap;
   cursor: text;
-  color: #527084;
+  color: var(--text-secondary);
   scrollbar-width: thin;
 }
 .crumbs button {
@@ -196,23 +197,23 @@ input:not([type="checkbox"]) {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--teal);
+  color: var(--accent);
 }
 .crumbs span {
-  color: #adbcc5;
+  color: var(--text-muted);
 }
 .actions form button {
   height: 34px;
-  border: 1px solid #d4dee5;
+  border: 1px solid var(--border-strong);
   border-left: 0;
   border-radius: 0 6px 6px 0;
-  background: #f6f9fa;
+  background: var(--surface-subtle);
   min-width: 52px;
 }
 input[type="checkbox"] {
   width: 15px;
   height: 15px;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
   margin: 0;
   vertical-align: middle;
 }
@@ -225,30 +226,30 @@ table {
   width: 100%;
   table-layout: fixed;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   border-collapse: separate;
   border-spacing: 0;
 }
 th,
 td {
   border: 0;
-  border-bottom: 1px solid #edf1f4;
+  border-bottom: 1px solid var(--border);
   padding: 8px 5px;
   text-align: left;
-  color: #445b6e;
+  color: var(--text-secondary);
   font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 th {
-  background: #f3f6f8;
+  background: var(--surface-hover);
   position: sticky;
   top: 0;
   z-index: 1;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  color: #557084;
+  color: var(--text-secondary);
 }
 th button:not(.button) {
   padding: 3px 0;
@@ -288,7 +289,7 @@ th:first-child {
 }
 .more button {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 tr.checked td {
   background: var(--accent-soft);
@@ -300,7 +301,7 @@ button.entry {
   display: flex;
   gap: 8px;
   align-items: center;
-  color: #20384b;
+  color: var(--text-primary);
   padding: 4px 0;
   text-align: left;
   width: 100%;
@@ -309,13 +310,13 @@ button.entry {
   width: 20px;
   height: 20px;
   flex: none;
-  color: #5786ae;
+  color: var(--accent);
 }
 .entry svg.folder {
-  fill: #db961c;
+  fill: var(--warn-fg);
 }
 .entry svg.blocked {
-  color: #a7b2bc;
+  color: var(--text-muted);
 }
 .entry span,
 .entry bdi {
@@ -328,13 +329,13 @@ button.entry {
   white-space: pre;
 }
 .entry small {
-  color: #718498;
-  font-size: 11px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
 }
 footer {
   border-top: 1px solid var(--border);
   padding: 10px 16px;
-  background: #fcfdfe;
+  background: var(--surface);
 }
 .mobile {
   display: none;
@@ -342,7 +343,7 @@ footer {
 .empty {
   text-align: center;
   padding: 54px 20px;
-  color: #617788;
+  color: var(--text-muted);
   line-height: 2;
 }
 .settings {
@@ -371,7 +372,7 @@ footer {
     display: block;
   }
   .listing .bar > button.mobile {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   aside {
     display: none;
@@ -394,9 +395,6 @@ footer {
   }
   .top > div {
     gap: 6px;
-  }
-  .context {
-    font-size: 11px;
   }
   .modified,
   .size {
@@ -427,7 +425,7 @@ footer {
     min-width: 135px;
   }
   .actions {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   td:first-child,
   th:first-child {

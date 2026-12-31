@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import type { Device, User } from "../api/types";
+import { join } from "../files";
+import {
+  defaultCertDir,
+  subdirError,
+  useCertRoots,
+  validCertSubdir,
+} from "../cert-deployment";
 import {
   certError,
   certificatesPath,
@@ -11,6 +18,7 @@ import {
   activeAgent,
   canBindSite,
   changeSite,
+  firstGatewayOptions,
   gatewayAddress,
   gatewayConfig,
   publishedPorts,
@@ -39,7 +47,7 @@ const certId = ref(row?.cert_id ?? props.certId ?? "");
 const deviceId = ref(row?.device_id ?? "");
 const domain = ref(row?.domain ?? "");
 const upstream = ref(row?.upstream ?? "");
-const rootId = ref("");
+const subdir = ref("");
 const config = ref(gatewayConfig());
 const saving = ref(false);
 const authorizing = ref(false);
@@ -98,6 +106,23 @@ const gateway = computed(() =>
 const gatewayKnown = computed(
   () => updatedAt.value != null && !loadingGateway.value && !gatewayError.value,
 );
+const picker = useCertRoots(
+  () =>
+    !row &&
+    gatewayKnown.value &&
+    !gateway.value &&
+    device.value?.control_online !== false
+      ? device.value
+      : undefined,
+  props.user,
+  { gateway: true },
+);
+const defaultSubdir = computed(() =>
+  picker.root?.builtin ? defaultCertDir("farhelm-gateway") : "farhelm-gateway",
+);
+const gatewayOptions = computed(() =>
+  firstGatewayOptions(picker.root, subdir.value, config.value),
+);
 const ports = shallowRef<Awaited<ReturnType<typeof publishedPorts>>>();
 const loadingPorts = ref(false);
 const portsError = ref("");
@@ -106,7 +131,7 @@ watch(
   deviceId,
   (id) => {
     reset();
-    rootId.value = "";
+    subdir.value = "";
     config.value = gatewayConfig();
     error.value = "";
     portRequest++;
@@ -115,7 +140,7 @@ watch(
     portsError.value = "";
     if (id) void loadGateway();
   },
-  { immediate: true },
+  { immediate: true, flush: "sync" },
 );
 
 async function readPorts() {
@@ -142,7 +167,7 @@ const ready = computed(
     domain.value &&
     upstream.value &&
     gatewayKnown.value &&
-    (gateway.value || (!row && rootId.value)),
+    (gateway.value || (!row && picker.root)),
 );
 async function submit() {
   if (!ready.value || busy.value || result.value) return;
@@ -164,6 +189,10 @@ async function submit() {
     error.value = certError("INVALID_GATEWAY_CONFIG");
     return;
   }
+  if (!gateway.value && !validCertSubdir(subdir.value)) {
+    error.value = subdirError;
+    return;
+  }
   const fields = {
     cert_id: certId.value,
     domain: host,
@@ -180,9 +209,8 @@ async function submit() {
       : await changeSite<SiteResult>(sitesPath, "POST", {
           ...fields,
           device_id: deviceId.value,
-          ...(!gateway.value && {
-            gateway: { root_id: rootId.value, ...config.value },
-          }),
+          ...(!gateway.value &&
+            gatewayOptions.value && { gateway: gatewayOptions.value }),
         });
     emit("changed");
   } catch (e) {
@@ -338,20 +366,52 @@ async function submit() {
             <p v-else-if="row" class="notice danger" role="alert">
               {{ certError("GATEWAY_NOT_FOUND") }}
             </p>
-            <div v-else class="cert-target">
+            <div
+              v-else-if="device.control_online !== false"
+              class="cert-target"
+            >
               <h3>首次配置共享网关</h3>
+              <p
+                v-if="picker.builtin && picker.root && validCertSubdir(subdir)"
+                class="notice cert-gateway-info"
+              >
+                将自动写入{{ gatewayOptions ? "证书目录" : "默认证书目录" }}
+                <bdi class="mono">{{
+                  join(picker.root.path, subdir || defaultSubdir)
+                }}</bdi>
+                并部署共享网关（{{ gatewayOptions ? "监听" : "默认" }}
+                <span class="mono">{{ gatewayAddress(config) }}</span
+                >）。
+              </p>
               <CertRootPicker
-                v-model="rootId"
-                :device="device"
-                :user="user"
-                gateway
+                v-if="!picker.builtin"
+                :picker="picker"
                 @saving="authorizing = $event"
               />
               <details class="cert-chain cert-gateway-options">
-                <summary>
-                  高级：网关监听地址与端口（{{ gatewayAddress(config) }}）
-                </summary>
-                <CertGatewayFields v-model="config" />
+                <summary>高级设置 · 证书目录与监听端口</summary>
+                <div class="cert-fields">
+                  <CertRootPicker
+                    v-if="picker.builtin"
+                    :picker="picker"
+                    @saving="authorizing = $event"
+                  />
+                  <label>
+                    证书相对子目录
+                    <input
+                      v-model.trim="subdir"
+                      name="certs_subdir"
+                      maxlength="2048"
+                      :placeholder="defaultSubdir"
+                    />
+                    <span class="field-hint"
+                      >留空使用默认子目录
+                      <bdi class="mono">{{ defaultSubdir }}</bdi
+                      >。</span
+                    >
+                  </label>
+                  <CertGatewayFields v-model="config" />
+                </div>
               </details>
             </div>
           </template>
