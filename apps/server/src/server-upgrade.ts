@@ -32,8 +32,7 @@ import {
 const currentVersion: string = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
-const latestUrl =
-  "https://api.github.com/repos/chenrgSix/farhelm/releases/latest";
+const latestUrl = "https://api.github.com/repos/rgsix/farhelm/releases/latest";
 const route = "/api/v1/system/upgrade";
 const queuedLifetime = 300_000;
 const activeLifetime = 2 * 60 * 60_000;
@@ -83,7 +82,7 @@ async function fetchRelease(fetcher: typeof fetch) {
           ? r.name.slice(0, 256).toWellFormed()
           : tag,
       published_at: published,
-      html_url: "https://github.com/chenrgSix/farhelm/releases/tag/" + tag,
+      html_url: "https://github.com/rgsix/farhelm/releases/tag/" + tag,
       notes:
         typeof r.body === "string" ? r.body.slice(0, 8192).toWellFormed() : "",
       checked_at: Date.now(),

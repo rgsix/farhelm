@@ -502,13 +502,13 @@ function webFixture(t) {
     '  [[ "$*" == *"--proto =https"* ]] || return 22',
     '  for url in "$@"; do :; done',
     '  case "$url" in',
-    '    https://api.github.com/repos/chenrgSix/farhelm/releases/tags/v1.10.0) cat "' +
+    '    https://api.github.com/repos/rgsix/farhelm/releases/tags/v1.10.0) cat "' +
       f.root +
       '/release";;',
-    '    https://api.github.com/repos/chenrgSix/farhelm/releases/latest) cat "' +
+    '    https://api.github.com/repos/rgsix/farhelm/releases/latest) cat "' +
       f.root +
       '/latest";;',
-    '    https://api.github.com/repos/chenrgSix/farhelm/tarball/refs/tags/v1.10.0) [[ ! -f "' +
+    '    https://api.github.com/repos/rgsix/farhelm/tarball/refs/tags/v1.10.0) [[ ! -f "' +
       f.root +
       '/break-download" ]] && tar -C "' +
       f.root +

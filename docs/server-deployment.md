@@ -11,7 +11,7 @@
 当前 GitHub 仓库公开。复制下面的一条命令安装 v0.3.8，将 IP 改成自己的。命令使用 `--web-http` 启用 HTTP 网页和 HTTPS Agent。
 
 ```bash
-( installer="$(mktemp)" && trap 'rm -f "$installer"' EXIT && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/chenrgSix/farhelm/v0.3.8/install.sh -o "$installer" && bash "$installer" --ref v0.3.8 --host 10.10.0.10 --web-http )
+( installer="$(mktemp)" && trap 'rm -f "$installer"' EXIT && curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/rgsix/farhelm/v0.3.8/install.sh -o "$installer" && bash "$installer" --ref v0.3.8 --host 10.10.0.10 --web-http )
 ```
 
 不加 `--web-http` 时网页默认 HTTPS。私有仓库部署仍可先执行 `gh auth login`，通过 GitHub CLI 下载对应版本安装脚本。脚本在提权前读取当前用户的 gh 凭据，通过临时 0600 文件传给安装过程；不把访问令牌放进命令参数、服务配置或日志。也支持 `GH_TOKEN` / `GITHUB_TOKEN` / `--token-file`。私有仓库不支持匿名 curl 安装；不会为部署而修改仓库可见性。
@@ -83,7 +83,7 @@ sudo farhelm-upgrade --agent-binary ./farhelm-agent-linux-x86_64
 
 已有机器使用本版 `farhelm-upgrade` 或 `install.sh --upgrade` 时会自动补齐缺失的开关和单元。升级器尊重显式的 `0` 和管理员对任一单元的 mask。**若机器上仍是未提供 `--from-web-request` 的旧升级器**，请从可信的新版源码目录运行一次 `sudo bash install.sh --upgrade --source .`，旧命令只会重新安装自身。网页升级不会用下载包里的脚本替换 root 入口。
 
-管理员须交互登录并再次输入当前密码。启用 2FA 后还要输入新的六位动态验证码，不能用恢复码或 API Token。网页只接受 `chenrgSix/farhelm` 最新且高于已安装版本的正式 Release 标签 `vX.Y.Z`，不支持分支、预发布、指定 URL、本地路径、跳过备份或更新 Agent。需要从主机访问 GitHub API、源码下载服务和 npm 仓库。私有源或自定义版本仍可由主机管理员使用命令行升级。
+管理员须交互登录并再次输入当前密码。启用 2FA 后还要输入新的六位动态验证码，不能用恢复码或 API Token。网页只接受 `rgsix/farhelm` 最新且高于已安装版本的正式 Release 标签 `vX.Y.Z`，不支持分支、预发布、指定 URL、本地路径、跳过备份或更新 Agent。需要从主机访问 GitHub API、源码下载服务和 npm 仓库。私有源或自定义版本仍可由主机管理员使用命令行升级。
 
 服务端先写审计，再以 `farhelm` 身份把状态和请求依次发布到 `/var/lib/farhelm/web-upgrade/`。目录权限为 0700，文件权限为 0600。root 管理的 `farhelm-upgrade.path` 发现 `request.json` 后，独立启动一次性服务 `farhelm-upgrade.service`，只执行固定的 `/usr/local/bin/farhelm-upgrade --from-web-request`。服务账号没有 sudo，`farhelm.service` 保留原沙箱。能以该账号在数据目录写文件的进程也能发出触发请求，请保护该账号和数据目录。升级器会独立校验文件属主、类型、尺寸、字段和时间，复核 GitHub 指定标签与最新正式版，并校验包内版本。解析、下载、构建、备份和状态写入均由非 root 账号执行。
 
@@ -129,7 +129,7 @@ sudo bash install.sh --source . --host 10.10.0.10 --manage-local --agent-binary 
 
 ```bash
 # 也可下载 Release 源码包后进入解压目录
-git clone --branch v0.3.8 https://github.com/chenrgSix/farhelm.git
+git clone --branch v0.3.8 https://github.com/rgsix/farhelm.git
 cd farhelm/deploy
 cp compose.env.example .env
 ```

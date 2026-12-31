@@ -353,8 +353,7 @@ async function copyCommand() {
             <a
               v-if="
                 release.html_url ===
-                'https://github.com/chenrgSix/farhelm/releases/tag/' +
-                  release.tag
+                'https://github.com/rgsix/farhelm/releases/tag/' + release.tag
               "
               :href="release.html_url"
               target="_blank"

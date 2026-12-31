@@ -184,7 +184,7 @@ test("check contacts the fixed official endpoint, bounds notes, caches for GET a
   const { url, init } = f.calls[0]!;
   assert.equal(
     url,
-    "https://api.github.com/repos/chenrgSix/farhelm/releases/latest",
+    "https://api.github.com/repos/rgsix/farhelm/releases/latest",
   );
   assert.equal(init?.redirect, "error");
   assert.ok(init?.signal instanceof AbortSignal);
@@ -197,7 +197,7 @@ test("check contacts the fixed official endpoint, bounds notes, caches for GET a
   assert.equal(result.latest_release.notes.length, 8192);
   assert.equal(
     result.latest_release.html_url,
-    "https://github.com/chenrgSix/farhelm/releases/tag/" + tag,
+    "https://github.com/rgsix/farhelm/releases/tag/" + tag,
   );
   assert.deepEqual((await f.get()).latest_release, result.latest_release);
   f.setReply(async () => release({ tag_name: "v" + current }));

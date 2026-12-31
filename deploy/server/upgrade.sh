@@ -244,7 +244,7 @@ if ((web)); then
   for endpoint in "tags/$target" latest; do
     as_farhelm curl -q --fail --silent --show-error --proto '=https' --max-time 10 --max-filesize 2097152 \
       -H 'Accept: application/vnd.github+json' -A farhelm-server \
-      "https://api.github.com/repos/chenrgSix/farhelm/releases/$endpoint" |
+      "https://api.github.com/repos/rgsix/farhelm/releases/$endpoint" |
       as_farhelm "$node" "$web_helper" release "$target" || fail "Official release verification failed"
   done
   ref=refs/tags/$target
@@ -259,7 +259,7 @@ if [[ -z $source_dir ]]; then
   [[ -z $auth || $auth =~ ^[a-zA-Z0-9_]+$ ]] || fail "Invalid GitHub token format"
   printf 'Downloading Farhelm (%s)...\n' "$ref"
   if [[ -n $auth ]]; then printf 'header = "Authorization: Bearer %s"\n' "$auth"; fi |
-    fetch --config - "https://api.github.com/repos/chenrgSix/farhelm/tarball/$ref" > "$work/source.tar.gz"
+    fetch --config - "https://api.github.com/repos/rgsix/farhelm/tarball/$ref" > "$work/source.tar.gz"
   install -d -m 700 -o farhelm "$work/source"
   as_farhelm tar -xzf - --strip-components=1 -C "$work/source" < "$work/source.tar.gz"
   source_dir=$work/source
