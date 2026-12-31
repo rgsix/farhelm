@@ -83,7 +83,8 @@ export function stacksPath(deviceId: string, id?: string) {
   );
 }
 const errors: Record<string, string> = {
-  GLOBAL_SCOPE_REQUIRED: "仅管理员或拥有全部设备管理权限的用户可修改仓库。",
+  GLOBAL_SCOPE_REQUIRED:
+    "仅管理员或拥有全部设备访问范围的用户可访问全平台仓库。",
   DOCKER_REGISTRY_NOT_FOUND: "仓库已不存在，请重新选择。",
   DOCKER_REGISTRY_IN_USE: "该仓库仍被服务栈引用，请先解除关联再删除。",
   DOCKER_REGISTRY_NAME_EXISTS: "仓库名称已存在，请更换名称。",

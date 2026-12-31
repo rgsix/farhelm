@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   registryAuth,
   registerDockerRegistries,
+  visibleRegistryIds,
   type DockerAccess,
 } from "./docker-registries.js";
 import {
@@ -233,7 +234,7 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
       if (prior.request_hash !== digest) fail(409, "IDEMPOTENCY_CONFLICT");
       return { task_id: String(prior.task_id), sent: true };
     }
-    const origin = create ? templateOrigin(store, b) : undefined;
+    const origin = create ? templateOrigin(store, b, user) : undefined;
     const stack_id = stackId ?? randomUUID();
     const current = find(id, stack_id);
     if (!create && !current) fail(404, "DOCKER_STACK_NOT_FOUND");
@@ -289,11 +290,12 @@ export function registerDockerStacks(app: FastifyInstance, d: Options) {
     d.availableStorage();
     const task_id = randomUUID(),
       created_at = Date.now();
+    const allowedRegistries = visibleRegistryIds(store, user);
     const bundle = deploy
       ? canonical({
           compose_yaml: yaml,
           env: values.map(({ key, value }) => ({ key, value })),
-          registries: registryAuth(d, ids),
+          registries: registryAuth(d, ids, allowedRegistries),
           nonce: randomUUID(),
         })
       : undefined;

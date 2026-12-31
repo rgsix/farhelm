@@ -130,8 +130,7 @@ it("filters the catalog by category and search, and keeps template writes global
   await click("一键部署", postgres);
   expect(button("存为模板")).toBeUndefined();
   await click("取消");
-  await click("我的模板");
-  expect(wrapper.find("article").exists()).toBe(false);
+  expect(button("我的模板")).toBeUndefined();
   await wrapper.setProps({
     user: {
       ...admin,
@@ -139,6 +138,7 @@ it("filters the catalog by category and search, and keeps template writes global
       permissions: ["devices.read", "docker.read"],
     },
   });
+  expect(button("我的模板")).toBeDefined();
   await click("全部");
   expect(button("一键部署")).toBeUndefined();
   expect(button("新建模板")).toBeUndefined();

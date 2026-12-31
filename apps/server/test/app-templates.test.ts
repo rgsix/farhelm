@@ -261,7 +261,7 @@ test("reject invalid parameters, secret defaults and oversized or empty YAML", a
   }
 });
 
-test("only global docker managers can write, scoped docker readers can browse, reads are limited", async (t) => {
+test("only global docker users can access custom templates, scoped readers only see builtin templates, reads are limited", async (t) => {
   const { api, store, login, password } = await fixture(t);
   for (const [username, deviceScope] of [
     ["scoped", ["dev"]],
@@ -283,8 +283,38 @@ test("only global docker managers can write, scoped docker readers can browse, r
   permissions(["devices.read", "docker.read"]);
   assert.equal((await api("", "POST", draft, global)).status, 403);
   permissions(["devices.read", "docker.read", "docker.manage"]);
-  assert.equal((await api("", "GET", undefined, scoped)).status, 200);
   const { template } = (await api("", "POST", draft, global)).body;
+  const scopedList = await api("", "GET", undefined, scoped);
+  assert.equal(scopedList.status, 200);
+  assert.ok(
+    scopedList.body.items.every(
+      (item: { source: string }) => item.source === "builtin",
+    ),
+  );
+  assert.equal(
+    (await api("?source=custom", "GET", undefined, scoped)).status,
+    403,
+  );
+  assert.equal(
+    (await api("?source=custom", "GET", undefined, scoped)).body.error,
+    "GLOBAL_SCOPE_REQUIRED",
+  );
+  assert.equal(
+    (await api("/" + template.id, "GET", undefined, scoped)).body.error,
+    "GLOBAL_SCOPE_REQUIRED",
+  );
+  assert.equal(
+    (await api("/missing-custom-id", "GET", undefined, scoped)).body.error,
+    "GLOBAL_SCOPE_REQUIRED",
+  );
+  assert.equal(
+    (await api("/builtin%3Apostgresql", "GET", undefined, scoped)).status,
+    200,
+  );
+  assert.equal(
+    (await api("?source=custom", "GET", undefined, global)).body.items.length,
+    1,
+  );
   for (const method of ["POST", "PUT", "DELETE"] as const)
     assert.equal(
       (
@@ -301,9 +331,9 @@ test("only global docker managers can write, scoped docker readers can browse, r
     (await api("/" + template.id, "DELETE", undefined, global)).body.ok,
     true,
   );
-  for (let i = 1; i < 120; i++)
+  for (let i = 1; i <= 114; i++)
     assert.equal(
-      (await api("?source=custom", "GET", undefined, scoped)).status,
+      (await api("?source=builtin", "GET", undefined, scoped)).status,
       200,
     );
   assert.equal((await api("", "GET", undefined, scoped)).status, 429);

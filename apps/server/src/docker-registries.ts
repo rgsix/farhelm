@@ -43,9 +43,47 @@ function registry(d: DockerAccess, id: string) {
   return row;
 }
 
-export function registryAuth(d: DockerAccess, ids: string[]) {
+export function hasGlobalDockerScope(user: User) {
+  return user.role === "admin" || user.device_scope === "*";
+}
+
+export function visibleRegistryIds(
+  store: Store,
+  user: User,
+): Set<string> | null {
+  if (hasGlobalDockerScope(user)) return null;
+  if (!Array.isArray(user.device_scope) || !user.device_scope.length)
+    return new Set();
+  const placeholders = user.device_scope.map(() => "?").join(",");
+  const rows = [
+    ...store.db
+      .prepare(
+        `SELECT DISTINCT r.value AS id
+         FROM docker_stacks s, json_each(s.registry_ids_json) r
+         WHERE s.device_id IN (${placeholders})`,
+      )
+      .all(...user.device_scope),
+    ...store.db
+      .prepare(
+        `SELECT DISTINCT r.value AS id
+         FROM docker_stack_revisions rev
+         JOIN docker_stacks s ON s.id = rev.stack_id,
+              json_each(rev.registry_ids_json) r
+         WHERE s.device_id IN (${placeholders})`,
+      )
+      .all(...user.device_scope),
+  ] as { id: string }[];
+  return new Set(rows.map((r) => String(r.id)));
+}
+
+export function registryAuth(
+  d: DockerAccess,
+  ids: string[],
+  allowed?: Set<string> | null,
+) {
   const seen = new Set<string>();
   return ids.map((id) => {
+    if (allowed && !allowed.has(id)) fail(403, "GLOBAL_SCOPE_REQUIRED");
     const { server_address, username, secret_enc } = registry(d, id);
     if (seen.has(server_address)) fail(400, "DUPLICATE_REGISTRY_ADDRESS");
     seen.add(server_address);
@@ -70,12 +108,22 @@ export function registerDockerRegistries(
     rate.check("docker-read:" + user.id, 120);
     keys(object(req.query), []);
     store.audit("docker.read", user.id, null, null, { kind: "registries" });
+    const allowed = visibleRegistryIds(store, user);
+    if (allowed && allowed.size === 0) return { v: 1, items: [] };
+    const items = allowed
+      ? db
+          .prepare(
+            `SELECT ${columns} FROM docker_registries WHERE id IN (${[...allowed].map(() => "?").join(",")}) ORDER BY name`,
+          )
+          .all(...allowed)
+      : db
+          .prepare(
+            "SELECT " + columns + " FROM docker_registries ORDER BY name",
+          )
+          .all();
     return {
       v: 1,
-      items: db
-        .prepare("SELECT " + columns + " FROM docker_registries ORDER BY name")
-        .all()
-        .map(view),
+      items: items.map(view),
     };
   });
   for (const method of ["POST", "PUT", "DELETE"] as const) {

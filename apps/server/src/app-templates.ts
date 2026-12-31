@@ -10,8 +10,12 @@ import {
   isSensitiveEnv,
   maximumYaml,
 } from "./compose-config.js";
-import type { DockerAccess } from "./docker-registries.js";
+import {
+  hasGlobalDockerScope,
+  type DockerAccess,
+} from "./docker-registries.js";
 import type { Store } from "./store.js";
+import type { User } from "./types.js";
 import { fail, integer, keys, object, str, version } from "./util.js";
 
 type TemplateRow = {
@@ -53,10 +57,16 @@ function view(template: ReturnType<typeof find>) {
 
 // Validate only at creation, after idempotency lookup. Later edits, retries
 // and rollbacks use the saved stack even if its template has been removed.
-export function templateOrigin(store: Store, b: Record<string, unknown>) {
+export function templateOrigin(
+  store: Store,
+  b: Record<string, unknown>,
+  user?: User,
+) {
   if (!("template_id" in b || "template_version" in b)) return;
   const id = str(b.template_id, 1, 128);
   const requested = str(b.template_version, 1, 128);
+  if (user && !id.startsWith("builtin:") && !hasGlobalDockerScope(user))
+    fail(403, "GLOBAL_SCOPE_REQUIRED");
   const template = find(store, id);
   if (requested !== template.version)
     fail(409, "DOCKER_TEMPLATE_VERSION_CONFLICT");
@@ -123,11 +133,14 @@ export function registerAppTemplates(
         ("source" in q && !["builtin", "custom"].includes(q.source))
       )
         fail(400, "INVALID_TEMPLATE_FILTER");
+      const globalScope = hasGlobalDockerScope(user);
+      if (q.source === "custom" && !globalScope)
+        fail(403, "GLOBAL_SCOPE_REQUIRED");
       const search = str(q.q ?? "", 0, 256)
         .trim()
         .toLowerCase();
       const rows =
-        q.source === "builtin"
+        q.source === "builtin" || !globalScope
           ? []
           : (db.prepare(select + " ORDER BY name,id").all() as TemplateRow[]);
       const templates = [
@@ -150,7 +163,10 @@ export function registerAppTemplates(
       const user = d.account(req, "docker.read");
       rate.check("docker-read:" + user.id, 120);
       keys(object(req.query), []);
-      const template = find(store, str(object(req.params).id, 1, 128));
+      const id = str(object(req.params).id, 1, 128);
+      if (!id.startsWith("builtin:") && !hasGlobalDockerScope(user))
+        fail(403, "GLOBAL_SCOPE_REQUIRED");
+      const template = find(store, id);
       store.audit("docker.read", user.id, null, null, {
         kind: "template",
         template_id: template.id,

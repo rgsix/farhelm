@@ -18,14 +18,21 @@ import AppTemplateDrawer from "./AppTemplateDrawer.vue";
 
 const props = defineProps<{ user: User; locked: boolean }>();
 const emit = defineEmits<{ deploy: [item: AppTemplate] }>();
+const isGlobalScope = computed(
+  () => props.user.role === "admin" || props.user.device_scope === "*",
+);
 const manage = computed(() => canManageTemplates(props.user));
 const { items, loading, error, load } = useListResource<AppTemplate>(
   templatePath,
   "items",
 );
 onMounted(load);
-const filters = { all: "全部", ...templateCategories, custom: "我的模板" };
-const active = ref<keyof typeof filters>("all"),
+const filters = computed(() =>
+  isGlobalScope.value
+    ? { all: "全部", ...templateCategories, custom: "我的模板" }
+    : { all: "全部", ...templateCategories },
+);
+const active = ref<string>("all"),
   query = ref("");
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase();

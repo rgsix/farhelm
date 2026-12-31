@@ -785,3 +785,99 @@ test("Compose stacks mask connection URLs, MYSQL_PWD and credential values while
   ]);
   await finish(kept.body.task_id);
 });
+
+test("scoped docker users cannot enumerate unrelated global registries or reference global custom templates", async (t) => {
+  const { api, store, connect, login, password, assignments } =
+    await fixture(t);
+  const { finish } = await connect();
+  const r1 = (await api(registries, registry)).body.registry;
+  const r2 = (
+    await api(registries, {
+      ...registry,
+      name: "Unrelated Private Registry",
+      server_address: "private.internal:5000",
+      username: "secret-bot",
+    })
+  ).body.registry;
+  const tpl = (
+    await api("/docker/templates", {
+      v: 1,
+      name: "Internal App",
+      slug: "internal-app",
+      category: "custom",
+      compose_yaml: create.compose_yaml,
+    })
+  ).body.template;
+  const deployed = await api(
+    stacks,
+    { ...create, name: "bound-stack", registry_ids: [r1.id] },
+    "bound-create",
+  );
+  assert.equal(deployed.status, 200);
+  await until(() => assignments.has(deployed.body.task_id));
+  await finish(deployed.body.task_id);
+
+  const role = (
+    await api("/roles", {
+      v: 1,
+      name: "scoped-docker-only",
+      description: "",
+      permissions: ["devices.read", "docker.read", "docker.manage"],
+    })
+  ).body.role;
+  const devUser = store.seedUser({
+    username: "dev-scoped",
+    password,
+    role: "ops",
+    deviceScope: ["device"],
+  });
+  const otherUser = store.seedUser({
+    username: "other-scoped",
+    password,
+    role: "ops",
+    deviceScope: ["other"],
+  });
+  store.db
+    .prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?),(?,?)")
+    .run(devUser.id, role.id, otherUser.id, role.id);
+  const devToken = await login("dev-scoped"),
+    otherToken = await login("other-scoped");
+
+  // User with no stacks on their device sees zero registries.
+  assert.deepEqual(
+    (await api(registries, undefined, undefined, "GET", otherToken)).body.items,
+    [],
+  );
+  // User with access to `device` sees only r1 (bound to `device`), not r2.
+  const visible = (await api(registries, undefined, undefined, "GET", devToken))
+    .body.items;
+  assert.deepEqual(
+    visible.map((item: { id: string }) => item.id),
+    [r1.id],
+  );
+  // Scoped manager cannot attach an unrelated global registry to a new stack.
+  const unauthorizedReg = await api(
+    stacks,
+    { ...create, name: "steal-reg", registry_ids: [r2.id] },
+    "steal-reg",
+    "POST",
+    devToken,
+  );
+  assert.equal(unauthorizedReg.status, 403);
+  assert.equal(unauthorizedReg.body.error, "GLOBAL_SCOPE_REQUIRED");
+  // Scoped manager cannot reference a global custom template.
+  const unauthorizedTpl = await api(
+    stacks,
+    {
+      ...create,
+      name: "steal-tpl",
+      template_id: tpl.id,
+      template_version: tpl.version,
+    },
+    "steal-tpl",
+    "POST",
+    devToken,
+  );
+  assert.equal(unauthorizedTpl.status, 403);
+  assert.equal(unauthorizedTpl.body.error, "GLOBAL_SCOPE_REQUIRED");
+});

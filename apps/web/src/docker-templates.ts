@@ -57,7 +57,8 @@ export function isSecret(
 }
 export function templateError(e: unknown) {
   const messages: Record<string, string> = {
-    GLOBAL_SCOPE_REQUIRED: "仅管理员或拥有全部设备管理权限的用户可修改模板。",
+    GLOBAL_SCOPE_REQUIRED:
+      "仅管理员或拥有全部设备访问范围的用户可访问或修改自定义模板。",
     BUILTIN_TEMPLATE_READ_ONLY: "内置模板只读，请先复制为自定义模板。",
     INVALID_DOCKER_TEMPLATE: "请检查模板名称、标识、分类和版本。",
     DOCKER_TEMPLATE_SLUG_EXISTS: "模板标识已存在，请换一个标识。",

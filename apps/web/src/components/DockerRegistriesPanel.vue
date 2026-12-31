@@ -10,10 +10,11 @@ import AppIcon from "./ui/AppIcon.vue";
 import DockerTableScroll from "./DockerTableScroll.vue";
 
 const props = defineProps<{ user: User }>();
+const isGlobalScope = computed(
+  () => props.user.role === "admin" || props.user.device_scope === "*",
+);
 const canManage = computed(
-  () =>
-    hasPermission(props.user, "docker.manage") &&
-    (props.user.role === "admin" || props.user.device_scope === "*"),
+  () => hasPermission(props.user, "docker.manage") && isGlobalScope.value,
 );
 const path = "/docker/registries";
 const { items, loading, error, load } = useListResource<Registry>(
@@ -79,7 +80,11 @@ async function save() {
     <div class="toolbar">
       <span
         ><AppIcon name="lock" :size="14" />
-        密码加密保存，部署或拉取重建时下发给目标设备。</span
+        {{
+          isGlobalScope
+            ? "密码加密保存，部署或拉取重建时下发给目标设备。"
+            : "仅显示当前授权设备已关联的私有镜像仓库；全平台仓库由管理员或全局范围维护。"
+        }}</span
       >
       <button
         class="button small secondary spacer"
