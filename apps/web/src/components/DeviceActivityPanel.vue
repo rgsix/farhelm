@@ -8,7 +8,11 @@ import type {
   TerminalSession,
   User,
 } from "../api/types";
-import { auditActionLabels, auditOutcome } from "../audit";
+import {
+  auditActionLabels,
+  auditOutcome,
+  deviceAuditActionLabels,
+} from "../audit";
 import { deviceActivityTabs, type ActivityTab } from "../device-navigation";
 import { formatTime, statusLabels } from "../model";
 import { taskTitle } from "../task-summary";
@@ -162,7 +166,7 @@ function redactEntry(entry: AuditEntry): AuditEntry {
           </option>
           <option
             v-for="(label, value) in active === 'audit'
-              ? auditActionLabels
+              ? deviceAuditActionLabels
               : statusLabels"
             :key="value"
             :value="value"

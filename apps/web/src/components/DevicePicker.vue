@@ -18,6 +18,7 @@ const props = withDefaults(
     appearance?: "inline" | "field";
     showSelectionSummary?: boolean;
     showDeviceId?: boolean;
+    compact?: boolean;
   }>(),
   {
     multiple: true,
@@ -26,6 +27,7 @@ const props = withDefaults(
     emptyLabel: "未选择",
     showSelectionSummary: true,
     showDeviceId: true,
+    compact: false,
   },
 );
 const emit = defineEmits<{ "update:modelValue": [ids: string[]] }>();
@@ -267,7 +269,9 @@ onBeforeUnmount(() => {
           v-model="search"
           type="search"
           maxlength="256"
-          placeholder="搜索名称、ID、IP、版本或组名"
+          :placeholder="
+            compact ? '搜索名称或 IP' : '搜索名称、ID、IP、版本或组名'
+          "
           :aria-label="`${label}搜索`"
           :disabled="disabled || selectedOnly"
           @keydown.enter.prevent="apply"
@@ -372,29 +376,37 @@ onBeforeUnmount(() => {
         </p>
       </template>
       <div class="picker-pagination">
-        <span
+        <span v-if="compact"
+          ><template v-if="pages > 1">{{ number }} / {{ pages }} 页 · </template
+          ><template v-if="!selectedOnly && resource.page.value"
+            >共 {{ resource.page.value.total }} 台</template
+          ></span
+        >
+        <span v-else
           >第 {{ number }} / {{ pages }} 页 · 每页 {{ limit }} 台<span
             v-if="!selectedOnly && resource.page.value"
           >
             · 共 {{ resource.page.value.total }} 台</span
           ></span
         >
-        <button
-          type="button"
-          class="button secondary small"
-          :disabled="disabled || resource.loading.value || number <= 1"
-          @click="page(number - 1)"
-        >
-          上一页
-        </button>
-        <button
-          type="button"
-          class="button secondary small"
-          :disabled="disabled || resource.loading.value || number >= pages"
-          @click="page(number + 1)"
-        >
-          下一页
-        </button>
+        <template v-if="!compact || pages > 1">
+          <button
+            type="button"
+            class="button secondary small"
+            :disabled="disabled || resource.loading.value || number <= 1"
+            @click="page(number - 1)"
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            class="button secondary small"
+            :disabled="disabled || resource.loading.value || number >= pages"
+            @click="page(number + 1)"
+          >
+            下一页
+          </button>
+        </template>
       </div>
       <p v-if="multiple" class="field-hint">
         切换页码或筛选保留选择；全选和取消全选仅作用于当前页。

@@ -36,6 +36,7 @@ const status = computed(() => deviceStatus(props.device));
         :multiple="false"
         :show-selection-summary="false"
         :show-device-id="false"
+        :compact="true"
         @update:model-value="(ids) => ids[0] && emit('select', ids[0])"
       />
     </div>
@@ -87,7 +88,10 @@ const status = computed(() => deviceStatus(props.device));
   color: var(--sidebar-text);
   border-color: var(--sidebar-border);
 }
-.device-context :deep(.picker-trigger:hover) {
+.device-context :deep(.picker-trigger:hover),
+.device-context :deep(.picker-trigger:focus-visible),
+.device-context :deep(.picker-trigger:active) {
+  background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
   border-color: var(--sidebar-indicator);
 }

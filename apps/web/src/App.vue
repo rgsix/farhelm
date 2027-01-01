@@ -2023,14 +2023,6 @@ onBeforeUnmount(() => {
           @changed="refresh"
         >
           <template #status>
-            <button
-              v-if="!detailTab && hasPermission(user, 'audit.read')"
-              type="button"
-              class="text-button small"
-              @click="switchView('audit')"
-            >
-              全局操作审计
-            </button>
             <DeviceAlertCount
               v-if="
                 !detailDevice.revoked_at &&
