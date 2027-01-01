@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
       {{ error || loadError }}
     </p>
     <p v-if="message" class="upgrade-success" role="status">{{ message }}</p>
-    <AgentReleasePanel @changed="onReleasesChanged" />
+
     <label class="target-version"
       >目标版本<select
         v-model="selectedVersion"
@@ -447,6 +447,12 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </form>
+    <details class="package-maintenance">
+      <summary>
+        安装包管理 · 自动同步、上传与版本列表（{{ data.releases.length }}）
+      </summary>
+      <AgentReleasePanel @changed="onReleasesChanged" />
+    </details>
     <h3>升级记录</h3>
     <p v-if="!data.jobs.length" class="muted">暂无升级记录</p>
     <ul class="upgrade-jobs">
@@ -470,6 +476,15 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.package-maintenance {
+  margin-top: 20px;
+  border-block: 1px solid var(--border);
+}
+.package-maintenance summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--accent);
+}
 .target-version {
   max-width: 360px;
   display: block;
