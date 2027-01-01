@@ -46,6 +46,13 @@ export type Options = {
   groups: { id: string; name: string }[];
   templates: Record<string, Template>;
 };
+export const dispositions = [
+  "recovered",
+  "resolved",
+  "rule_changed",
+  "target_removed",
+] as const;
+type Disposition = (typeof dispositions)[number];
 export type Alert = {
   id: string;
   revision: number;
@@ -62,7 +69,8 @@ export type Alert = {
   ack_by: string | null;
   muted: boolean;
   severity: string;
-  status: string;
+  status: "active" | "observing" | Disposition;
+  disposition: Disposition | null;
   fresh: boolean;
   value: number;
   peak: number;
@@ -108,6 +116,7 @@ export const words: Record<string, string> = {
   escalated: "升级为严重",
   opened: "触发",
   recovered: "已恢复",
+  resolved: "已解决",
   target_removed: "对象或检查变更",
   rule_changed: "规则变更",
   acknowledged: "已确认",

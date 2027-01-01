@@ -67,6 +67,59 @@ const statusLabels = {
 };
 const permissionLabel = (p: Permission) =>
   data.value?.permissions.find((v) => v.id === p)?.label ?? p;
+// Mirrors the direct dependencies in apps/server/src/api-tokens.ts.
+const requires: Partial<Record<Permission, Permission>> = {
+  "files.read": "devices.read",
+  "services.read": "devices.read",
+  "processes.read": "devices.read",
+  "metrics.read": "devices.read",
+  "alerts.read": "devices.read",
+  "network.inspect": "devices.read",
+  "docker.read": "devices.read",
+  "files.preview": "files.read",
+  "files.download": "files.read",
+  "files.upload": "files.read",
+  "files.write": "files.read",
+  "files.delete": "files.read",
+  "files.permissions": "files.read",
+  "files.backup": "files.read",
+  "files.restore": "files.read",
+  "files.purge": "files.read",
+  "services.restart": "services.read",
+  "services.manage": "services.read",
+  "logs.read": "services.read",
+  "processes.terminate": "processes.read",
+  "processes.force_terminate": "processes.terminate",
+  "alerts.handle": "alerts.read",
+  "alerts.manage": "alerts.read",
+  "network.peers": "network.inspect",
+  "network.diagnose": "network.inspect",
+  "docker.manage": "docker.read",
+  "tasks.read_all": "tasks.read",
+  "recordings.read_all": "recordings.read",
+  "audit.read_all": "audit.read",
+};
+const highRisk = new Set<Permission>([
+  "docker.manage",
+  "tasks.execute",
+  "terminal.sudo",
+  "files.upload",
+  "files.write",
+  "files.delete",
+  "files.permissions",
+  "files.restore",
+  "files.purge",
+  "services.restart",
+  "services.manage",
+  "processes.terminate",
+  "processes.force_terminate",
+  "alerts.manage",
+  "health.manage",
+  "network.manage",
+]);
+const showRisk = computed(() =>
+  draft.value.permissions.some((id) => highRisk.has(id)),
+);
 const scopeLabel = (t: ApiToken) =>
   t.device_scope === "*"
     ? "全部设备（含新增）"
@@ -152,40 +205,13 @@ async function save() {
     formError.value = "至少选择一项权限";
     return;
   }
-  if (
-    draft.value.permissions.includes("files.preview") &&
-    !draft.value.permissions.includes("files.read")
-  ) {
-    formError.value = "预览文件需同时勾选浏览文件";
-    return;
-  }
-  if (
-    draft.value.permissions.includes("logs.read") &&
-    !draft.value.permissions.includes("services.read")
-  ) {
-    formError.value = "查看服务日志需同时勾选查看服务";
-    return;
-  }
-  if (
-    (draft.value.permissions.includes("files.read") ||
-      draft.value.permissions.includes("alerts.read") ||
-      draft.value.permissions.includes("network.inspect") ||
-      draft.value.permissions.includes("metrics.read") ||
-      draft.value.permissions.includes("services.read") ||
-      draft.value.permissions.includes("processes.read")) &&
-    !draft.value.permissions.includes("devices.read")
-  ) {
-    formError.value = "查看服务器资源、服务或进程需同时勾选查看设备";
-    return;
-  }
-  for (const p of ["tasks", "recordings", "audit"])
-    if (
-      draft.value.permissions.includes((p + ".read_all") as Permission) &&
-      !draft.value.permissions.includes((p + ".read") as Permission)
-    ) {
-      formError.value = "查看他人记录需同时勾选对应的查看本人权限";
+  for (const permission of draft.value.permissions) {
+    const parent = requires[permission];
+    if (parent && !draft.value.permissions.includes(parent)) {
+      formError.value = `「${permissionLabel(permission)}」需同时勾选「${permissionLabel(parent)}」`;
       return;
     }
+  }
   busy.value = true;
   try {
     const result = await api.request<{
@@ -342,8 +368,10 @@ onBeforeUnmount(() => {
         API 地址：<code>{{ windowOrigin }}/api/v1</code>
       </p>
       <p class="muted">
-        Skill 解压后放入 AI 客户端的技能目录，单独配置平台网页地址和
-        Token；不需要 MCP。令牌不能管理账号、系统设置或其他令牌。
+        配套 Skill 支持服务器巡检、Docker/Compose
+        部署和按授权执行文件、服务、进程、告警与网络运维。 解压到 AI
+        客户端的技能目录，单独配置网页地址和 Token，无需 MCP。
+        账号、系统设置和令牌管理仅限网页端。
       </p>
       <div class="token-actions">
         <button
@@ -485,6 +513,9 @@ onBeforeUnmount(() => {
                 ></label
               >
             </PermissionGroups>
+            <p v-if="showRisk" class="risk-hint" role="status">
+              已选高风险运维权限。请仅保留必要权限，建议限定单台目标设备，并按需设置有效期。
+            </p>
           </fieldset>
           <fieldset
             :disabled="busy"
@@ -732,6 +763,18 @@ small {
 .token-dialog label > input:not([type="checkbox"]):not([type="radio"]),
 .token-dialog label > select {
   margin-top: 0;
+}
+.tokens-panel,
+.token-dialog {
+  font-variant-numeric: tabular-nums;
+}
+.risk-hint {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: var(--text-sm);
 }
 .token-dialog .field-hint {
   margin: 0;

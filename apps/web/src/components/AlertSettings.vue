@@ -15,14 +15,14 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: []; consume: [] }>();
 type Silence = {
   id: string;
-  scope: string;
+  scope: "device" | "rule" | "alert" | "all";
   target: string;
   actor: string;
   starts_at: number;
   ends_at: number;
   cancelled_at: number | null;
   reason: string;
-  device_id: string;
+  device_id: string | null;
 };
 const rules = ref<Rule[]>([]),
   windows = ref<Silence[]>([]),
@@ -36,7 +36,7 @@ const devices = computed(() =>
   props.options.devices.filter((d) => !props.device || d.id === props.device),
 );
 const windowDraft = ref({
-  scope: "device",
+  scope: "device" as Exclude<Silence["scope"], "alert">,
   target: props.device ?? "",
   reason: "",
   start: "",
@@ -112,8 +112,10 @@ async function load() {
     if (seq !== id) return;
     rules.value = rs?.items ?? [];
     windows.value =
-      ws?.items.filter((s) => !props.device || s.device_id === props.device) ??
-      [];
+      ws?.items.filter(
+        (s) =>
+          !props.device || s.scope === "all" || s.device_id === props.device,
+      ) ?? [];
     total.value = ws?.total ?? 0;
     if (props.service && manage && props.mode === "rules") {
       const old = rules.value.find(
@@ -231,10 +233,11 @@ function remove(r: Rule) {
 }
 function createWindow() {
   const { scope, target, start, end, minutes, reason } = windowDraft.value;
+  if (scope === "all" && (!admin || props.device)) return;
   const starts_at = start ? new Date(start).getTime() : Date.now();
   void change("/alert-silences", "POST", {
     scope,
-    target,
+    ...(scope === "all" ? {} : { target }),
     reason,
     starts_at,
     ends_at: minutes ? starts_at + minutes * 60000 : new Date(end).getTime(),
@@ -317,9 +320,10 @@ function createWindow() {
           >
             <option value="device">设备</option>
             <option value="rule">规则</option>
+            <option v-if="admin && !device" value="all">全部设备</option>
           </select></label
         >
-        <label
+        <label v-if="windowDraft.scope !== 'all'"
           >维护对象<select v-model="windowDraft.target" required>
             <option value="">选择对象</option>
             <template v-if="windowDraft.scope === 'device'"
@@ -372,9 +376,11 @@ function createWindow() {
         <div>
           <strong
             >{{
-              s.scope === "rule"
-                ? (rules.find((r) => r.id === s.target)?.name ?? "历史规则")
-                : forDevice(s.device_id)?.name
+              s.scope === "all"
+                ? "全部设备 · 全局维护"
+                : s.scope === "rule"
+                  ? (rules.find((r) => r.id === s.target)?.name ?? "历史规则")
+                  : (forDevice(s.device_id ?? s.target)?.name ?? "不可用设备")
             }}{{ s.scope === "alert" ? " · 单条告警" : "" }}</strong
           ><small>{{ s.actor }} · {{ s.reason || "未填写原因" }}</small>
         </div>
@@ -391,7 +397,11 @@ function createWindow() {
                 : "静默中"
           }}</span>
           <button
-            v-if="!s.cancelled_at && s.ends_at > Date.now()"
+            v-if="
+              !s.cancelled_at &&
+              s.ends_at > Date.now() &&
+              !(device && s.scope === 'all')
+            "
             class="text-button"
             @click="change('/alert-silences/' + s.id, 'DELETE', {})"
           >

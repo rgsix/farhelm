@@ -248,3 +248,129 @@ it("shows API identity and failed request outcomes in audit", () => {
   expect(auditSource(entry)).toBe("API Token · 每日巡检");
   expect(auditOutcome(entry)).toBe("失败 / 拒绝（403）");
 });
+
+const dependencies = {
+  "devices.read": [
+    "files.read",
+    "services.read",
+    "processes.read",
+    "alerts.read",
+    "network.inspect",
+    "metrics.read",
+    "docker.read",
+  ],
+  "files.read": [
+    "files.preview",
+    "files.download",
+    "files.upload",
+    "files.write",
+    "files.delete",
+    "files.permissions",
+    "files.backup",
+    "files.restore",
+    "files.purge",
+  ],
+  "services.read": ["logs.read", "services.restart", "services.manage"],
+  "processes.read": ["processes.terminate"],
+  "processes.terminate": ["processes.force_terminate"],
+  "alerts.read": ["alerts.handle", "alerts.manage"],
+  "network.inspect": ["network.peers", "network.diagnose"],
+  "docker.read": ["docker.manage"],
+  "tasks.read": ["tasks.read_all"],
+  "recordings.read": ["recordings.read_all"],
+  "audit.read": ["audit.read_all"],
+} as const;
+const grants = [
+  ...new Set([
+    ...Object.keys(dependencies),
+    ...Object.values(dependencies).flat(),
+    "tasks.execute",
+    "terminal.sudo",
+  ]),
+] as ApiToken["permissions"];
+const catalog = grants.map((id) => ({ id, label: id, description: id }));
+it("blocks every missing direct permission and checks transitive process grants before sending", async () => {
+  const { wrapper, request, button } = await setup(() => ({
+    ...data,
+    permissions: catalog,
+  }));
+  await button("创建 Token").trigger("click");
+  const select = (id: string, on: boolean) =>
+    wrapper.get('[aria-label="' + id + '"]').setValue(on);
+  await select("devices.read", false);
+  for (const [parent, children] of Object.entries(dependencies)) {
+    for (const id of children) {
+      await select(id, true);
+      await wrapper.get("form").trigger("submit");
+      expect(wrapper.get('[role="alert"]').text()).toBe(
+        "「" + id + "」需同时勾选「" + parent + "」",
+      );
+      await select(id, false);
+    }
+  }
+  await select("processes.force_terminate", true);
+  await select("processes.terminate", true);
+  await wrapper.get("form").trigger("submit");
+  expect(wrapper.get('[role="alert"]').text()).toContain("processes.read");
+  expect(request.mock.calls.some(([, o]) => o?.method === "POST")).toBe(false);
+});
+it("warns on privileged selections and saves only the explicitly checked grants", async () => {
+  const { wrapper, request, button } = await setup((_, o) =>
+    o
+      ? { token: grant }
+      : {
+          ...data,
+          permissions: catalog,
+          tokens: [
+            { ...grant, permissions: ["devices.read", "terminal.sudo"] },
+          ],
+        },
+  );
+  expect(wrapper.text()).toContain("Docker/Compose");
+  await button("编辑").trigger("click");
+  const select = (id: string, on: boolean) =>
+    wrapper.get('[aria-label="' + id + '"]').setValue(on);
+  for (const id of [
+    "terminal.sudo",
+    "tasks.execute",
+    "docker.manage",
+    "files.write",
+    "files.delete",
+    "files.permissions",
+    "files.purge",
+    "services.manage",
+    "processes.force_terminate",
+    "alerts.manage",
+  ]) {
+    await select(id, true);
+    expect(wrapper.get(".risk-hint").text()).toMatch(/单台目标设备.*有效期/);
+    await select(id, false);
+    expect(wrapper.find(".risk-hint").exists()).toBe(false);
+  }
+  const chosen = [
+    "docker.read",
+    "docker.manage",
+    "files.read",
+    "files.write",
+    "services.read",
+    "services.restart",
+    "processes.read",
+    "processes.terminate",
+    "processes.force_terminate",
+    "alerts.read",
+    "alerts.handle",
+    "network.inspect",
+    "network.diagnose",
+  ];
+  for (const id of chosen) await select(id, true);
+  await wrapper.get("form").trigger("submit");
+  expect(request).toHaveBeenCalledWith(
+    "/api-tokens/grant",
+    expect.objectContaining({
+      method: "PUT",
+      body: expect.objectContaining({
+        permissions: ["devices.read", ...chosen],
+      }),
+    }),
+  );
+});

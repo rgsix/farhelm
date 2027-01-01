@@ -17,6 +17,7 @@ import {
   alertFilters,
   alertView,
   duration,
+  dispositions,
   issue,
   locate,
   measure,
@@ -532,11 +533,7 @@ onBeforeUnmount(() => {
           aria-label="结束原因"
         >
           <option value="">全部结束原因</option>
-          <option
-            v-for="s in ['recovered', 'rule_changed', 'target_removed']"
-            :key="s"
-            :value="s"
-          >
+          <option v-for="s in dispositions" :key="s" :value="s">
             {{ label(s) }}
           </option>
         </select>

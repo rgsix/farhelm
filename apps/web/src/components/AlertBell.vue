@@ -173,7 +173,11 @@ onBeforeUnmount(() => {
         >
           <i
             :class="[
-              item.event === 'recovered' ? 'ok' : item.severity,
+              item.event === 'recovered'
+                ? 'ok'
+                : item.event === 'resolved'
+                  ? 'resolved'
+                  : item.severity,
               { seen: item.seen },
             ]"
           ></i>
@@ -199,6 +203,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .alert-bell {
+  font-variant-numeric: tabular-nums;
   position: relative;
   flex: none;
 }
@@ -225,7 +230,7 @@ onBeforeUnmount(() => {
   color: #ffffff;
   border-radius: var(--radius-pill);
   padding: 1px 5px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .bell-menu {
@@ -249,7 +254,7 @@ onBeforeUnmount(() => {
 .bell-menu summary {
   cursor: pointer;
   font-size: 13px;
-  color: var(--teal);
+  color: var(--accent);
   padding: 9px 0;
 }
 .bell-item {
@@ -280,10 +285,14 @@ onBeforeUnmount(() => {
 .bell-item i.ok {
   background: var(--ok-dot);
 }
+.bell-item i.resolved {
+  background: var(--accent);
+}
 .bell-item i.seen {
   background: #dce3e9;
 }
 .bell-item small {
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 @media (max-width: 800px) {

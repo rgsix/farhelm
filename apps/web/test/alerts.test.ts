@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import AlertSettings from "../src/components/AlertSettings.vue";
+import AlertCenter from "../src/components/AlertCenter.vue";
 import AlertBell from "../src/components/AlertBell.vue";
 import { api } from "../src/api/client";
 import { readAppRoute, routeHash } from "../src/navigation";
@@ -58,7 +60,6 @@ it("reads a notification separately from team acknowledgement and stops polling 
   expect(request).toHaveBeenCalledTimes(n);
 });
 
-import AlertCenter from "../src/components/AlertCenter.vue";
 it("only offers authorized tabs and clears a revoked incident when it refreshes", async () => {
   vi.useFakeTimers();
   const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
@@ -108,3 +109,89 @@ it("only offers authorized tabs and clears a revoked incident when it refreshes"
     w.unmount();
   }
 });
+
+const admin = {
+  role: "admin" as const,
+  username: "admin",
+  device_scope: "*" as const,
+  id: "a",
+  permissions: ["alerts.read" as const, "alerts.manage" as const],
+};
+const options = { devices: [], groups: [], templates: {} };
+it("separates manual resolution from recovery in history and the disposition filter", async () => {
+  vi.useFakeTimers();
+  const request = vi.spyOn(api, "request").mockImplementation(async (path) =>
+    path === "/alert-options"
+      ? options
+      : {
+          items: ["resolved", "recovered"].map((status) => ({
+            id: status,
+            status,
+            disposition: status,
+            rule: { name: "CPU" },
+            kind: "cpu",
+            first_at: 1,
+            closed_at: 100,
+            value: 1,
+            peak: 2,
+          })),
+          total: 2,
+        },
+  );
+  const w = mount(AlertCenter, { props: { section: "history", user: admin } });
+  try {
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(w.findAll(".ac-row").map((r) => r.text())).toEqual([
+      expect.stringContaining("已解决"),
+      expect.stringContaining("已恢复"),
+    ]);
+    await w.get('[aria-label="结束原因"]').setValue("resolved");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(
+      request.mock.calls.some(([p]) => p.includes("disposition=resolved")),
+    ).toBe(true);
+  } finally {
+    w.unmount();
+  }
+});
+it.each([undefined, "one"])(
+  "labels global maintenance without a target on device %s",
+  async (device) => {
+    const request = vi.spyOn(api, "request").mockImplementation(async (path) =>
+      path === "/alert-rules"
+        ? { items: [] }
+        : {
+            items: [
+              {
+                id: "global",
+                scope: "all",
+                target: "",
+                device_id: null,
+                starts_at: 1,
+                ends_at: Date.now() + 60000,
+              },
+            ],
+            total: 1,
+          },
+    );
+    const w = mount(AlertSettings, {
+      props: { user: admin, mode: "silences", options, device },
+    });
+    try {
+      await flushPromises();
+      expect(w.get(".ac-rule").text()).toContain("全部设备 · 全局维护");
+      expect(w.find('option[value="all"]').exists()).toBe(!device);
+      if (!device) {
+        await w.get("select").setValue("all");
+        expect(w.text()).not.toContain("维护对象");
+        await w.get("form").trigger("submit");
+        const call = request.mock.calls.find(([, o]) => o?.method === "POST");
+        expect(call?.[1]?.body).toMatchObject({ scope: "all", v: 1 });
+        expect(call?.[1]?.body).not.toHaveProperty("target");
+      }
+    } finally {
+      w.unmount();
+    }
+  },
+);

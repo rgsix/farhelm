@@ -141,10 +141,13 @@ async function render() {
     note.value = "此项以状态时间线为准";
     return;
   }
+  const accent = getComputedStyle(prev.getDom())
+    .getPropertyValue("--accent")
+    .trim();
   prev.setOption({
     animation: false,
     grid: { top: 40, left: 40, right: 35, bottom: 32 },
-    color: b ? ["#eab266", "#13897e"] : ["#13897e"],
+    color: b ? ["#eab266", accent] : [accent],
     legend: { right: 5, top: 0, itemWidth: 10, itemHeight: 10 },
     tooltip: { trigger: "axis", renderMode: "richText" },
     xAxis: {

@@ -1,3 +1,8 @@
+.ac,
+.ac-drawer,
+.ac-confirm {
+  font-variant-numeric: tabular-nums;
+}
 .ac {
   display: grid;
   gap: 16px;
@@ -64,8 +69,8 @@
 }
 .ac-nav .ac-tools button[aria-current],
 .ac-nav .ac-tools button:hover {
-  color: var(--teal);
-  border-color: var(--teal);
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .ac-columns,
 .ac-stats,
@@ -108,7 +113,7 @@
 .ac input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
   margin: 0;
 }
 .ac .ac-bar select {
@@ -209,7 +214,7 @@
   padding: 36px 0;
 }
 .ac-evidence {
-  background: #f2f7f8;
+  background: var(--surface-subtle);
   padding: 14px;
   border-radius: 9px;
   margin: 0;
