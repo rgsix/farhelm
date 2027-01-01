@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canOpenTerminal, type ConfigCommand } from "./config-command";
 import { composeTitle } from "./docker-stacks";
 import { fileTaskLabel } from "./files";
 import { resetFiles } from "./file-queue";
@@ -362,7 +363,18 @@ const tasksReady = computed(
 );
 const authorizationDevice = ref<string>();
 const connectionTab = ref<"endpoint" | "account">("endpoint");
+function openConfigTerminal(command?: ConfigCommand) {
+  const device = detailDevice.value;
+  if (!device || terminalTarget.value || !canOpenTerminal(user.value, device))
+    return;
+  terminalTarget.value = {
+    id: device.id,
+    name: device.name,
+    initialCommand: command,
+  };
+}
 const terminalTarget = ref<{
+  initialCommand?: ConfigCommand;
   id: string;
   name: string;
   recording?: TerminalSession;
@@ -1784,6 +1796,7 @@ onBeforeUnmount(() => {
           v-if="view === 'devices' && detailDevice"
           :key="detailDevice.id"
           :alert-hint="alertHint"
+          @terminal="openConfigTerminal"
           @alert-changed="alertRefresh++"
           :device="detailDevice"
           :tab="detailTab"
@@ -2776,6 +2789,7 @@ onBeforeUnmount(() => {
           ':' +
           (terminalTarget.recordingStartSeq ?? 0)
         "
+        :initial-command="terminalTarget.initialCommand"
         :device-id="terminalTarget.id"
         :device-name="terminalTarget.name"
         :recording="terminalTarget.recording"

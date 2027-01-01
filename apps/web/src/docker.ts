@@ -63,6 +63,7 @@ export interface DockerVolume {
 }
 
 export const dockerKinds = {
+  daemon_config: "守护进程配置",
   stacks: "服务栈",
   stack: "服务栈详情",
   stack_revision: "服务栈历史版本",
@@ -113,6 +114,16 @@ export const environmentHints = {
 };
 export const sshHint = "纯 SSH 设备不支持 Docker 管理，请先接入 Agent。";
 const errors: Record<string, string> = {
+  DOCKER_CONFIG_AGENT_UPDATE_REQUIRED:
+    "当前 Agent 不支持读取守护进程配置，请升级 Agent。",
+  DOCKER_CONFIG_PERMISSION_DENIED:
+    "Agent 无读取权限，请检查配置文件和目录权限。",
+  DOCKER_CONFIG_TOO_LARGE: "配置文件超过 64 KiB，请在终端手动检查。",
+  DOCKER_CONFIG_UNSAFE_PATH:
+    "配置路径不安全，请检查符号链接、硬链接和文件类型。",
+  DOCKER_CONFIG_INVALID_UTF8:
+    "配置文件不是有效的 UTF-8 文本，请在终端检查编码。",
+  DOCKER_CONFIG_READ_FAILED: "读取守护进程配置失败，请检查路径和权限。",
   DOCKER_AGENT_REQUIRED: sshHint,
   DOCKER_AGENT_UPDATE_REQUIRED:
     "当前 Agent 不支持此 Docker 操作，请升级 Agent 后重试。",
@@ -127,6 +138,7 @@ const errors: Record<string, string> = {
   INVALID_DOCKER_DATA: "Docker 返回的数据格式异常，请检查 Agent 版本。",
 };
 export function dockerError(e: unknown) {
+  if (typeof e === "string" && Object.hasOwn(errors, e)) return errors[e];
   if (e instanceof ApiError && e.code && Object.hasOwn(errors, e.code))
     return errors[e.code];
   if (e instanceof ApiError && !e.status) return "连接失败，请检查网络后刷新。";

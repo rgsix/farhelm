@@ -22,6 +22,7 @@ export const auditActionLabels: Record<string, string> = {
   "device.processes_requested": "查看设备进程",
   "device.processes_collected": "SSH 进程采集完成",
   "device.processes_failed": "SSH 进程采集失败",
+  "host_config.read": "查看主机配置",
   "device.metrics_requested": "请求 SSH 资源快照",
   "device.metrics_collected": "SSH 资源快照采集完成",
   "device.metrics_failed": "SSH 资源快照采集失败",

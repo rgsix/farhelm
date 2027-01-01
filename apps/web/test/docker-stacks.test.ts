@@ -304,6 +304,7 @@ it("reuses the stack view on one device, locks its target and validates the name
     "镜像",
     "网络",
     "存储卷",
+    "守护进程配置",
   ]);
   await click("服务栈");
   expect(request.paths()).toContain(list);

@@ -6,6 +6,7 @@ import {
   watch,
   ref,
 } from "vue";
+import type { ConfigCommand } from "../config-command";
 import DeviceWorkbench from "./DeviceWorkbench.vue";
 import HostResources from "./HostResources.vue";
 import AppIcon, { type IconName } from "./ui/AppIcon.vue";
@@ -18,6 +19,9 @@ import { diskBytes, diskPercent } from "../disk";
 import { copyText } from "../clipboard";
 import { routeHash, type DetailPage } from "../navigation";
 import type { Period } from "../resource-history";
+const HostConfigPanel = defineAsyncComponent(
+  () => import("./HostConfigPanel.vue"),
+);
 const MountInventory = defineAsyncComponent(
   () => import("./MountInventory.vue"),
 );
@@ -83,6 +87,7 @@ const canManageScripts = computed(() =>
   hasPermission(props.user, "scripts.manage", props.device.id),
 );
 const emit = defineEmits<{
+  terminal: [command?: ConfigCommand];
   close: [];
   changed: [];
   health: [];
@@ -206,6 +211,13 @@ const pages = computed(
         id: "performance",
         label: "性能",
         icon: "performance" as IconName,
+        group: "system",
+        visible: canRead.value,
+      },
+      {
+        id: "host-config",
+        label: "主机配置",
+        icon: "settings" as IconName,
         group: "system",
         visible: canRead.value,
       },
@@ -584,7 +596,15 @@ onBeforeUnmount(() => {
         @task="emit('task', $event)"
         @audit="emit('audit', $event)"
       />
+      <HostConfigPanel
+        v-if="tab === 'host-config' && ready && canRead"
+        :key="device.id"
+        :device="device"
+        :user="user"
+        @terminal="emit('terminal', $event)"
+      />
       <DockerPanel
+        @terminal="emit('terminal', $event)"
         v-if="tab === 'docker' && ready && canDocker"
         :key="JSON.stringify([user.id, device.id, device.connection_kind])"
         :device="device"

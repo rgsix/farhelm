@@ -26,11 +26,17 @@ import AppTabs from "./ui/AppTabs.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import AppOverlay from "./ui/AppOverlay.vue";
 import DockerStacksPanel from "./DockerStacksPanel.vue";
+import DockerDaemonConfigPanel from "./DockerDaemonConfigPanel.vue";
+import type { ConfigCommand } from "../config-command";
 import DockerDrawer from "./DockerDrawer.vue";
 import DockerTableScroll from "./DockerTableScroll.vue";
 
 const props = defineProps<{ device: Device; user: User }>();
-const emit = defineEmits<{ task: [id: string]; files: [path: string] }>();
+const emit = defineEmits<{
+  terminal: [command?: ConfigCommand];
+  task: [id: string];
+  files: [path: string];
+}>();
 const base = "/devices/" + encodeURIComponent(props.device.id) + "/docker";
 const canManage = computed(() =>
   hasPermission(props.user, "docker.manage", props.device.id),
@@ -42,7 +48,14 @@ const canReadTask = computed(() =>
   hasPermission(props.user, "tasks.read", props.device.id),
 );
 const tabs = (
-  ["stacks", "containers", "images", "networks", "volumes"] as const
+  [
+    "stacks",
+    "containers",
+    "images",
+    "networks",
+    "volumes",
+    "daemon_config",
+  ] as const
 ).map((id) => ({ id, label: dockerKinds[id] }));
 const tab = ref("containers");
 const env = ref<DockerEnvironment>();
@@ -130,6 +143,7 @@ watch(
         notice.value = sshHint;
         return;
       }
+      if (page === "daemon_config") return;
       // Stored stacks remain usable offline. Share an in-flight probe on tab changes.
       if (page === "stacks" && version === previous && !environmentRequest)
         return;
@@ -220,7 +234,7 @@ function remove() {
         }}</strong></span
       >
       <button
-        v-if="device.connection_kind !== 'ssh'"
+        v-if="device.connection_kind !== 'ssh' && tab !== 'daemon_config'"
         class="button secondary small"
         :disabled="loading"
         @click="revision++"
@@ -267,6 +281,12 @@ function remove() {
       label="Docker 资源"
     />
     <p v-if="notice" class="empty" role="status">{{ notice }}</p>
+    <DockerDaemonConfigPanel
+      v-else-if="tab === 'daemon_config'"
+      :device="device"
+      :user="user"
+      @terminal="emit('terminal', $event)"
+    />
     <DockerStacksPanel
       v-else-if="tab === 'stacks'"
       :device="device"

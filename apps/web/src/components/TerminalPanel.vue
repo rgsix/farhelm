@@ -5,9 +5,12 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api/client";
 import type { TerminalSession } from "../api/types";
+import type { ConfigCommand } from "../config-command";
+import { copyText } from "../clipboard";
 import SessionDuration from "./SessionDuration.vue";
 
 const props = defineProps<{
+  initialCommand?: ConfigCommand;
   deviceId: string;
   deviceName: string;
   recording?: TerminalSession;
@@ -100,6 +103,63 @@ function input(bytes: Uint8Array) {
     send("terminal.input", {
       data: btoa(String.fromCharCode(...bytes.subarray(i, i + 8192))),
     });
+  }
+}
+const pending = ref(props.initialCommand);
+const sending = ref(false);
+const filled = ref(false);
+const commandNotice = ref("");
+async function copyCommand() {
+  if (!pending.value) return;
+  try {
+    await copyText(pending.value.command);
+    commandNotice.value = "命令已复制。";
+  } catch {
+    commandNotice.value = "复制失败，请展开预览手动复制。";
+  }
+}
+async function sendCommand(execute: boolean) {
+  const item = pending.value;
+  if (
+    !item ||
+    props.recording ||
+    !connected.value ||
+    sending.value ||
+    filled.value
+  )
+    return;
+  if (/[\p{Cc}\u2028\u2029]/u.test(item.command)) {
+    commandNotice.value = "命令含有换行或控制字符，无法发送。";
+    return;
+  }
+  const run = generation;
+  const bytes = new TextEncoder().encode(item.command + (execute ? "\n" : ""));
+  sending.value = true;
+  terminal.options.disableStdin = true;
+  try {
+    // Pace long Base64 payloads through the existing bounded terminal input queue.
+    for (let i = 0; i < bytes.length; i += 8192) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (
+        disposed ||
+        pending.value !== item ||
+        run !== generation ||
+        !connected.value ||
+        socket?.readyState !== WebSocket.OPEN ||
+        socket.bufferedAmount > 65536
+      ) {
+        if (i > 0) error.value = "发送中断，请按 Ctrl-C 清空残留输入后重试。";
+        return;
+      }
+      input(bytes.subarray(i, i + 8192));
+    }
+    if (execute) pending.value = undefined;
+    else filled.value = true;
+    terminal.focus();
+  } finally {
+    sending.value = false;
+    if (!disposed && run === generation)
+      terminal.options.disableStdin = !connected.value;
   }
 }
 function output(data: string) {
@@ -397,7 +457,10 @@ onMounted(async () => {
     theme: {
       background: "#111923",
       foreground: "#e4eaf1",
-      cursor: "#74e0bc",
+      cursor:
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--sidebar-indicator")
+          .trim() || undefined,
       selectionBackground: "#3b506a",
     },
   });
@@ -501,6 +564,50 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
+      <section
+        v-if="pending && !recording"
+        class="pending-command"
+        aria-label="待执行命令"
+      >
+        <div class="pending-actions">
+          <strong>待执行命令 · {{ pending.title }}</strong>
+          <button
+            class="button secondary small"
+            :disabled="!connected || sending || filled"
+            @click="sendCommand(false)"
+          >
+            填入命令行
+          </button>
+          <button
+            class="button primary small"
+            :disabled="!connected || sending || filled"
+            @click="sendCommand(true)"
+          >
+            发送并执行
+          </button>
+          <button class="button secondary small" @click="copyCommand">
+            复制命令
+          </button>
+          <button
+            class="text-button"
+            aria-label="关闭待执行命令"
+            @click="pending = undefined"
+          >
+            关闭
+          </button>
+        </div>
+        <p v-if="pending.warning" class="pending-warning">
+          {{ pending.warning }}
+        </p>
+        <span v-if="filled">已填入，请检查后自行按回车。</span>
+        <span v-else-if="sending">正在发送，请勿同时输入。</span>
+        <span v-else>请确认当前为空白命令行，再填入或执行。</span>
+        <span aria-live="polite">{{ commandNotice }}</span>
+        <details>
+          <summary>命令预览</summary>
+          <pre>{{ pending.command }}</pre>
+        </details>
+      </section>
       <div v-if="!recording" role="status">
         <div v-if="activityWarning" class="terminal-warning">
           {{ activityWarning }}
@@ -531,6 +638,41 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.pending-command {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  padding: 12px 20px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+  max-height: 36%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pending-actions strong {
+  color: var(--text-primary);
+  margin-right: auto;
+}
+.pending-warning {
+  color: var(--danger-fg);
+  margin: 4px 0;
+}
+.pending-command summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.pending-command pre {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
 .terminal-overlay {
   position: fixed;
   inset: 0;
@@ -569,16 +711,16 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .terminal-lights {
-  color: #6b8b92;
+  color: var(--sidebar-text-muted);
   letter-spacing: 3px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .terminal-state {
   font-size: 12px;
   color: #a8b6c4;
 }
 .terminal-state.connected {
-  color: #74e0bc;
+  color: var(--sidebar-indicator);
 }
 .terminal-screen {
   flex: 1;

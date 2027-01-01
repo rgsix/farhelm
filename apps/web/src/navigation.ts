@@ -14,6 +14,7 @@ export const views = [
 export type View = (typeof views)[number];
 export const detailPages = [
   "performance",
+  "host-config",
   "alerts",
   "disks",
   "disk-io",
