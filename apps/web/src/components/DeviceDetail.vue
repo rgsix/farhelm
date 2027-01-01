@@ -110,7 +110,7 @@ const emit = defineEmits<{
   install: [];
   task: [id: string];
   audit: [id: string];
-  navigate: [tab?: DetailPage];
+  navigate: [tab?: DetailPage, section?: string];
   section: [name: string];
 }>();
 const canRead = computed(
@@ -616,7 +616,7 @@ onBeforeUnmount(() => {
         @install="emit('install')"
       />
       <AlertCenter
-        :section="section ?? (serviceRule ? 'rules' : 'current')"
+        :section="section ?? 'current'"
         @section="emit('section', $event)"
         v-if="tab === 'alerts' && ready && canAlert"
         :key="JSON.stringify([user.id, user.permissions, user.device_scope])"
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
       <ServicePanel
         @monitor="
           serviceRule = $event;
-          emit('navigate', 'alerts');
+          emit('navigate', 'alerts', 'rules');
         "
         @files="browse($event, false)"
         v-if="tab === 'services' && ready && canServices"
@@ -1326,6 +1326,8 @@ dd {
     flex: 1;
     width: auto;
     height: 32px;
+    padding-block: 4px;
+    line-height: 1.4;
   }
   .detail-subnav {
     display: none;

@@ -1232,8 +1232,8 @@ function restoreRoute(event: Event) {
       : requested;
   navigateTo(route, true);
 }
-function openDevice(id: string, tab?: DetailPage) {
-  navigateTo({ view: "devices", deviceId: id, tab });
+function openDevice(id: string, tab?: DetailPage, section?: string) {
+  navigateTo({ view: "devices", deviceId: id, tab, section });
 }
 function switchView(id: View) {
   mobileNavOpen.value = false;
@@ -1936,7 +1936,9 @@ onBeforeUnmount(() => {
           @section="switchSection"
           v-model:period="resourcePeriod"
           v-model:mount-period="mountPeriod"
-          @navigate="openDevice(detailDevice!.id, $event)"
+          @navigate="
+            (tab, section) => openDevice(detailDevice!.id, tab, section)
+          "
           @task="selectTask($event)"
           @install="handleDeviceAction('install', detailDevice!)"
           @health="handleDeviceAction('health', detailDevice!)"

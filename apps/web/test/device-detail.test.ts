@@ -256,3 +256,32 @@ it("still collects over backup SSH with no Agent", async () => {
   expect(request.mock.calls.at(-1)![0]).toBe("/devices/device/disk/collect");
   wrapper.unmount();
 });
+
+it("keeps the rules page active after consuming the service to monitor", async () => {
+  vi.spyOn(api, "request").mockResolvedValue(data);
+  const wrapper = mount(DeviceDetail, {
+    props: { device, user, tab: "services" },
+    global: {
+      stubs: {
+        ServicePanel: { name: "ServicePanel", template: "<div />" },
+        AlertCenter: {
+          name: "AlertCenter",
+          props: ["section", "service"],
+          template: "<div />",
+        },
+      },
+    },
+  });
+  wrapper
+    .getComponent({ name: "ServicePanel" })
+    .vm.$emit("monitor", "demo.service");
+  expect(wrapper.emitted("navigate")?.at(-1)).toEqual(["alerts", "rules"]);
+  await wrapper.setProps({ tab: "alerts", section: "rules" });
+  const alerts = wrapper.getComponent({ name: "AlertCenter" });
+  expect(alerts.props("service")).toBe("demo.service");
+  alerts.vm.$emit("consume");
+  await flushPromises();
+  expect(alerts.props("service")).toBe("");
+  expect(alerts.props("section")).toBe("rules");
+  wrapper.unmount();
+});
