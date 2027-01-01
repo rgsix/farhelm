@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { copyText } from "../clipboard";
 import { api } from "../api/client";
@@ -46,6 +47,7 @@ async function copy() {
   <div class="ssh-overlay" @keydown.esc="emit('close')">
     <section
       class="panel ssh-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       aria-labelledby="ssh-heading"

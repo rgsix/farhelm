@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { api } from "../api/client";
 import type { User } from "../api/types";
@@ -377,7 +378,9 @@ function createWindow() {
     <form
       class="ac-drawer"
       @submit.prevent="save(draft)"
+      v-dialog-focus
       role="dialog"
+      aria-modal="true"
       aria-label="告警规则编辑"
     >
       <header class="ac-bar">

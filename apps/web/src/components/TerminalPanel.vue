@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -507,6 +508,7 @@ onBeforeUnmount(() => {
   <div class="terminal-overlay">
     <section
       class="terminal-window"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       :aria-label="`${recording ? '会话记录' : '终端'}：${deviceName}`"

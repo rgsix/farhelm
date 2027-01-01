@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import {
   computed,
   defineAsyncComponent,
@@ -245,6 +246,7 @@ async function testConnection() {
   <div class="connection-overlay">
     <section
       class="panel connection-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       aria-labelledby="connection-heading"

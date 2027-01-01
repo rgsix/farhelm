@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import {
   computed,
   nextTick,
@@ -241,6 +242,7 @@ onBeforeUnmount(() => {
   <div class="install-overlay" @keydown.esc="!busy && emit('close')">
     <section
       class="panel install-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       aria-labelledby="agent-install-title"

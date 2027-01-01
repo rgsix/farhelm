@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api/client";
 import type {
@@ -154,6 +155,7 @@ onBeforeUnmount(() => {
   <div class="health-overlay">
     <section
       class="panel health-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       :aria-label="`健康检查：${device.name}`"

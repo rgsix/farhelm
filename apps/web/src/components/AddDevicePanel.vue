@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { onMounted, ref } from "vue";
 withDefaults(defineProps<{ agentEnabled?: boolean }>(), { agentEnabled: true });
 const emit = defineEmits<{
@@ -13,6 +14,7 @@ onMounted(() => closeButton.value?.focus());
   <div class="add-device-overlay" @keydown.esc="emit('close')">
     <section
       class="panel add-device-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-device-title"

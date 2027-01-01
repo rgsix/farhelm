@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import NetworkProbesPanel from "./NetworkProbesPanel.vue";
 import { api } from "../api/client";
@@ -65,6 +66,7 @@ onBeforeUnmount(() => {
   <div :class="inline ? 'network-inline' : 'network-overlay'">
     <section
       class="panel network-panel"
+      v-dialog-focus="!inline"
       :role="inline ? 'region' : 'dialog'"
       :aria-modal="inline ? undefined : true"
       :aria-label="`网络记录：${device.name}`"

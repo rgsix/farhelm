@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import DevicePicker from "./DevicePicker.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../api/client";
@@ -284,6 +285,7 @@ onBeforeUnmount(() => {
       >
         <section
           class="panel tag-dialog"
+          v-dialog-focus
           role="dialog"
           aria-modal="true"
           aria-labelledby="tag-dialog-title"

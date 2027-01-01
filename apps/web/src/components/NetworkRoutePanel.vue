@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { useVisiblePoll } from "../composables/useVisiblePoll";
 import { api } from "../api/client";
@@ -97,6 +98,7 @@ async function save() {
   <div class="route-overlay">
     <section
       class="panel route-panel"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       aria-labelledby="route-heading"

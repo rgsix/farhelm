@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import {
   ref,
   computed,
@@ -623,6 +624,7 @@ onBeforeUnmount(() => {
     />
     <div v-if="selected" class="ac-mask" @click.self="select()">
       <aside
+        v-dialog-focus
         role="dialog"
         aria-modal="true"
         aria-label="告警详情"
@@ -792,6 +794,7 @@ onBeforeUnmount(() => {
     <div v-if="action" class="ac-mask" @click.self="action = undefined">
       <form
         class="ac-confirm"
+        v-dialog-focus
         role="dialog"
         aria-modal="true"
         :aria-label="actions[action]"

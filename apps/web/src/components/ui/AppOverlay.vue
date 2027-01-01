@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { vDialogFocus, frontDialog } from "../../dialog-focus";
+import { ref, onBeforeUnmount, onMounted } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -18,8 +19,15 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [] }>();
 
+const overlay = ref<HTMLElement>();
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && props.dismissible) {
+  if (
+    event.key === "Escape" &&
+    props.dismissible &&
+    !event.defaultPrevented &&
+    overlay.value &&
+    (!overlay.value.isConnected || frontDialog(overlay.value))
+  ) {
     event.stopPropagation();
     emit("close");
   }
@@ -36,8 +44,10 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div
+      ref="overlay"
       class="app-overlay"
       :class="[`is-${variant}`]"
+      v-dialog-focus
       role="dialog"
       aria-modal="true"
       :aria-label="label || undefined"

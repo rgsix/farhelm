@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import DevicePicker from "./DevicePicker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
@@ -691,6 +692,7 @@ onBeforeUnmount(() => {
       >
         <section
           class="panel access-dialog"
+          v-dialog-focus
           role="dialog"
           aria-modal="true"
           aria-labelledby="access-form-title"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vDialogFocus } from "../dialog-focus";
 import DevicePicker from "./DevicePicker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, ApiError } from "../api/client";
@@ -438,6 +439,7 @@ onBeforeUnmount(() => {
     >
       <section
         class="panel token-dialog"
+        v-dialog-focus
         role="dialog"
         aria-modal="true"
         aria-labelledby="api-token-title"
@@ -537,6 +539,7 @@ onBeforeUnmount(() => {
     <div v-if="secret" class="modal-backdrop">
       <section
         class="panel token-dialog secret-dialog"
+        v-dialog-focus
         role="dialog"
         aria-modal="true"
         aria-labelledby="api-token-secret-title"
@@ -569,6 +572,7 @@ onBeforeUnmount(() => {
     <div v-if="revoked" class="modal-backdrop">
       <section
         class="panel token-dialog secret-dialog"
+        v-dialog-focus
         role="dialog"
         aria-modal="true"
         aria-labelledby="api-token-revoke-title"
