@@ -37,7 +37,7 @@ let loading = false;
 const labels = {
   healthy: "健康",
   unhealthy: "异常",
-  unknown: "未知",
+  unknown: "暂无结果",
   disabled: "已停用",
 };
 import { healthReasons as reasons } from "../health-reasons";
@@ -111,10 +111,7 @@ async function save() {
     });
     if (disposed) return;
     apply(response, true);
-    message.value =
-      response.device_online && response.supported
-        ? "配置已保存，正在等待设备探测结果"
-        : "配置已保存，设备上线并支持探测后自动生效";
+    message.value = "配置已保存";
     emit("changed");
   } catch (e) {
     if (!disposed) report(e);
@@ -182,7 +179,7 @@ onBeforeUnmount(() => {
           <div v-if="!online || !supported" class="notice warning">
             {{
               !online
-                ? "设备离线。配置可以保存，上线后自动下发；业务健康保持未知。"
+                ? "设备离线。配置可以保存，上线后自动下发。"
                 : "当前 Agent 不支持健康探测，请更新 Agent。"
             }}
           </div>
@@ -190,7 +187,7 @@ onBeforeUnmount(() => {
             当前账号仅可查看；管理员和设备范围内的运维可以修改配置
           </p>
           <p v-if="!checks.length" class="health-empty">
-            尚未配置健康检查，业务健康保持未知。
+            {{ dirty ? "保存后将移除全部健康检查。" : "尚未配置健康检查。" }}
           </p>
           <form id="health-config-form" @submit.prevent="save">
             <article
@@ -289,8 +286,8 @@ onBeforeUnmount(() => {
                       pattern="[a-zA-Z0-9_][a-zA-Z0-9_.@\-]*\.service"
                   /></label>
                   <p class="field-hint">
-                    只读取运行状态，不启动或重启服务；没有 systemd
-                    的设备显示未知。
+                    只读取运行状态，不启动或重启服务。设备不支持 systemd
+                    时显示“暂无结果”。
                   </p></template
                 >
                 <div class="check-limits">
@@ -324,21 +321,29 @@ onBeforeUnmount(() => {
                 :class="results[check.id]!.status"
                 aria-live="polite"
               >
-                <strong>{{ labels[results[check.id]!.status] }}</strong
-                ><span>{{
-                  reasons[results[check.id]!.reason] ?? "未知探测结果"
-                }}</span
-                ><span
-                  >连续失败 {{ results[check.id]!.consecutive_failures }}/{{
-                    check.failure_threshold
-                  }}</span
-                ><small
-                  >最近探测
-                  {{ formatTime(results[check.id]!.last_checked_at) }} · 耗时
-                  {{ results[check.id]!.duration_ms ?? "—" }} ms</small
-                >
+                <strong>{{ labels[results[check.id]!.status] }}</strong>
+                <span v-if="results[check.id]!.status === 'disabled'">
+                  此项不参与业务健康判断
+                </span>
+                <template v-else>
+                  <span>{{
+                    reasons[results[check.id]!.reason] ?? "未识别的探测结果"
+                  }}</span>
+                  <span
+                    >连续失败 {{ results[check.id]!.consecutive_failures }}/{{
+                      check.failure_threshold
+                    }}</span
+                  >
+                  <small v-if="results[check.id]!.last_checked_at"
+                    >最近探测
+                    {{ formatTime(results[check.id]!.last_checked_at) }} · 耗时
+                    {{ results[check.id]!.duration_ms ?? "—" }} ms</small
+                  >
+                </template>
               </div>
-              <p v-else class="field-hint">保存后等待探测</p>
+              <p v-else class="field-hint">
+                {{ check.enabled ? "保存后等待探测" : "保存后此项将停用" }}
+              </p>
             </article>
             <button
               v-if="editable"
@@ -351,8 +356,8 @@ onBeforeUnmount(() => {
             </button>
           </form>
           <p class="field-hint">
-            最多 8
-            项。全部启用项通过才显示健康；达到失败阈值显示异常；未配置、未取得结果、结果过期或设备离线显示未知。
+            最多 8 项。没有检查项时显示“未配置”，全部停用时显示“已停用”。
+            启用项全部通过时显示“健康”，任一项连续失败达到阈值时显示“异常”，其余情况显示“暂无结果”。
           </p>
           <p v-if="dirty" class="notice neutral">
             有未保存的修改，保存后才会下发到设备
@@ -362,7 +367,7 @@ onBeforeUnmount(() => {
           </p>
         </template>
         <div v-if="error" class="notice danger" role="alert">{{ error }}</div>
-        <div v-if="message" class="notice success" role="status">
+        <div v-if="message && !dirty" class="notice success" role="status">
           {{ message }}
         </div>
       </div>

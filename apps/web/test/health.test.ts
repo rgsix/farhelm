@@ -38,6 +38,8 @@ describe("health check configuration", () => {
     const wrapper = mount(HealthChecksPanel, { props: { device, user } });
     await flushPromises();
     expect(wrapper.text()).toContain("尚未配置健康检查");
+    expect(wrapper.text()).toContain("没有检查项时显示“未配置”");
+    expect(wrapper.text()).not.toContain("未知");
     await wrapper
       .findAll("button")
       .find((b) => b.text() === "添加检查")!
@@ -88,7 +90,47 @@ describe("health check configuration", () => {
       },
     });
     expect(wrapper.text()).toContain("配置已保存");
+    expect(wrapper.get(".check-result strong").text()).toBe("暂无结果");
     expect(wrapper.emitted("changed")).toHaveLength(1);
+    wrapper.unmount();
+  });
+  it("distinguishes disabled checks from a pending or saved empty configuration", async () => {
+    const disabled: HealthResponse = {
+      ...response,
+      revision: 1,
+      checks: [
+        {
+          id: "test",
+          name: "本机服务",
+          enabled: false,
+          interval_secs: 30,
+          timeout_ms: 3000,
+          failure_threshold: 1,
+          probe: { kind: "tcp", host: "127.0.0.1", port: 80 },
+          result: {
+            status: "disabled",
+            reason: "DISABLED",
+            last_checked_at: null,
+            duration_ms: null,
+            consecutive_failures: 0,
+          },
+        },
+      ],
+    };
+    vi.spyOn(api, "request")
+      .mockResolvedValueOnce(disabled)
+      .mockResolvedValue({ ...response, revision: 2 });
+    const wrapper = mount(HealthChecksPanel, { props: { device, user } });
+    await flushPromises();
+    expect(wrapper.get(".check-result strong").text()).toBe("已停用");
+    expect(wrapper.get(".check-result").text()).not.toContain("连续失败");
+    await wrapper.get(".check-heading button").trigger("click");
+    expect(wrapper.get(".health-empty").text()).toContain("保存后将移除");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get(".health-empty").text()).toBe("尚未配置健康检查。");
+    expect(wrapper.get('[role="status"]').text()).toBe("配置已保存");
+    expect(wrapper.text()).not.toContain("等待设备探测");
     wrapper.unmount();
   });
   it("read-only roles see results without config or execution actions", async () => {

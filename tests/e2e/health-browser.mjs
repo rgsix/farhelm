@@ -155,7 +155,7 @@ try {
     .fill("fleet-health-test.service");
   await save();
   await expect(card).toContainText("当前设备无法使用 systemd 检查");
-  await expect(card.locator(".check-result strong")).toHaveText("未知");
+  await expect(card.locator(".check-result strong")).toHaveText("暂无结果");
   await card.getByLabel("启用检查", { exact: true }).uncheck();
   await save();
   await expect(card.locator(".check-result strong")).toHaveText("已停用");
