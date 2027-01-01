@@ -50,6 +50,7 @@
     "private_data_reachable": {
       "type": ["boolean", "null"]
     },
+    "health_configuration": { "enum": ["unconfigured", "disabled", "enabled"] },
     "business_healthy": {
       "type": ["boolean", "null"]
     },

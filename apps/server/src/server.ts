@@ -1974,7 +1974,11 @@ export async function buildServer(config: ServerConfig) {
           ? route.agent.channel === "vpn"
           : null,
         network_route: route,
-        business_healthy: summaries.get(d.id) ?? null,
+        business_healthy: summaries.get(d.id)?.healthy ?? null,
+        health_configuration:
+          d.connection_kind === "ssh"
+            ? undefined
+            : summaries.get(d.id)?.configuration,
         last_seen: online.get(d.id)?.lastHeartbeat ?? d.last_seen,
         revoked_at: d.revoked_at,
         agent_version: d.agent_version,

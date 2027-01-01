@@ -298,11 +298,18 @@ export function registerHealth(app: FastifyInstance, d: Dependencies) {
             );
           return [
             id,
-            states.includes("unhealthy")
-              ? false
-              : states.length && states.every((state) => state === "healthy")
-                ? true
-                : null,
+            {
+              configuration: !checks.length
+                ? "unconfigured"
+                : !states.length
+                  ? "disabled"
+                  : "enabled",
+              healthy: states.includes("unhealthy")
+                ? false
+                : states.length && states.every((state) => state === "healthy")
+                  ? true
+                  : null,
+            },
           ];
         }),
       );

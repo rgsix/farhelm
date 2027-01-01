@@ -150,6 +150,7 @@ export interface Device {
   control_online: boolean;
   private_data_reachable: boolean | null;
   business_healthy: boolean | null;
+  health_configuration?: "unconfigured" | "disabled" | "enabled";
   last_seen: number | null;
   revoked_at: number | null;
   agent_version: string | null;

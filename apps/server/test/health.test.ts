@@ -199,7 +199,15 @@ test("health config is scoped, validated, versioned, auditable and dispatched on
       ).status,
       400,
     );
+    assert.equal(
+      (await f.api("GET", "/devices")).body.devices[0].health_configuration,
+      "unconfigured",
+    );
     const saved = await f.api("PUT", path, body, ops);
+    assert.equal(
+      (await f.api("GET", "/devices/device")).body.health_configuration,
+      "enabled",
+    );
     assert.equal(saved.status, 200);
     assert.equal(saved.body.revision, 1);
     assert.equal((await f.api("PUT", path, body)).status, 409);

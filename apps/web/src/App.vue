@@ -98,6 +98,8 @@ import SystemUpgradePanel from "./components/SystemUpgradePanel.vue";
 import CertificateSettingsPanel from "./components/CertificateSettingsPanel.vue";
 import AgentUpgradePanel from "./components/AgentUpgradePanel.vue";
 import DeviceGroupTools from "./components/DeviceGroupTools.vue";
+import DeviceAlertCount from "./components/DeviceAlertCount.vue";
+import BusinessHealth from "./components/BusinessHealth.vue";
 import DeviceActions from "./components/DeviceActions.vue";
 import TotpSettingsPanel from "./components/TotpSettingsPanel.vue";
 import ChangePasswordPanel from "./components/ChangePasswordPanel.vue";
@@ -475,6 +477,7 @@ const selectedDeviceIds = ref<string[]>([]);
 const sshTarget = ref<Device | null>(null);
 const networkTarget = ref<Device | null>(null);
 const networkRouteTarget = ref<Device | null>(null);
+const healthRevision = ref(0);
 const healthTarget = ref<Device | null>(null);
 const connectionTarget = ref<Device | undefined>();
 const connectionOpen = ref(false);
@@ -1723,7 +1726,7 @@ onBeforeUnmount(() => {
                   : "—"
               }}<small>台</small></strong
             >
-            <p>来自已认证的设备清单</p>
+            <p>全部授权设备，含其他页</p>
           </div>
           <div class="metric">
             <span><span class="dot green"></span>本页 Agent 在线</span
@@ -1733,18 +1736,18 @@ onBeforeUnmount(() => {
             <p>Agent WSS 心跳状态，SSH 按需连接</p>
           </div>
           <div class="metric">
-            <span>任务进行中</span
+            <span>全部可见 · 任务进行中</span
             ><strong
               >{{ tasksReady ? activeCount : "—" }}<small>条</small></strong
             >
-            <p>全部可见任务中的排队、下发、接收或运行中</p>
+            <p>全部可见任务，含排队、下发、接收和运行中</p>
           </div>
           <div class="metric">
-            <span>任务待核对</span
+            <span>全部可见 · 任务待核对</span
             ><strong :class="unknownCount ? 'text-warning' : ''"
               >{{ tasksReady ? unknownCount : "—" }}<small>条</small></strong
             >
-            <p>全部可见任务中的 UNKNOWN，不会自动重跑</p>
+            <p>执行结果未确认，不会自动重跑</p>
           </div>
         </section>
         <p v-if="!navigation.length" class="notice">
@@ -1939,6 +1942,26 @@ onBeforeUnmount(() => {
           @close="switchView('devices')"
           @changed="refresh"
         >
+          <template #status>
+            <DeviceAlertCount
+              v-if="
+                !detailDevice.revoked_at &&
+                hasPermission(user, 'alerts.read', detailDevice.id)
+              "
+              :key="authorizationKey"
+              :ready="currentReady"
+              :id="detailDevice.id"
+              @click="openDevice(detailDevice.id, 'alerts')"
+            />
+            <BusinessHealth
+              v-if="agentEnabled"
+              :device="detailDevice"
+              :ready="currentReady"
+              single
+              :revision="healthRevision"
+              @open="handleDeviceAction('health', detailDevice)"
+            />
+          </template>
           <template #switcher>
             <DevicePicker
               class="device-switcher"
@@ -1979,14 +2002,6 @@ onBeforeUnmount(() => {
               }"
               @action="handleDeviceAction($event, detailDevice)"
             />
-            <button
-              v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
-              class="button secondary small"
-              :disabled="!currentReady || !!healthTarget"
-              @click="handleDeviceAction('health', detailDevice)"
-            >
-              健康检查
-            </button>
             <button
               v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
               class="button secondary small"
@@ -2450,10 +2465,12 @@ onBeforeUnmount(() => {
                           </button>
                         </td>
                         <td data-label="健康与磁盘" class="device-health-disk">
-                          <HealthBadge
-                            :value="apiReady ? device.business_healthy : null"
-                            good="健康"
-                            bad="异常"
+                          <BusinessHealth
+                            :device="device"
+                            :ready="apiReady"
+                            :single="filteredDevices.length === 1"
+                            :revision="healthRevision"
+                            @open="handleDeviceAction('health', device)"
                           />
                           <div class="device-disk-inline">
                             <button
@@ -3002,6 +3019,7 @@ onBeforeUnmount(() => {
         :user="user"
         @close="
           healthTarget = null;
+          healthRevision++;
           refresh();
         "
         @changed="refresh"
