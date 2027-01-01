@@ -394,7 +394,8 @@ FIXTURE
     ["监听端口", "button.net-line", "listen390"],
     ["连接统计", ".net-chip", "connections390"],
     ["网络诊断", ".net-inset", "diagnostics390"],
-    ["网络记录", ".network-inline", "records390"],
+    ["探测配置", ".probe-section", "probes390"],
+    ["事件记录", ".network-inline", "records390"],
   ]) {
     await go(title);
     await expect(ui.locator(selector).first()).toBeVisible();

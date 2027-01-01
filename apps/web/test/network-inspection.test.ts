@@ -33,12 +33,12 @@ afterEach(() => {
 it("keeps read-only records without requesting privileged socket or link data", async () => {
   const spy = vi
     .spyOn(api, "request")
-    .mockResolvedValue({ checks: [], config: { enabled: false } });
+    .mockResolvedValue({ checks: [], config: { enabled: false, targets: [] } });
   const w = mount(NetworkPanel, {
     props: { device, user, tab: "network", modelValue: { range: "1h" } },
   });
   await flushPromises();
-  expect(w.text()).toContain("网络记录");
+  expect(w.text()).toContain("事件记录");
   expect(w.text()).not.toContain("监听端口");
   expect(spy.mock.calls.some(([url]) => url.includes("/network/"))).toBe(false);
   w.unmount();
@@ -119,4 +119,40 @@ it("exports stage evidence without identifiers and honors an explicitly expected
   expect(literalHost("tcp://[::1]:1234")).toBe(true);
   expect(literalHost("http://127.0.0.1")).toBe(true);
   expect(literalHost("http://localhost")).toBe(false);
+});
+
+it("separates probe settings and pages the timeline by date", async () => {
+  vi.spyOn(api, "request").mockImplementation(async (path) =>
+    path.includes("timeline")
+      ? {
+          sources: ["route"],
+          items: Array.from({ length: 12 }, (_, i) => ({
+            source: "route",
+            state: "direct",
+            at: 1700000000000 - i * 1000,
+            subject: "agent",
+          })),
+        }
+      : { checks: [], config: { enabled: false, targets: [] } },
+  );
+  const w = mount(NetworkPanel, {
+    props: {
+      device,
+      user,
+      tab: "network-records",
+      modelValue: { range: "1h" },
+    },
+    global: { stubs: { DeviceNetworkPanel: true, NetworkProbesPanel: true } },
+  });
+  await flushPromises();
+  expect(w.findAll(".net-event")).toHaveLength(10);
+  await w
+    .findAll("button")
+    .find((b) => b.text() === "下一页")!
+    .trigger("click");
+  expect(w.findAll(".net-event")).toHaveLength(2);
+  await w.setProps({ tab: "network-probes" });
+  expect(w.find(".net-event").exists()).toBe(false);
+  expect(w.find("network-probes-panel-stub").exists()).toBe(true);
+  w.unmount();
 });

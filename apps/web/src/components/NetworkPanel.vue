@@ -32,6 +32,7 @@ import {
   type Runs,
 } from "../network";
 import NetworkSockets from "./NetworkSockets.vue";
+import NetworkProbesPanel from "./NetworkProbesPanel.vue";
 import NetworkDiagnostics from "./NetworkDiagnostics.vue";
 import DeviceNetworkPanel from "./DeviceNetworkPanel.vue";
 const ResourceHistory = defineAsyncComponent(
@@ -64,7 +65,8 @@ const pages = computed(
       ["listeners", "监听端口", can("network.inspect")],
       ["connections", "连接统计", can("network.inspect")],
       ["diagnostics", "网络诊断", true],
-      ["network-records", "网络记录", true],
+      ["network-probes", "探测配置", !ssh.value],
+      ["network-records", "事件记录", true],
     ] as const,
 );
 const links = shallowRef<Links>(),
@@ -90,6 +92,27 @@ type Events = {
   items: { at: number; subject: string; state: string; source: string }[];
 };
 const timeline = shallowRef<Events>();
+const eventPage = ref(1);
+const eventPages = computed(() =>
+  Math.max(1, Math.ceil((timeline.value?.items.length ?? 0) / 10)),
+);
+watch(filter, () => {
+  eventPage.value = 1;
+  timeline.value = undefined;
+});
+watch(eventPages, (n) => {
+  eventPage.value = Math.min(eventPage.value, n);
+});
+const eventGroups = computed(() => {
+  const byDay = new Map<string, Events["items"]>();
+  const start = (eventPage.value - 1) * 10;
+  for (const item of timeline.value?.items.slice(start, start + 10) ?? []) {
+    const day = new Date(item.at).toLocaleDateString();
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day)!.push(item);
+  }
+  return Array.from(byDay);
+});
 const sources: Record<string, string> = {
   agent: "Agent 断线",
   probe: "网络探测",
@@ -131,6 +154,10 @@ async function refresh() {
   const rev = ++generation;
   if (document.hidden) return;
   window.clearTimeout(timer);
+  if (props.tab === "network-probes") {
+    busy.value = false;
+    return;
+  }
   busy.value = true;
   const jobs: Promise<void>[] = [],
     messages: string[] = [];
@@ -276,21 +303,42 @@ onBeforeUnmount(() => {
                 ? "Agent 在线"
                 : "Agent 离线"
           }}</strong>
-          <span v-if="!ssh">网络探测 · {{ probeStatus(probe) }}</span>
-          <span v-if="!ssh"
-            >业务 ·
-            {{
-              device.business_healthy == null
-                ? "未知"
-                : device.business_healthy
-                  ? "健康"
-                  : "异常"
-            }}</span
+          <button
+            class="text-button"
+            v-if="!ssh"
+            @click="navigate('network-probes')"
           >
+            网络探测 ·
+            {{
+              probe && !probe.config.targets.length
+                ? "未配置"
+                : probeStatus(probe)
+            }}
+            ›
+          </button>
+          <button class="text-button" v-if="!ssh" @click="emit('health')">
+            业务 ·
+            {{
+              !health
+                ? "等待读取"
+                : !health.checks.length
+                  ? "未配置"
+                  : !health.checks.some((c) => c.enabled)
+                    ? "已停用"
+                    : device.business_healthy == null
+                      ? "未检测"
+                      : device.business_healthy
+                        ? "健康"
+                        : "异常"
+            }}
+            ›
+          </button>
           <span
             >{{ ssh ? "平台 → 设备" : "设备 → 平台" }} ·
             {{
-              route ? path(route.channel + "/" + route.easytier.state) : "未知"
+              route
+                ? path(route.channel + "/" + route.easytier.state)
+                : "尚未检测"
             }}
             {{
               route?.easytier.latency_ms != null
@@ -510,7 +558,11 @@ onBeforeUnmount(() => {
         :offline="!device.control_online"
         v-model="period"
       />
+      <article class="panel net-block" v-if="tab === 'network-probes' && !ssh">
+        <NetworkProbesPanel :device="device" :user="user" />
+      </article>
       <NetworkDiagnostics
+        @probes="navigate('network-probes')"
         v-if="tab === 'diagnostics'"
         :device="device"
         :user="user"
@@ -540,22 +592,42 @@ onBeforeUnmount(() => {
           <p class="muted">
             最多展示最近 100 条。探测和断线使用设备时钟，其他事件使用平台时钟。
           </p>
-          <div class="net-event" v-for="(item, i) in timeline?.items" :key="i">
-            <time>{{ formatTime(item.at) }}</time
-            ><strong>{{ sources[item.source] }}</strong
-            ><span
-              >{{
-                item.source === "route"
-                  ? item.subject === "agent"
-                    ? "设备 → 平台"
-                    : "平台 → 设备"
-                  : (health?.checks.find((c) => c.id === item.subject)?.name ??
-                    item.subject)
-              }}
-              · {{ path(item.state) }}</span
+          <div class="net-tools" v-if="eventPages > 1">
+            <button
+              class="button secondary small"
+              :disabled="eventPage <= 1"
+              @click="eventPage--"
             >
+              上一页
+            </button>
+            第 {{ eventPage }} / {{ eventPages }} 页
+            <button
+              class="button secondary small"
+              :disabled="eventPage >= eventPages"
+              @click="eventPage++"
+            >
+              下一页
+            </button>
           </div>
-          <p v-if="!timeline?.items.length" class="muted">
+          <section v-for="[day, items] in eventGroups" :key="day">
+            <h4>{{ day }}</h4>
+            <div class="net-event" v-for="(item, i) in items" :key="i">
+              <time>{{ formatTime(item.at) }}</time
+              ><strong>{{ sources[item.source] }}</strong
+              ><span
+                >{{
+                  item.source === "route"
+                    ? item.subject === "agent"
+                      ? "设备 → 平台"
+                      : "平台 → 设备"
+                    : (health?.checks.find((c) => c.id === item.subject)
+                        ?.name ?? item.subject)
+                }}
+                · {{ path(item.state) }}</span
+              >
+            </div>
+          </section>
+          <p v-if="timeline && !timeline.items.length" class="muted">
             暂无可见的状态变化。
           </p>
         </article>

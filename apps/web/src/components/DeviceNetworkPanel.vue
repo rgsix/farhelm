@@ -73,7 +73,9 @@ onBeforeUnmount(() => {
     >
       <header class="panel-heading">
         <div>
-          <h2>网络记录 · {{ device.name }}</h2>
+          <h2>
+            {{ inline ? "地址与连接中断" : "网络记录" }} · {{ device.name }}
+          </h2>
           <p class="field-hint">本机网卡地址与 Agent 观察到的连接中断</p>
         </div>
         <button
@@ -137,7 +139,7 @@ onBeforeUnmount(() => {
           <p v-else class="muted">
             {{ data.snapshot ? "未发现非回环网卡地址" : "尚未采集到 IP 地址" }}
           </p>
-          <NetworkProbesPanel :device="device" :user="user" />
+          <NetworkProbesPanel v-if="!inline" :device="device" :user="user" />
           <h3>连接中断记录</h3>
           <p class="network-scroll-hint field-hint">
             左右滑动表格可查看完整时间记录

@@ -38,11 +38,18 @@ const props = defineProps<{
   runs?: Runs;
   mappings: Mapping[];
 }>();
-const emit = defineEmits<{ changed: []; health: []; port: [port: number] }>();
+const emit = defineEmits<{
+  probes: [];
+  changed: [];
+  health: [];
+  port: [port: number];
+}>();
 const base = "/devices/" + encodeURIComponent(props.device.id) + "/network";
 const ssh = props.device.connection_kind === "ssh";
-const can = (p: "network.inspect" | "network.diagnose" | "health.manage") =>
-  hasPermission(props.user, p, props.device.id);
+const can = (
+  p:
+    "network.manage" | "network.inspect" | "network.diagnose" | "health.manage",
+) => hasPermission(props.user, p, props.device.id);
 const labels: Record<string, string> = {
   dns: "DNS 解析",
   tcp: "TCP 建连",
@@ -344,7 +351,14 @@ watch(
     <h3>即时诊断</h3>
     <p v-if="!runs?.supported" class="muted">需要在线且支持诊断的 Agent。</p>
     <p v-else-if="!targets.length" class="muted">
-      暂无可执行目标。可在网络记录查看探测配置，业务复检另需健康检查管理权限。
+      暂无可执行目标。<button
+        v-if="!ssh"
+        class="text-button"
+        @click="emit('probes')"
+      >
+        {{ can("network.manage") ? "配置探测目标" : "查看探测配置" }}
+      </button>
+      业务复检另需健康检查管理权限。
     </p>
     <div v-else class="net-tools">
       <select :disabled="running" v-model="selected" aria-label="诊断目标">

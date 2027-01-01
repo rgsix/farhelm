@@ -36,6 +36,7 @@ const networkView = computed(() =>
     "connections",
     "diagnostics",
     "network-records",
+    "network-probes",
   ].includes(props.tab ?? ""),
 );
 const activeTab = computed(() =>

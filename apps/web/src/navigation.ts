@@ -24,6 +24,7 @@ export const detailPages = [
   "connections",
   "diagnostics",
   "network-records",
+  "network-probes",
   "processes",
   "services",
   "docker",

@@ -45,6 +45,7 @@ const admin = computed(() => props.user.role === "admin"),
 const page = ref<ServicePage>(),
   detail = ref<ServiceDetail>(),
   tab = ref("overview"),
+  unsupported = ref(false),
   seconds = ref(ssh ? 0 : 15),
   offset = ref(0),
   busy = ref(false),
@@ -105,7 +106,14 @@ function select(name: string) {
 }
 function schedule() {
   window.clearTimeout(timer);
-  if (!disposed && online.value && !ssh && !document.hidden && seconds.value)
+  if (
+    !disposed &&
+    online.value &&
+    !ssh &&
+    !document.hidden &&
+    seconds.value &&
+    !unsupported.value
+  )
     timer = window.setTimeout(() => load("refresh"), seconds.value * 1000);
 }
 async function load(
@@ -135,6 +143,7 @@ async function load(
         timeoutMs: 18000,
       });
       if (current !== generation) return;
+      unsupported.value = false;
       page.value = data;
       if (offset.value && offset.value >= data.total) {
         offset.value = 0;
@@ -156,6 +165,9 @@ async function load(
     }
   } catch (e) {
     if (current !== generation) return;
+    unsupported.value =
+      e instanceof ApiError && e.code === "SYSTEMD_UNAVAILABLE";
+    if (unsupported.value) page.value = undefined;
     error.value = (e as Error).message;
     if (
       e instanceof ApiError &&
@@ -197,7 +209,7 @@ function saved() {
 }
 function visibility() {
   if (document.hidden) window.clearTimeout(timer);
-  else if (!ssh && seconds.value) void load();
+  else if (!ssh && seconds.value && !unsupported.value) void load();
 }
 watch(
   filters,
@@ -253,7 +265,11 @@ onBeforeUnmount(() => {
         <span class="muted">systemd</span
         ><span v-if="page" class="muted">{{ formatTime(page.checked_at) }}</span
         ><span class="push"></span>
-        <select v-if="!ssh" v-model="seconds" aria-label="服务刷新频率">
+        <select
+          v-if="!ssh && !unsupported"
+          v-model="seconds"
+          aria-label="服务刷新频率"
+        >
           <option :value="0">暂停刷新</option>
           <option v-for="n in [5, 15, 30, 60]" :key="n" :value="n">
             {{ n }} 秒刷新
@@ -264,7 +280,15 @@ onBeforeUnmount(() => {
           :disabled="busy || !online"
           @click="load(ssh ? 'collect' : 'refresh')"
         >
-          {{ busy ? "读取中…" : ssh ? "手动采集" : "刷新" }}
+          {{
+            busy
+              ? "读取中…"
+              : unsupported
+                ? "重新检测"
+                : ssh
+                  ? "手动采集"
+                  : "刷新"
+          }}
         </button>
       </div>
       <div class="line stats" v-if="page">
@@ -290,6 +314,17 @@ onBeforeUnmount(() => {
         部分服务无法识别或超出上限，统计仅含已读取的数据。
       </p>
       <p v-if="error" role="alert" class="notice warning">{{ error }}</p>
+      <p v-if="unsupported">
+        请确认设备以 systemd 作为初始化系统，并可使用 systemctl
+        读取服务。容器环境可直接查看进程。
+        <button
+          v-if="hasPermission(user, 'processes.read', device.id)"
+          class="text-button"
+          @click="emit('processes', '')"
+        >
+          查看进程
+        </button>
+      </p>
     </div>
     <div class="columns" :class="{ selected: detail }">
       <div v-if="page" class="panel inventory">

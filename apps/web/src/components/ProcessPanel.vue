@@ -72,6 +72,28 @@ const busy = ref(false),
   note = ref(""),
   frozen = ref(false),
   trend = ref<Point[]>([]);
+const pinOrder = ref(false);
+const pinnedRefs = ref<string[]>([]);
+watch(
+  [pinOrder, sort, desc, offset, limit, filters],
+  ([pinned], [was]) => {
+    if (pinned && !was)
+      pinnedRefs.value = page.value?.items.map((item) => item.ref) ?? [];
+    else {
+      pinOrder.value = false;
+      pinnedRefs.value = [];
+    }
+  },
+  { deep: true },
+);
+const displayedRows = computed(() => {
+  const items = page.value?.items ?? [];
+  if (!pinOrder.value) return items;
+  const rank = new Map(pinnedRefs.value.map((key, i) => [key, i]));
+  return [...items].sort(
+    (a, b) => (rank.get(a.ref) ?? Infinity) - (rank.get(b.ref) ?? Infinity),
+  );
+});
 const columns = [
   ["pid", "PID"],
   ["cpu", "CPU"],
@@ -454,6 +476,15 @@ onBeforeUnmount(() => {
             仅可操作</label
           >
         </fieldset>
+        <div class="line">
+          <span class="muted">进程 CPU 单核为 100%，多核可超过 100%</span>
+          <label v-if="!ssh"
+            ><input
+              type="checkbox"
+              v-model="pinOrder"
+            />固定本页顺序，继续更新读数</label
+          >
+        </div>
         <div class="grid head">
           <span>进程 / 用户</span>
           <button
@@ -471,7 +502,7 @@ onBeforeUnmount(() => {
         </div>
         <button
           class="grid record"
-          v-for="r in page.items"
+          v-for="r in displayedRows"
           :key="r.ref"
           :aria-pressed="selected === r.ref"
           :disabled="frozen || r.ref === exited?.ref"
@@ -510,7 +541,7 @@ onBeforeUnmount(() => {
         </button>
         <p v-if="!page.items.length" class="empty">当前条件下没有可见进程</p>
         <footer class="line split">
-          <span>匹配 {{ page.total }} 个 · CPU 单核为 100%</span>
+          <span>匹配 {{ page.total }} 个</span>
           <div class="line">
             <select
               v-model.number="limit"
