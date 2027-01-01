@@ -162,11 +162,13 @@ it.each(["admin", "business"])(
         "location",
       );
       expect(wrapper.find(".settings-sections .totp-settings").exists()).toBe(
-        true,
+        false,
       );
+      await button("前往账号安全").trigger("click");
+      expect(window.location.hash).toBe("#/api/security");
     } else {
       expect(wrapper.find('nav [title="系统设置"]').exists()).toBe(false);
-      await wrapper.get('nav [title="API Token"]').trigger("click");
+      await wrapper.get('nav [title="个人账号"]').trigger("click");
       expect(wrapper.get(".tokens-panel").text()).toContain("创建 Token");
       expect(wrapper.find(".totp-settings").exists()).toBe(false);
       await button("两步验证 (2FA)").trigger("click");
@@ -221,11 +223,9 @@ it.each(["admin", "business"])(
     await wrapper.get(".sidebar-toggle").trigger("click");
     await wrapper.get(".account-profile").trigger("click");
     await flushPromises();
-    expect(wrapper.get("h1").text()).toBe(
-      role === "admin" ? "系统设置" : "个人账号",
-    );
+    expect(wrapper.get("h1").text()).toBe("个人账号");
     expect(wrapper.find(".totp-settings").exists()).toBe(true);
-    await wrapper.get('nav [title="API Token"]').trigger("click");
+    await wrapper.get('nav [title="个人账号"]').trigger("click");
     expect(wrapper.get(".tokens-panel").text()).toContain("创建 Token");
     expect(wrapper.find(".totp-settings").exists()).toBe(false);
   },
@@ -249,7 +249,7 @@ it("never suggests binding or opens settings for an API principal", async () => 
     wrapper.find(".totp-reminder, .totp-dot, .account-totp").exists(),
   ).toBe(false);
   expect(wrapper.get(".account-profile").attributes("disabled")).toBeDefined();
-  expect(wrapper.find('nav [title="API Token"]').exists()).toBe(false);
+  expect(wrapper.find('nav [title="个人账号"]').exists()).toBe(false);
   await button("系统设置").trigger("click");
   expect(wrapper.get(".settings-nav").text()).not.toContain("账号安全与 2FA");
   expect(wrapper.find(".totp-settings").exists()).toBe(false);

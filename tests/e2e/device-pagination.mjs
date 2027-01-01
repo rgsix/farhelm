@@ -278,7 +278,7 @@ try {
   );
   assert.ok(!requests.includes("/devices"));
   await page.getByLabel("关闭命令表单", { exact: true }).click();
-  await page.getByRole("button", { name: /API Token/ }).click();
+  await page.getByRole("button", { name: /个人账号/ }).click();
   await page.getByRole("button", { name: "创建 Token", exact: true }).click();
   await page
     .getByPlaceholder("例如：每日巡检", { exact: true })
@@ -432,7 +432,7 @@ try {
   await expect(
     page.locator('tbody input[type="checkbox"]:checked'),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: /API Token/ }).click();
+  await page.getByRole("button", { name: /个人账号/ }).click();
   const createToken = page.getByRole("button", {
     name: "创建 Token",
     exact: true,

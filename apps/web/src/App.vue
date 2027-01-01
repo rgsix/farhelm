@@ -183,7 +183,11 @@ const settingSections = computed(() => [
   { id: "agent", label: "Agent 接入设置", visible: agentEnabled.value },
   { id: "limits", label: "连接与会话限制", visible: true },
   { id: "network", label: "平台网络策略", visible: true },
-  { id: "certificates", label: "HTTPS 证书", visible: httpsEnabled.value },
+  {
+    id: "certificates",
+    label: "平台入口 HTTPS 证书",
+    visible: httpsEnabled.value,
+  },
 ]);
 function switchSection(section: string) {
   navigateTo({
@@ -610,7 +614,7 @@ const navigation = computed(
         ? [
             {
               id: "api",
-              label: "API Token",
+              label: "个人账号",
               icon: "api" as IconName,
               group: "system",
             } as const,
@@ -1242,13 +1246,8 @@ function switchView(id: View) {
 }
 function openAccountSecurity() {
   if (!user.value || user.value.api_token_id) return;
-  if (user.value.role === "admin") {
-    switchView("settings");
-    void nextTick(() => jumpToSettingSection("security"));
-  } else {
-    switchView("api");
-    accountTab.value = "security";
-  }
+  mobileNavOpen.value = false;
+  navigateTo({ view: "api", deviceId: null, section: "security" });
 }
 function selectDeviceAccess(kind: "ssh" | "agent") {
   addDeviceOpen.value = false;
@@ -1850,12 +1849,17 @@ onBeforeUnmount(() => {
               id="settings-section-security"
               class="settings-section-anchor"
             >
-              <TotpSettingsPanel
-                embedded
-                :username="user.username"
-                @changed="user.totp_enabled = $event"
-                @password="passwordOpen = true"
-              />
+              <div class="panel panel-heading">
+                <div>
+                  <h2>个人账号安全</h2>
+                  <p class="field-hint">
+                    密码、两步验证与恢复码在个人账号中管理。
+                  </p>
+                </div>
+                <button class="button secondary" @click="openAccountSecurity">
+                  前往账号安全
+                </button>
+              </div>
             </div>
             <div id="settings-section-status" class="settings-section-anchor">
               <PlatformStatusPanel :key="user.id" />

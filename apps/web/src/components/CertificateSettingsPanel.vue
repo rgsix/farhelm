@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
   <section class="panel certificate-panel" aria-labelledby="certificate-title">
     <div class="panel-heading">
       <div>
-        <h2 id="certificate-title">HTTPS 证书</h2>
+        <h2 id="certificate-title">平台入口 HTTPS 证书</h2>
         <p class="muted">Agent HTTPS / 网页 HTTPS · 公网证书 / 内网私有 CA</p>
         <p class="field-hint">
           此处管理平台控制台自身的 HTTPS 证书。<template v-if="showCertCenter"

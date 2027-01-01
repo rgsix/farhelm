@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vDialogFocus } from "../dialog-focus";
+import PermissionGroups from "./PermissionGroups.vue";
 import DevicePicker from "./DevicePicker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
@@ -22,7 +23,7 @@ const props = defineProps<{
   devices: Device[];
   section?: "users" | "roles" | "groups";
 }>();
-const emit = defineEmits<{ selfReset: [] }>();
+const emit = defineEmits<{ effective: []; selfReset: [] }>();
 const data = ref<AccessManagement>();
 const tab = ref<"users" | "roles" | "groups">(props.section ?? "users");
 const search = ref("");
@@ -453,7 +454,16 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="notice" class="notice" role="status">
+      {{ notice }}
+      <button
+        v-if="section && notice.startsWith('已保存')"
+        class="text-button"
+        @click="emit('effective')"
+      >
+        前往权限核对
+      </button>
+    </p>
     <div
       v-if="!props.section"
       class="access-tabs"
@@ -509,13 +519,13 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in filteredUsers" :key="item.id">
-            <td>
+            <td data-label="账号">
               <strong>{{ item.username }}</strong
               ><small v-if="item.id === currentUserId" class="muted"
                 >（当前账号）</small
               >
             </td>
-            <td>
+            <td data-label="状态">
               <div class="totp-status" :class="{ active: item.totp_enabled }">
                 {{ item.totp_enabled ? "2FA 已开启" : "2FA 未开启" }}
               </div>
@@ -524,10 +534,14 @@ onBeforeUnmount(() => {
                 >待首次改密</small
               >
             </td>
-            <td>{{ item.role_names.join("、") || "未分配" }}</td>
-            <td>{{ names(item.group_ids, "groups") }}</td>
-            <td>{{ scopeLabel(item.effective_device_scope) }}</td>
-            <td>
+            <td data-label="生效角色">
+              {{ item.role_names.join("、") || "未分配" }}
+            </td>
+            <td data-label="用户组">{{ names(item.group_ids, "groups") }}</td>
+            <td data-label="可访问设备">
+              {{ scopeLabel(item.effective_device_scope) }}
+            </td>
+            <td data-label="操作">
               <div class="access-row-actions">
                 <button
                   class="text-button"
@@ -581,13 +595,13 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in filteredRoles" :key="item.id">
-            <td>
+            <td data-label="角色">
               <strong>{{ item.name }}</strong
               ><small class="muted">{{
                 item.builtin ? "内置角色" : item.description
               }}</small>
             </td>
-            <td>
+            <td data-label="权限">
               {{
                 item.id === "admin"
                   ? "全平台管理权限"
@@ -598,10 +612,10 @@ onBeforeUnmount(() => {
                       .join("、") || "无操作权限"
               }}
             </td>
-            <td>
+            <td data-label="分配情况">
               {{ item.user_count }} 个直接用户 · {{ item.group_count }} 个用户组
             </td>
-            <td>
+            <td data-label="操作">
               <div class="access-row-actions">
                 <button
                   class="text-button"
@@ -639,20 +653,20 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in filteredGroups" :key="item.id">
-            <td>
+            <td data-label="用户组">
               <strong>{{ item.name }}</strong
               ><small class="muted">{{ item.description }}</small>
             </td>
-            <td>{{ names(item.role_ids, "roles") }}</td>
-            <td>{{ item.member_ids.length }} 人</td>
-            <td>
+            <td data-label="组角色">{{ names(item.role_ids, "roles") }}</td>
+            <td data-label="成员">{{ item.member_ids.length }} 人</td>
+            <td data-label="设备范围">
               {{
                 item.role_ids.includes("admin")
                   ? "全部设备（管理员）"
                   : scopeLabel(item.device_scope)
               }}
             </td>
-            <td>
+            <td data-label="操作">
               <div class="access-row-actions">
                 <button
                   class="text-button"
@@ -781,63 +795,69 @@ onBeforeUnmount(() => {
                       : "可创建自定义角色选择需要的权限。"
                   }}
                 </p>
-                <label
-                  v-for="permission in data?.permissions.filter(
-                    (p) => p.id !== 'terminal.sudo',
-                  )"
-                  :key="permission.id"
-                  class="access-check"
-                  ><input
-                    v-model="draft.permissions"
-                    type="checkbox"
-                    :value="permission.id"
-                    :disabled="
-                      (permission.id === 'devices.read' &&
-                        draft.permissions.some((p) => p !== 'devices.read')) ||
-                      (permission.id === 'files.read' &&
-                        draft.permissions.some(
-                          (p) => p.startsWith('files.') && p !== 'files.read',
-                        )) ||
-                      (permission.id === 'services.read' &&
-                        draft.permissions.some((p) =>
-                          [
-                            'services.manage',
-                            'services.restart',
-                            'logs.read',
-                          ].includes(p),
-                        )) ||
-                      (permission.id === 'devices.read' &&
-                        draft.permissions.includes('services.read')) ||
-                      (permission.id === 'alerts.read' &&
-                        (draft.permissions.includes('alerts.handle') ||
-                          draft.permissions.includes('alerts.manage'))) ||
-                      (permission.id === 'network.inspect' &&
-                        draft.permissions.includes('network.peers')) ||
-                      (permission.id === 'processes.read' &&
-                        draft.permissions.includes('processes.terminate')) ||
-                      (permission.id === 'processes.terminate' &&
-                        draft.permissions.includes(
-                          'processes.force_terminate',
-                        )) ||
-                      (permission.id === 'tasks.read' &&
-                        (draft.permissions.includes('scripts.run') ||
-                          draft.permissions.includes('tasks.execute') ||
-                          draft.permissions.includes('tasks.read_all'))) ||
-                      (permission.id === 'audit.read' &&
-                        draft.permissions.includes('audit.read_all')) ||
-                      (permission.id === 'recordings.read' &&
-                        draft.permissions.includes('recordings.read_all'))
-                    "
-                    @change="permissionChanged"
-                  /><span
-                    >{{ permission.label
-                    }}<small>{{ permission.description }}</small>
-                    <small v-if="permission.id === 'docker.manage'"
-                      >进入工作区需「查看
-                      Docker」，查看回执需「查看本人任务」。</small
-                    ></span
-                  ></label
+                <PermissionGroups
+                  :options="
+                    data?.permissions.filter((p) => p.id !== 'terminal.sudo') ??
+                    []
+                  "
+                  :selected="draft.permissions"
+                  v-slot="{ item: permission }"
                 >
+                  <label :key="permission.id" class="access-check"
+                    ><input
+                      v-model="draft.permissions"
+                      type="checkbox"
+                      :value="permission.id"
+                      :disabled="
+                        (permission.id === 'devices.read' &&
+                          draft.permissions.some(
+                            (p) => p !== 'devices.read',
+                          )) ||
+                        (permission.id === 'files.read' &&
+                          draft.permissions.some(
+                            (p) => p.startsWith('files.') && p !== 'files.read',
+                          )) ||
+                        (permission.id === 'services.read' &&
+                          draft.permissions.some((p) =>
+                            [
+                              'services.manage',
+                              'services.restart',
+                              'logs.read',
+                            ].includes(p),
+                          )) ||
+                        (permission.id === 'devices.read' &&
+                          draft.permissions.includes('services.read')) ||
+                        (permission.id === 'alerts.read' &&
+                          (draft.permissions.includes('alerts.handle') ||
+                            draft.permissions.includes('alerts.manage'))) ||
+                        (permission.id === 'network.inspect' &&
+                          draft.permissions.includes('network.peers')) ||
+                        (permission.id === 'processes.read' &&
+                          draft.permissions.includes('processes.terminate')) ||
+                        (permission.id === 'processes.terminate' &&
+                          draft.permissions.includes(
+                            'processes.force_terminate',
+                          )) ||
+                        (permission.id === 'tasks.read' &&
+                          (draft.permissions.includes('scripts.run') ||
+                            draft.permissions.includes('tasks.execute') ||
+                            draft.permissions.includes('tasks.read_all'))) ||
+                        (permission.id === 'audit.read' &&
+                          draft.permissions.includes('audit.read_all')) ||
+                        (permission.id === 'recordings.read' &&
+                          draft.permissions.includes('recordings.read_all'))
+                      "
+                      @change="permissionChanged"
+                    /><span
+                      >{{ permission.label
+                      }}<small>{{ permission.description }}</small>
+                      <small v-if="permission.id === 'docker.manage'"
+                        >进入工作区需「查看
+                        Docker」，查看回执需「查看本人任务」。</small
+                      ></span
+                    ></label
+                  >
+                </PermissionGroups>
               </fieldset>
               <fieldset
                 v-if="mode === 'user' || mode === 'group'"
@@ -1000,6 +1020,9 @@ onBeforeUnmount(() => {
               修改用户、角色或用户组授权会使受影响用户的现有登录和终端连接失效；设备标签不影响权限。当前管理员不能停用自己或移除自己的管理员权限。
             </p>
             <div class="access-form-actions">
+              <strong v-if="mode === 'role'" style="margin-right: auto"
+                >已选 {{ draft.permissions.length }} 项权限</strong
+              >
               <button
                 v-if="!editing?.builtin"
                 class="button primary"
@@ -1179,6 +1202,12 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .access-form-actions {
+  position: sticky;
+  bottom: -16px;
+  background: var(--surface);
+  padding-block: 12px;
+  border-top: 1px solid var(--border);
+  z-index: 2;
   justify-content: flex-end;
   padding-top: 8px;
 }
@@ -1200,6 +1229,44 @@ onBeforeUnmount(() => {
   }
   .access-toolbar input {
     max-width: none;
+  }
+}
+@media (max-width: 900px) {
+  .access-table table,
+  .access-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .access-table thead {
+    display: none;
+  }
+  .access-table tr {
+    display: block;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .access-table td[data-label] {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr);
+    gap: 3px 8px;
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+    padding: 5px;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .access-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 12px;
+    grid-row: 1/5;
+  }
+  .access-table td[data-label] > * {
+    grid-column: 2;
+    min-width: 0;
   }
 }
 </style>

@@ -59,6 +59,7 @@ const tabItems = [
       :current-user-id="currentUserId"
       :devices="devices"
       :section="tab"
+      @effective="tab = 'effective'"
       @self-reset="emit('selfReset')"
     />
   </div>

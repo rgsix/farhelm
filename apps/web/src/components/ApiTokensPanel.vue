@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vDialogFocus } from "../dialog-focus";
+import PermissionGroups from "./PermissionGroups.vue";
 import DevicePicker from "./DevicePicker.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, ApiError } from "../api/client";
@@ -380,26 +381,26 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in tokens" :key="item.id">
-            <td>
+            <td data-label="令牌 / 所属账号">
               <strong>{{ item.name }}</strong
               ><small>{{ item.owner_username ?? item.owner_id }}</small
               ><code>{{ item.prefix }}…</code>
             </td>
-            <td>
+            <td data-label="授权">
               <p>{{ item.permissions.map(permissionLabel).join("、") }}</p>
               <small>{{ scopeLabel(item) }}</small>
             </td>
-            <td>
+            <td data-label="状态 / 到期时间">
               <span>{{ statusLabels[status(item)] }}</span
               ><small>{{ formatTime(item.expires_at) }}</small>
             </td>
-            <td>
+            <td data-label="最近使用">
               {{ item.last_used_at ? formatTime(item.last_used_at) : "尚未使用"
               }}<small v-if="item.last_used_address">{{
                 item.last_used_address
               }}</small>
             </td>
-            <td>
+            <td data-label="操作">
               <div class="token-actions">
                 <button
                   v-if="
@@ -462,19 +463,28 @@ onBeforeUnmount(() => {
           /></label>
           <fieldset :disabled="busy">
             <legend>权限</legend>
-            <label
-              v-for="p in grantablePermissions"
-              :key="p.id"
-              class="token-check"
-              ><input
-                v-model="draft.permissions"
-                type="checkbox"
-                :value="p.id"
-                :aria-label="p.label"
-              /><span
-                >{{ p.label }}<small>{{ p.description }}</small></span
-              ></label
+            <PermissionGroups
+              :options="
+                grantablePermissions.filter(
+                  (p) =>
+                    p.id !== 'terminal.sudo' ||
+                    editing?.permissions.includes(p.id),
+                )
+              "
+              :selected="draft.permissions"
+              v-slot="{ item: p }"
             >
+              <label :key="p.id" class="token-check"
+                ><input
+                  v-model="draft.permissions"
+                  type="checkbox"
+                  :value="p.id"
+                  :aria-label="p.label"
+                /><span
+                  >{{ p.label }}<small>{{ p.description }}</small></span
+                ></label
+              >
+            </PermissionGroups>
           </fieldset>
           <fieldset
             :disabled="busy"
@@ -521,7 +531,37 @@ onBeforeUnmount(() => {
               :disabled="busy"
           /></label>
           <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-          <div class="token-actions">
+          <details class="grant-preview">
+            <summary>核对已选权限和设备</summary>
+            <p>
+              {{
+                draft.permissions.map(permissionLabel).join("、") ||
+                "尚未选择权限"
+              }}
+            </p>
+            <p>
+              {{
+                draft.all
+                  ? "全部设备（含未来新增）"
+                  : draft.device_ids
+                      .map((id) => devices.find((d) => d.id === id)?.name ?? id)
+                      .join("、") || "未选择设备"
+              }}
+            </p>
+          </details>
+          <div class="token-actions grant-actions">
+            <span class="small"
+              >{{ draft.permissions.length }} 项权限 ·
+              {{
+                draft.all ? "全部设备" : draft.device_ids.length + " 台设备"
+              }}
+              ·
+              {{
+                draft.days === "custom"
+                  ? draft.expires.replace("T", " ")
+                  : draft.days + " 天"
+              }}</span
+            >
             <button
               class="button secondary"
               type="button"
@@ -698,6 +738,20 @@ small {
 .token-dialog .field-hint {
   margin: 0;
 }
+.grant-preview {
+  overflow-wrap: anywhere;
+}
+.grant-actions {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  padding: 12px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.grant-actions span {
+  margin-right: auto;
+}
 .token-dialog .token-actions {
   justify-content: flex-end;
 }
@@ -741,6 +795,44 @@ small {
   .tokens-panel,
   .token-dialog {
     padding: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .token-table table,
+  .token-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .token-table thead {
+    display: none;
+  }
+  .token-table tr {
+    display: block;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .token-table td[data-label] {
+    display: grid;
+    grid-template-columns: 6.5em minmax(0, 1fr);
+    gap: 3px 8px;
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+    padding: 5px;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .token-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 12px;
+    grid-row: 1/5;
+  }
+  .token-table td[data-label] > * {
+    grid-column: 2;
+    min-width: 0;
   }
 }
 </style>
