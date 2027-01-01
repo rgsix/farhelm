@@ -82,15 +82,16 @@ const status = computed(() => deviceStatus(props.device));
 .dot.danger {
   color: var(--danger-fg);
 }
-.device-context :deep(.picker-trigger) {
+.device-context :deep(.button.secondary.picker-trigger) {
   width: 100%;
   background: var(--sidebar-active);
   color: var(--sidebar-text);
   border-color: var(--sidebar-border);
+  box-shadow: none;
 }
-.device-context :deep(.picker-trigger:hover),
-.device-context :deep(.picker-trigger:focus-visible),
-.device-context :deep(.picker-trigger:active) {
+.device-context :deep(.button.secondary.picker-trigger:hover:not(:disabled)),
+.device-context :deep(.button.secondary.picker-trigger:focus-visible),
+.device-context :deep(.button.secondary.picker-trigger:active:not(:disabled)) {
   background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
   border-color: var(--sidebar-indicator);
