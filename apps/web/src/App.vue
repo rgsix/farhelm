@@ -114,6 +114,7 @@ const DeviceCommandHistory = defineAsyncComponent(
 );
 const initialRoute = readAppRoute();
 const detailDeviceId = ref<string | null>(initialRoute?.deviceId ?? null);
+const routeSection = ref(initialRoute?.section);
 const detailTab = ref<DetailPage | undefined>(initialRoute?.tab);
 const resourcePeriod = ref<Period>({ range: "1h" });
 const mountPeriod = ref<Period>({ range: "7d" });
@@ -182,11 +183,92 @@ const settingSections = computed(() => [
   { id: "network", label: "平台网络策略", visible: true },
   { id: "certificates", label: "HTTPS 证书", visible: httpsEnabled.value },
 ]);
+function switchSection(section: string) {
+  navigateTo({
+    view: view.value,
+    deviceId: detailDeviceId.value,
+    tab: detailTab.value,
+    section: section === "overview" ? undefined : section,
+  });
+}
 function jumpToSettingSection(id: string) {
-  activeSettingSection.value = id;
-  document
-    .getElementById(`settings-section-${id}`)
-    ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  switchSection(id);
+}
+function savePosition() {
+  window.history.replaceState(
+    { ...window.history.state, scrollY: window.scrollY },
+    "",
+  );
+}
+function trackPosition() {
+  if (restoring || !user.value) return;
+  if (view.value === "settings") {
+    const anchors = Array.from(
+      document.querySelectorAll<HTMLElement>(".settings-section-anchor"),
+    );
+    const last =
+      window.scrollY > 0 &&
+      window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 2;
+    const current = last
+      ? anchors.at(-1)
+      : (anchors
+          .filter(
+            (el) =>
+              el.getBoundingClientRect().top <=
+              parseFloat(getComputedStyle(el).scrollMarginTop) + 4,
+          )
+          .at(-1) ?? anchors[0]);
+    const id = current?.id.replace("settings-section-", "");
+    if (id && id !== activeSettingSection.value) {
+      activeSettingSection.value = routeSection.value = id;
+      window.history.replaceState(
+        null,
+        "",
+        routeHash({ view: "settings", deviceId: null, section: id }),
+      );
+    }
+  }
+  savePosition();
+}
+// Async panels may not yet be tall enough to restore a previous location.
+let restoring = false,
+  scrollEpoch = 0,
+  resize: ResizeObserver | undefined,
+  scrollTimer = 0;
+function stopPositioning() {
+  scrollEpoch++;
+  resize?.disconnect();
+  clearTimeout(scrollTimer);
+  restoring = false;
+  for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
+    window.removeEventListener(name, stopPositioning);
+}
+function positionPage(y: number, anchor?: string) {
+  stopPositioning();
+  const epoch = scrollEpoch;
+  void nextTick(() => {
+    if (epoch !== scrollEpoch) return;
+    const apply = () => {
+      if (anchor)
+        document
+          .getElementById("settings-section-" + anchor)
+          ?.scrollIntoView?.({ block: "start" });
+      else if (window.scrollY !== y) window.scrollTo(0, y);
+    };
+    apply();
+    if (
+      (!anchor && window.scrollY === y) ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    restoring = true;
+    for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
+      window.addEventListener(name, stopPositioning, { passive: true });
+    resize = new ResizeObserver(apply);
+    resize.observe(document.body);
+    scrollTimer = window.setTimeout(stopPositioning, 2000);
+  });
 }
 const effectiveSidebarCollapsed = computed(
   () =>
@@ -204,7 +286,15 @@ const alertHint = ref<{
   health?: boolean;
 }>();
 function openAlert(id?: string) {
-  navigateTo({ view: "alerts", deviceId: null, alertId: id });
+  navigateTo({
+    view: "alerts",
+    deviceId: null,
+    alertId: id,
+    section:
+      id || alertState.value.mode === "overview"
+        ? undefined
+        : alertState.value.mode,
+  });
 }
 function locateAlert(
   id: string,
@@ -772,6 +862,7 @@ async function establishSession(
     {
       view: target,
       tab: requested?.tab,
+      section: requested?.view === target ? requested.section : undefined,
       alertId: target === "alerts" ? requested?.alertId : undefined,
       deviceId:
         target === "devices" && requested?.view === "devices"
@@ -825,6 +916,9 @@ watch([view, detailDeviceId], ([page]) => {
   if (user.value && navigationReady) void refresh();
 });
 onMounted(() => {
+  if ("scrollRestoration" in window.history)
+    window.history.scrollRestoration = "manual";
+  window.addEventListener("scroll", trackPosition, { passive: true });
   window.addEventListener("popstate", restoreRoute);
   window.addEventListener("hashchange", restoreRoute);
   document.addEventListener("visibilitychange", refreshVisible);
@@ -1080,11 +1174,12 @@ function navigateTo(route: AppRoute, replace = false) {
   }
   alertId.value = route.view === "alerts" ? route.alertId : undefined;
   alertHint.value = undefined;
-  if (route.view === "api") accountTab.value = "tokens";
+  routeSection.value = route.section;
+  if (route.view === "api") accountTab.value = route.section ?? "tokens";
   if (route.view === "settings")
-    activeSettingSection.value = user.value?.api_token_id
-      ? "status"
-      : "security";
+    activeSettingSection.value =
+      settingSections.value.find((s) => s.visible && s.id === route.section)
+        ?.id ?? (user.value?.api_token_id ? "status" : "security");
   view.value = route.view;
   detailDeviceId.value = route.deviceId;
   detailTab.value = route.deviceId ? route.tab : undefined;
@@ -1093,14 +1188,36 @@ function navigateTo(route: AppRoute, replace = false) {
     mountPeriod.value = { range: "7d" };
   }
   const hash = routeHash(route);
-  if (window.location.hash !== hash)
+  const changed = window.location.hash !== hash;
+  const saved = replace ? window.history.state?.scrollY : undefined;
+  if (changed && !replace) savePosition();
+  if (changed)
     window.history[replace ? "replaceState" : "pushState"](
       null,
       "",
       window.location.pathname + window.location.search + hash,
     );
+  positionPage(
+    replace && typeof saved === "number" ? saved : 0,
+    route.view === "settings" && route.section && !saved
+      ? activeSettingSection.value
+      : undefined,
+  );
 }
-function restoreRoute() {
+function restoreRoute(event: Event) {
+  if (
+    event.type === "hashchange" &&
+    readAppRoute()?.section === routeSection.value &&
+    window.location.hash ===
+      routeHash({
+        view: view.value,
+        tab: detailTab.value,
+        deviceId: detailDeviceId.value,
+        section: routeSection.value,
+        alertId: alertId.value,
+      })
+  )
+    return;
   const requested = readAppRoute() ?? { view: "devices", deviceId: null };
   const route: AppRoute =
     user.value && !navigation.value.some((item) => item.id === requested.view)
@@ -1209,6 +1326,8 @@ function deviceName(id: string) {
 }
 onBeforeUnmount(() => {
   clearTimeout(deviceSearchTimer);
+  stopPositioning();
+  window.removeEventListener("scroll", trackPosition);
   window.removeEventListener("popstate", restoreRoute);
   window.removeEventListener("hashchange", restoreRoute);
   document.removeEventListener("visibilitychange", refreshVisible);
@@ -1648,6 +1767,8 @@ onBeforeUnmount(() => {
           v-if="view === 'alerts' && hasPermission(user, 'alerts.read')"
           :key="authorizationKey"
           :state="alertState"
+          :section="alertId ? alertState.mode : (routeSection ?? 'overview')"
+          @section="switchSection"
           :selected="alertId"
           :user="user"
           @open="openAlert"
@@ -1657,7 +1778,8 @@ onBeforeUnmount(() => {
         />
         <template v-if="view === 'api' && !user.api_token_id">
           <AppTabs
-            v-model="accountTab"
+            :model-value="accountTab"
+            @update:model-value="switchSection"
             class="account-tabs"
             :items="accountTabs"
             label="个人账号"
@@ -1803,6 +1925,8 @@ onBeforeUnmount(() => {
           @alert-changed="alertRefresh++"
           :device="detailDevice"
           :tab="detailTab"
+          :section="routeSection"
+          @section="switchSection"
           v-model:period="resourcePeriod"
           v-model:mount-period="mountPeriod"
           @navigate="openDevice(detailDevice!.id, $event)"
@@ -1819,16 +1943,25 @@ onBeforeUnmount(() => {
             <DevicePicker
               class="device-switcher"
               label="其他设备"
-              :model-value="[]"
+              :current-device-id="detailDevice.id"
+              :model-value="[detailDevice.id]"
               :multiple="false"
               :show-selection-summary="false"
               @update:model-value="
-                (ids) => ids[0] && openDevice(ids[0], detailTab)
+                (ids) =>
+                  ids[0] &&
+                  navigateTo({
+                    view: 'devices',
+                    deviceId: ids[0],
+                    tab: detailTab,
+                    section: routeSection,
+                  })
               "
             />
           </template>
           <template #actions>
             <DeviceActions
+              detail
               :device="detailDevice"
               :user="user"
               :ready="currentReady"
@@ -1857,10 +1990,10 @@ onBeforeUnmount(() => {
             <button
               v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
               class="button secondary small"
-              :disabled="!currentReady || !!networkTarget"
-              @click="handleDeviceAction('network', detailDevice)"
+              :disabled="!currentReady"
+              @click="openDevice(detailDevice.id, 'network-records')"
             >
-              网络记录
+              事件记录
             </button>
           </template>
           <template #activity>

@@ -261,6 +261,12 @@ async function inspect(id: string) {
     if (serial === generation && !disposed) error.value = message(e);
   }
 }
+function lastResult(id: string) {
+  const item = runs.value.find((r) => r.script_id === id);
+  if (!item) return;
+  if (item.interactive) openConsole(item.script_id, item.id, item.name);
+  else void inspect(item.id);
+}
 async function run(row: Button) {
   if (
     !canRun.value ||
@@ -273,7 +279,16 @@ async function run(row: Button) {
   const previous = retry.value;
   if (
     !previous &&
-    !window.confirm("在「" + props.device.name + "」执行「" + row.name + "」？")
+    !window.confirm(
+      "在「" +
+        props.device.name +
+        "」执行「" +
+        row.name +
+        "」？\n超时限制为" +
+        (row.timeout_minutes === 0
+          ? "不限时"
+          : (row.timeout_minutes ?? (row.interactive ? 5 : 1)) + " 分钟"),
+    )
   )
     return;
   const attempt = previous ?? {
@@ -341,7 +356,7 @@ onBeforeUnmount(() => {
         <p class="field-hint">
           {{
             canRun
-              ? "点击已配置的操作，查看执行结果和输出。"
+              ? "运行前需确认。查看上次结果不会重新执行。"
               : "配置这台设备的操作按钮和脚本，供操作员使用。"
           }}
         </p>
@@ -393,9 +408,16 @@ onBeforeUnmount(() => {
           "
           @click="run(row)"
         >
-          {{ retry?.id === row.id ? "重试 · " : "" }}{{ row.name }}
+          {{ retry?.id === row.id ? "重试 · " : "运行 · " }}{{ row.name }}
         </button>
         <span v-else>{{ row.name }}</span>
+        <button
+          v-if="canRun && runs.some((r) => r.script_id === row.id)"
+          class="text-button"
+          @click="lastResult(row.id)"
+        >
+          查看上次结果
+        </button>
         <button
           v-if="canManage"
           class="text-button"

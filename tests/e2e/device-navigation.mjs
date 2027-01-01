@@ -161,11 +161,10 @@ try {
     page.getByRole("dialog", { name: "健康检查：一号服务器" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "关闭健康检查", exact: true }).click();
-  await page.getByRole("button", { name: "网络记录", exact: true }).click();
-  await expect(
-    page.getByRole("dialog", { name: "网络记录：一号服务器" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "关闭网络记录", exact: true }).click();
+  await page.getByRole("button", { name: "事件记录", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "网络时间线" })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".detail-header-card")).toBeVisible();
   await page
     .getByRole("button", { name: "← 返回设备列表", exact: true })
     .click();

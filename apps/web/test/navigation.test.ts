@@ -172,3 +172,24 @@ it.each([
     ).toBe(visible);
   },
 );
+
+it("round trips shareable sections without accepting arbitrary paths", () => {
+  for (const hash of [
+    "#/devices/one/docker/images",
+    "#/devices/one/alerts/rules",
+    "#/settings/certificates",
+    "#/api/security",
+    "#/alerts/history",
+  ]) {
+    const route = readAppRoute(hash)!;
+    expect(route.section).toBe(hash.split("/").pop());
+    expect(routeHash(route)).toBe(hash);
+  }
+  for (const hash of [
+    "#/devices/one/alerts/images",
+    "#/devices/one/files/other",
+    "#/settings/wrong",
+    "#/api/rules",
+  ])
+    expect(readAppRoute(hash)).toBeNull();
+});

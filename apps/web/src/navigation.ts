@@ -37,6 +37,31 @@ export type AppRoute = {
   deviceId: string | null;
   tab?: DetailPage;
   alertId?: string;
+  section?: string;
+};
+
+const alertSections = ["current", "history", "rules", "silences"];
+const sections: Record<string, readonly string[]> = {
+  docker: [
+    "containers",
+    "stacks",
+    "images",
+    "networks",
+    "volumes",
+    "daemon_config",
+  ],
+  alerts: alertSections,
+  api: ["tokens", "security"],
+  settings: [
+    "security",
+    "status",
+    "upgrade",
+    "deployment",
+    "agent",
+    "limits",
+    "network",
+    "certificates",
+  ],
 };
 
 // Fragment routes work with both the built-in server and existing reverse proxies.
@@ -51,9 +76,18 @@ export function readAppRoute(hash = window.location.hash): AppRoute | null {
   )
     return { view: "alerts", deviceId: null, alertId: parts[1] };
   if (
+    parts.length === 2 &&
+    ["settings", "api", "alerts"].includes(parts[0]!) &&
+    sections[parts[0]!]!.includes(parts[1]!)
+  )
+    return { view: parts[0] as View, deviceId: null, section: parts[1] };
+  if (
     parts[0] !== "devices" ||
-    parts.length > 3 ||
-    (parts.length === 3 && !detailPages.includes(parts[2] as DetailPage))
+    parts.length > 4 ||
+    (parts.length === 4 &&
+      (!["alerts", "docker"].includes(parts[2]!) ||
+        !sections[parts[2]!]!.includes(parts[3]!))) ||
+    (parts.length >= 3 && !detailPages.includes(parts[2] as DetailPage))
   )
     return null;
   try {
@@ -62,6 +96,7 @@ export function readAppRoute(hash = window.location.hash): AppRoute | null {
     return {
       view: "devices",
       deviceId: id,
+      ...(parts[3] ? { section: parts[3] } : {}),
       ...(parts[2] ? { tab: parts[2] as DetailPage } : {}),
     };
   } catch {
@@ -71,5 +106,8 @@ export function readAppRoute(hash = window.location.hash): AppRoute | null {
 export function routeHash(route: AppRoute) {
   if (route.view === "alerts" && route.alertId)
     return "#/alerts/" + encodeURIComponent(route.alertId);
-  return `#/${route.view}${route.view === "devices" && route.deviceId ? "/" + encodeURIComponent(route.deviceId) + (route.tab ? "/" + route.tab : "") : ""}`;
+  return (
+    `#/${route.view}${route.view === "devices" && route.deviceId ? "/" + encodeURIComponent(route.deviceId) + (route.tab ? "/" + route.tab : "") : ""}` +
+    (route.section ? "/" + route.section : "")
+  );
 }

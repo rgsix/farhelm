@@ -7,6 +7,7 @@ import { useListResource } from "../composables/useListResource";
 const props = withDefaults(
   defineProps<{
     modelValue: string[];
+    currentDeviceId?: string;
     label: string;
     multiple?: boolean;
     purpose?: "read" | "exec";
@@ -321,11 +322,12 @@ onBeforeUnmount(() => {
             ><input
               :type="multiple ? 'checkbox' : 'radio'"
               :checked="modelValue.includes(device.id)"
-              :disabled="disabled"
+              :disabled="disabled || device.id === currentDeviceId"
               :aria-label="`${label} ${device.name}`"
               @change="change([device.id], $event)"
             /><span
               >{{ device.name
+              }}{{ device.id === currentDeviceId ? "（当前）" : ""
               }}<small
                 >{{ device.id
                 }}{{ device.revoked_at ? " · 已撤销" : "" }}</small

@@ -35,10 +35,12 @@ const props = defineProps<{
   user: User;
   device?: string;
   selected?: string;
+  section?: string;
   service?: string;
   state?: ReturnType<typeof alertView>;
 }>();
 const emit = defineEmits<{
+  section: [name: string];
   open: [id?: string];
   locate: [id: string, tab: DetailPage, subject?: string, kind?: string];
   changed: [];
@@ -57,6 +59,21 @@ const tabs = [
     : []),
 ] as [string, string][];
 const view = props.state ?? reactive(alertView(props.device, props.service));
+watch(
+  () => props.section,
+  (mode) => {
+    if (mode && mode !== view.mode && tabs.some(([id]) => id === mode)) {
+      view.mode = mode;
+      view.page = 1;
+      view.filters = alertFilters();
+      checked.value = [];
+      action.value = undefined;
+    }
+  },
+  { immediate: false },
+);
+if (props.section && tabs.some(([id]) => id === props.section))
+  view.mode = props.section;
 const filters = computed(() => view.filters);
 const history = computed(() => view.mode === "history");
 type Page = { items: Alert[]; total: number; degraded: boolean };
@@ -95,6 +112,7 @@ function go(
 ) {
   view.filters = { ...alertFilters(), ...params };
   view.page = 1;
+  if (mode !== view.mode) emit("section", mode);
   view.mode = mode;
   checked.value = [];
   feedback.value = "";

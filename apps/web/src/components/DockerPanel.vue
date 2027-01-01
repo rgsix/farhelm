@@ -31,8 +31,13 @@ import type { ConfigCommand } from "../config-command";
 import DockerDrawer from "./DockerDrawer.vue";
 import DockerTableScroll from "./DockerTableScroll.vue";
 
-const props = defineProps<{ device: Device; user: User }>();
+const props = defineProps<{
+  section?: string;
+  device: Device;
+  user: User;
+}>();
 const emit = defineEmits<{
+  section: [name: string];
   terminal: [command?: ConfigCommand];
   task: [id: string];
   files: [path: string];
@@ -57,7 +62,13 @@ const tabs = (
     "daemon_config",
   ] as const
 ).map((id) => ({ id, label: dockerKinds[id] }));
-const tab = ref("containers");
+const tab = ref(props.section ?? "containers");
+watch(
+  () => props.section,
+  (value) => {
+    tab.value = value ?? "containers";
+  },
+);
 const env = ref<DockerEnvironment>();
 let environmentRequest: Promise<DockerEnvironment> | undefined;
 const notice = ref("");
@@ -276,7 +287,11 @@ function remove() {
     </div>
     <AppTabs
       v-if="device.connection_kind !== 'ssh'"
-      v-model="tab"
+      :model-value="tab"
+      @update:model-value="
+        tab = $event;
+        emit('section', $event);
+      "
       :items="tabs"
       label="Docker 资源"
     />

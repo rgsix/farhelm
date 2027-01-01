@@ -130,7 +130,9 @@ it("opens from cache without polling and requests a fresh sample on a manual cli
   await flushPromises();
   expect(wrapper.text()).toContain("40.0");
   expect(wrapper.text()).toContain("100 GiB");
-  expect(wrapper.get("select").element.value).toBe("24");
+  expect(
+    wrapper.get<HTMLSelectElement>(".schedule-controls select").element.value,
+  ).toBe("24");
   expect(request).toHaveBeenCalledTimes(1);
   await wrapper
     .findAll("button")
@@ -167,7 +169,7 @@ it("collects once when opened without cached data, saves only an explicit schedu
     body: { v: 1 },
     timeoutMs: 25000,
   });
-  await wrapper.get("select").setValue("8");
+  await wrapper.get(".schedule-controls select").setValue("8");
   expect(request).toHaveBeenCalledTimes(2);
   await wrapper
     .findAll("button")
@@ -194,7 +196,7 @@ it("shows stale values and the failure reason without giving read-only users sch
   await flushPromises();
   expect(wrapper.text()).toContain("设备离线");
   expect(wrapper.text()).toContain("上次成功结果");
-  expect(wrapper.find("select").exists()).toBe(false);
+  expect(wrapper.find(".schedule-controls select").exists()).toBe(false);
   wrapper.unmount();
 });
 

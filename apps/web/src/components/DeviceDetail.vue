@@ -65,6 +65,7 @@ const props = withDefaults(
     user: User;
     ready?: boolean;
     tab?: DetailPage;
+    section?: string;
     alertHint?: { object?: string; unit?: string; sort?: "rss" | "cpu" };
   }>(),
   { ready: true },
@@ -75,6 +76,13 @@ watch(
     if (tab !== "processes") owner.value = undefined;
   },
 );
+function selectPage(e: Event) {
+  emit(
+    "navigate",
+    ((e.target as HTMLSelectElement).value || undefined) as
+      DetailPage | undefined,
+  );
+}
 const addressPreviewLimit = 3;
 const addresses = computed(() => props.device.ip_addresses ?? []);
 const addressesExpanded = ref(false);
@@ -96,6 +104,7 @@ const emit = defineEmits<{
   task: [id: string];
   audit: [id: string];
   navigate: [tab?: DetailPage];
+  section: [name: string];
 }>();
 const canRead = computed(
   () =>
@@ -277,7 +286,7 @@ const pages = computed(
       },
       {
         id: "activity",
-        label: "活动",
+        label: "终端命令",
         icon: "activity" as IconName,
         group: "ops",
         visible: hasPermission(props.user, "recordings.read"),
@@ -329,6 +338,7 @@ async function copyLink() {
           view: "devices",
           deviceId: props.device.id,
           tab: props.tab,
+          section: props.section,
         }),
     );
     linkNotice.value = "设备链接已复制，打开后仍需登录并拥有设备权限。";
@@ -463,6 +473,26 @@ onBeforeUnmount(() => {
           <slot name="switcher" />
         </div>
       </div>
+      <select
+        class="detail-mobile-select"
+        aria-label="切换设备页面"
+        :value="activeTab ?? ''"
+        @change="selectPage"
+      >
+        <optgroup
+          v-for="group in pageGroups"
+          :key="group.id"
+          :label="group.label"
+        >
+          <option
+            v-for="page in group.items"
+            :key="page.label"
+            :value="page.id ?? ''"
+          >
+            {{ page.label }}
+          </option>
+        </optgroup>
+      </select>
       <nav class="detail-subnav" aria-label="设备页面">
         <div
           v-for="group in pageGroups"
@@ -489,7 +519,7 @@ onBeforeUnmount(() => {
       <header class="detail-header-card panel">
         <div class="detail-heading-main">
           <div class="detail-title-row">
-            <h2>{{ device.name }}</h2>
+            <h2 :title="device.id">{{ device.name }}</h2>
             <span
               class="detail-status-pill"
               :class="
@@ -513,8 +543,12 @@ onBeforeUnmount(() => {
                       : "Agent 离线"
               }}
             </span>
+            <slot name="status" />
+            <details class="detail-id">
+              <summary>设备 ID</summary>
+              <code>{{ device.id }}</code>
+            </details>
           </div>
-          <p class="muted mono small">{{ device.id }}</p>
         </div>
         <div class="detail-actions" aria-label="设备快捷操作">
           <button class="button secondary small" @click="copyLink">
@@ -570,6 +604,8 @@ onBeforeUnmount(() => {
         @install="emit('install')"
       />
       <AlertCenter
+        :section="section ?? (serviceRule ? 'rules' : 'current')"
+        @section="emit('section', $event)"
         v-if="tab === 'alerts' && ready && canAlert"
         :key="JSON.stringify([user.id, user.permissions, user.device_scope])"
         :user="user"
@@ -604,6 +640,8 @@ onBeforeUnmount(() => {
         @terminal="emit('terminal', $event)"
       />
       <DockerPanel
+        :section="section ?? 'containers'"
+        @section="emit('section', $event)"
         @terminal="emit('terminal', $event)"
         v-if="tab === 'docker' && ready && canDocker"
         :key="JSON.stringify([user.id, device.id, device.connection_kind])"
@@ -877,7 +915,7 @@ onBeforeUnmount(() => {
                 @click="emit('navigate', 'activity')"
               >
                 <AppIcon name="activity" :size="15" />
-                <span>终端命令与活动</span>
+                <span>终端命令</span>
                 <AppIcon name="chevron-right" :size="14" class="muted" />
               </button>
             </div>
@@ -936,7 +974,7 @@ onBeforeUnmount(() => {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   max-height: calc(100vh - var(--topbar-height, 56px) - 32px);
   overflow-y: auto;
 }
@@ -957,7 +995,7 @@ onBeforeUnmount(() => {
 .detail-subnav {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 5px;
 }
 .detail-subnav-group {
   display: flex;
@@ -976,7 +1014,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1001,11 +1039,11 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .detail-header-card {
-  padding: 16px 20px;
+  padding: 12px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px 20px;
+  gap: 8px 16px;
   flex-wrap: wrap;
 }
 .detail-heading-main {
@@ -1222,8 +1260,7 @@ dd {
 }
 @media (max-width: 480px) {
   .disk-card,
-  .detail-card,
-  .detail-header-card {
+  .detail-card {
     padding: 16px;
   }
   .disk-totals {
@@ -1231,6 +1268,67 @@ dd {
   }
   .disk-totals dd {
     font-size: 14px;
+  }
+}
+.detail-mobile-select {
+  display: none;
+}
+.detail-id {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.detail-id summary {
+  cursor: pointer;
+}
+@media (max-width: 1024px) {
+  .detail-sidebar {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+  .detail-sidebar-top {
+    display: contents;
+  }
+  .detail-back-btn {
+    font-size: 0;
+    min-width: 40px;
+    height: 32px;
+  }
+  .detail-back-btn::before {
+    content: "←";
+    font-size: 16px;
+  }
+  .detail-switcher-slot:has(:deep(.picker-content)) {
+    width: 100%;
+  }
+  .detail-mobile-select {
+    display: block;
+    min-width: 100px;
+    margin: 0;
+    flex: 1;
+    width: auto;
+    height: 32px;
+  }
+  .detail-subnav {
+    display: none;
+  }
+  .device-detail-shell,
+  .device-detail {
+    gap: 10px;
+  }
+  .detail-header-card {
+    padding: 10px;
+  }
+  .detail-title-row,
+  .detail-actions {
+    gap: 6px;
+  }
+  .detail-title-row h2 {
+    font-size: 16px;
   }
 }
 </style>

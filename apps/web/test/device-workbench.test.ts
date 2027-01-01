@@ -149,7 +149,7 @@ it.each(["admin", "ops"] as const)(
     expect(wrapper.find('[aria-label="配置 检查状态"]').exists()).toBe(true);
     const executable = wrapper
       .findAll("button")
-      .some((b) => b.text() === "检查状态");
+      .some((b) => b.text() === "运行 · 检查状态");
     expect(executable).toBe(role === "admin");
     wrapper.unmount();
   },
@@ -180,7 +180,7 @@ it("显示占用人和执行信息，刷新运行状态不会丢失配置草稿"
     await flushPromises();
     const run = wrapper
       .findAll("button")
-      .find((b) => b.text() === button.name)!;
+      .find((b) => b.text() === "运行 · " + button.name)!;
     expect(run.element.disabled).toBe(true);
     expect(wrapper.get(".script-activity").text()).toContain("alice · 执行中");
     expect(wrapper.get(".script-activity").text()).toContain("held-task");

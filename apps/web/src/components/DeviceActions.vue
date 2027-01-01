@@ -17,6 +17,7 @@ const props = withDefaults(
     device: Device;
     user: User;
     ready: boolean;
+    detail?: boolean;
     agentEnabled?: boolean;
     busy: Partial<Record<Action | "terminal", boolean>>;
     revoking: boolean;
@@ -41,8 +42,8 @@ const actions = computed(() => {
       label: "安装 Agent",
       visible: props.agentEnabled !== false && admin && !agent,
     },
-    { kind: "network", label: "网络记录", visible: agent },
-    { kind: "health", label: "健康检查", visible: agent },
+    { kind: "network", label: "网络记录", visible: agent && !props.detail },
+    { kind: "health", label: "健康检查", visible: agent && !props.detail },
     {
       kind: "ssh",
       label: "SSH 连接",
