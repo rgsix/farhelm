@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { User } from "../api/types";
+import DevicePicker from "./DevicePicker.vue";
+import { hasPermission } from "../model";
 import AppTabs from "./ui/AppTabs.vue";
 import AppTemplatesPanel from "./AppTemplatesPanel.vue";
 import DockerStacksPanel from "./DockerStacksPanel.vue";
@@ -17,6 +19,15 @@ const tabs = [
 </script>
 <template>
   <section class="panel" aria-label="容器与部署">
+    <div v-if="hasPermission(user, 'devices.read')" style="padding: 12px 16px">
+      <DevicePicker
+        :model-value="[]"
+        label="设备查看容器"
+        :multiple="false"
+        :show-selection-summary="false"
+        @update:model-value="(ids) => ids[0] && emit('device', ids[0])"
+      />
+    </div>
     <AppTabs v-model="tab" label="容器与部署" :items="tabs" />
     <DockerStacksPanel
       v-if="tab !== 'registries'"

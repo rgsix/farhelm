@@ -23,6 +23,7 @@ const props = defineProps<{
   user: User;
   device?: Device;
   stacksDir?: string | null;
+  deploymentIssue?: string;
   refreshVersion?: number;
 }>();
 const emit = defineEmits<{
@@ -434,6 +435,7 @@ function action(row: Stack, operation: ComposeOperation) {
     :device="device"
     :initial-device="filter[0]"
     :stacks-dir="stacksDir"
+    :deployment-issue="deploymentIssue"
     :user="user"
     :locked="locked"
     :error="problem"

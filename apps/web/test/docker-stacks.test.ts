@@ -136,6 +136,7 @@ function server(overrides: Record<string, unknown> = {}) {
     "/devices/host%201/docker/environment": {
       status: "available",
       socket_mode: "rootless",
+      compose_version: "2.30",
       stacks_dir: "/srv/compose/",
     },
     "/devices/host%201/docker/containers": { items: [] },
@@ -684,4 +685,21 @@ it("preserves the editor on revision conflicts, without offering an ambiguous re
   expect(wrapper.text()).toContain("配置已被其他人修改");
   expect(button("按原请求重试")).toBeUndefined();
   expect(request.writes()).toHaveLength(1);
+});
+
+it("preflights the selected target before allowing a new stack", async () => {
+  const request = server({
+    "/devices/host%201/docker/environment": { status: "not_installed" },
+  });
+  await hub();
+  await click("部署服务栈", ".toolbar");
+  await wrapper.get('[aria-label="选择目标设备"]').trigger("click");
+  await flushPromises();
+  await wrapper.get('[aria-label="目标设备 测试主机"]').setValue(true);
+  await flushPromises();
+  expect(wrapper.get("#stack-config").text()).toContain("未检测到 Docker");
+  expect(
+    wrapper.get("button[form=stack-config]").attributes("disabled"),
+  ).toBeDefined();
+  expect(request.writes()).toHaveLength(0);
 });

@@ -14,6 +14,7 @@ import {
   dockerOperations,
   dockerError,
   environmentHints,
+  deploymentIssue,
   formatDockerImage,
   sshHint,
   matchesContainer,
@@ -154,12 +155,8 @@ watch(
         notice.value = sshHint;
         return;
       }
-      if (page === "daemon_config") return;
-      // Stored stacks remain usable offline. Share an in-flight probe on tab changes.
-      if (page === "stacks" && version === previous && !environmentRequest)
-        return;
-      if (version !== previous || env.value?.status !== "available")
-        env.value = undefined;
+      // Reuse the same capability check across resource tabs, including stored stacks.
+      if (version !== previous) env.value = undefined;
       if (!env.value) {
         environmentRequest ??= api
           .request<DockerEnvironment>(base + "/environment")
@@ -169,12 +166,12 @@ watch(
         const data = await environmentRequest;
         if (!current) return;
         env.value = data;
-        if (page === "stacks") return;
-        if (data.status !== "available") {
-          notice.value = environmentHints[data.status];
-          return;
-        }
       }
+      if (env.value.status !== "available") {
+        notice.value = environmentHints[env.value.status];
+        return;
+      }
+      if (page === "stacks" || page === "daemon_config") return;
       const path = base + "/" + page;
       if (page === "containers") {
         const data = await api.request<{ items: Container[] }>(path);
@@ -192,7 +189,7 @@ watch(
         if (current) volumes.value = data.items;
       }
     } catch (e) {
-      if (!current || page === "stacks") return;
+      if (!current) return;
       if (env.value?.status === "available") error.value = dockerError(e);
       else notice.value = dockerError(e);
     } finally {
@@ -216,6 +213,12 @@ function remove() {
           >Engine {{ env.engine_version || "—" }}</span
         >
       </h2>
+      <span v-if="device.connection_kind !== 'ssh'" class="pill"
+        >Agent {{ device.control_online ? "在线" : "离线" }} ·
+        {{
+          env ? "已返回引擎检测结果" : loading ? "检测中" : "未获取引擎状态"
+        }}</span
+      >
       <template v-if="env?.status === 'available'">
         <span v-if="env.socket_mode === 'rootful'" class="pill warn"
           >Rootful · 守护进程以 root 运行</span
@@ -245,7 +248,7 @@ function remove() {
         }}</strong></span
       >
       <button
-        v-if="device.connection_kind !== 'ssh' && tab !== 'daemon_config'"
+        v-if="device.connection_kind !== 'ssh'"
         class="button secondary small"
         :disabled="loading"
         @click="revision++"
@@ -253,6 +256,7 @@ function remove() {
         <AppIcon name="refresh" :size="14" />刷新
       </button>
     </header>
+    <p v-if="notice" class="notice warning" role="status">{{ notice }}</p>
     <div
       v-if="retry && !pending && canManage"
       class="line feedback warn"
@@ -295,15 +299,17 @@ function remove() {
       :items="tabs"
       label="Docker 资源"
     />
-    <p v-if="notice" class="empty" role="status">{{ notice }}</p>
     <DockerDaemonConfigPanel
-      v-else-if="tab === 'daemon_config'"
+      v-if="tab === 'daemon_config' && device.connection_kind !== 'ssh'"
       :device="device"
       :user="user"
       @terminal="emit('terminal', $event)"
     />
     <DockerStacksPanel
-      v-else-if="tab === 'stacks'"
+      v-else-if="tab === 'stacks' && device.connection_kind !== 'ssh'"
+      :deployment-issue="
+        notice || (!env ? '正在核对部署条件…' : deploymentIssue(env))
+      "
       :device="device"
       :user="user"
       :key="JSON.stringify([user.permissions, user.device_scope, user.role])"

@@ -39,6 +39,11 @@ async function hub(user = admin) {
     vi.fn(async (url: string, o: RequestInit) => {
       const path = url.slice("/api/v1".length).split("?")[0];
       if (o.method === "GET") {
+        if (path === "/devices/host%201/docker/environment")
+          return Response.json({
+            status: "available",
+            compose_version: "2.30",
+          });
         if (path === catalog)
           return Response.json({ items: [...builtin, ...custom] });
         if (path === "/docker/stacks") loads++;
@@ -171,6 +176,7 @@ it("prefills editable YAML and fresh secrets and posts a normal stack with templ
   await wrapper.get('[aria-label="选择目标设备"]').trigger("click");
   await flushPromises();
   await wrapper.get('[aria-label="目标设备 测试主机"]').setValue(true);
+  await flushPromises();
   await submit("#stack-config");
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({

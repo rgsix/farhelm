@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, watch, onMounted, ref, shallowRef } from "vue";
+import {
+  deploymentIssue as checkEnvironment,
+  dockerError,
+  type DockerEnvironment,
+} from "../docker";
 import { api } from "../api/client";
 import type { Device, User } from "../api/types";
 import { formatTime, hasPermission, terminalStates } from "../model";
@@ -33,6 +38,7 @@ import ComposeDiff from "./ComposeDiff.vue";
 const props = defineProps<{
   device?: Device;
   stacksDir?: string | null;
+  deploymentIssue?: string;
   initialDevice?: string;
   template?: AppTemplate;
   row?: Stack;
@@ -58,6 +64,38 @@ const tabs = [
 const selected = ref(props.initialDevice ? [props.initialDevice] : []);
 const deviceId = computed(
   () => props.device?.id ?? props.row?.device_id ?? selected.value[0],
+);
+const check = ref(""),
+  checking = ref(false),
+  recheck = ref(0);
+watch(
+  [deviceId, recheck],
+  async ([id], _, cleanup) => {
+    check.value = "";
+    checking.value = false;
+    if (!id || props.device || props.row) return;
+    let active = true;
+    cleanup(() => {
+      active = false;
+    });
+    checking.value = true;
+    try {
+      const env = await api.request<DockerEnvironment>(
+        "/devices/" + encodeURIComponent(id) + "/docker/environment",
+      );
+      if (active) check.value = checkEnvironment(env);
+    } catch (e) {
+      if (active) check.value = dockerError(e);
+    } finally {
+      if (active) checking.value = false;
+    }
+  },
+  { immediate: true },
+);
+const issue = computed(
+  () =>
+    props.deploymentIssue ??
+    (checking.value ? "正在核对 Docker 和 Compose…" : check.value),
 );
 const manage = computed(() =>
   hasPermission(props.user, "docker.manage", deviceId.value),
@@ -236,7 +274,8 @@ function rollback() {
 }
 function deploy() {
   const id = deviceId.value;
-  if (!id || readOnly.value || (props.row && !detail.value)) return;
+  if (!id || issue.value || readOnly.value || (props.row && !detail.value))
+    return;
   validation.value = "";
   if (!validName.value) {
     validation.value =
@@ -375,6 +414,23 @@ function indent(event: KeyboardEvent) {
             empty-label="请选择设备"
             :disabled="locked"
           />
+          <p v-if="!deviceId" class="field-hint">
+            请先选择在线的 Agent 设备，部署需要可用的 Docker Engine 与 Compose。
+          </p>
+          <p v-else-if="issue" class="notice warning" role="status">
+            暂不可部署 · {{ issue }}
+            <button
+              type="button"
+              v-if="!device && !row && !checking"
+              class="text-button"
+              @click="recheck++"
+            >
+              重新检测
+            </button>
+          </p>
+          <p v-else-if="!device && !row" role="status">
+            已检测到 Docker，可继续填写部署配置。
+          </p>
           <div class="fields">
             <label
               >服务栈名<input
@@ -659,7 +715,7 @@ function indent(event: KeyboardEvent) {
               v-if="tab === 'config' && detail && unchanged && !retry"
               type="button"
               class="button secondary"
-              :disabled="readOnly"
+              :disabled="readOnly || !!issue"
               @click="emit('deploy', detail)"
             >
               部署当前版本
@@ -677,7 +733,7 @@ function indent(event: KeyboardEvent) {
               class="button primary"
               form="stack-config"
               type="submit"
-              :disabled="readOnly || !deviceId"
+              :disabled="readOnly || !deviceId || !!issue"
             >
               {{ submitting ? "提交中…" : row ? "保存并部署" : "部署服务栈" }}
             </button>

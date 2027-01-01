@@ -112,6 +112,13 @@ export const environmentHints = {
   permission_denied: "Agent 无权访问 Docker，请检查运行账号的套接字权限。",
   unreachable: "无法连接 Docker，请检查守护进程和套接字路径。",
 };
+export function deploymentIssue(env: DockerEnvironment) {
+  if (env.status !== "available")
+    return environmentHints[env.status] ?? "未能确认 Docker 状态。";
+  return !env.compose_version
+    ? "未检测到 Docker Compose，请先安装 Compose 插件。"
+    : "";
+}
 export const sshHint = "纯 SSH 设备不支持 Docker 管理，请先接入 Agent。";
 const errors: Record<string, string> = {
   DOCKER_CONFIG_AGENT_UPDATE_REQUIRED:

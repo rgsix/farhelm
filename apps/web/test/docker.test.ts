@@ -409,7 +409,7 @@ it("distinguishes old Agent API errors from SSH-only hosts", async () => {
       Response.json({ error: "DOCKER_AGENT_UPDATE_REQUIRED" }, { status: 409 }),
   });
   await open();
-  expect(wrapper.text()).toContain("升级 Agent");
+  expect(wrapper.text()).toContain("当前连接不支持此 Docker 操作");
   wrapper.unmount();
   await open(user, { ...device, connection_kind: "ssh" });
   expect(wrapper.text()).toContain("纯 SSH");
