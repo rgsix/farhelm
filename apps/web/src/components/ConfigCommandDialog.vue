@@ -8,6 +8,7 @@ const props = defineProps<{
   title: string;
   command: string;
   warning?: string;
+  resilient?: boolean;
   error?: string;
   canTerminal: boolean;
   available: boolean;
@@ -47,6 +48,9 @@ function open() {
       <slot />
       <p v-if="warning" class="notice-bar warn">{{ warning }}</p>
       <p v-if="error" class="notice-bar error" role="alert">{{ error }}</p>
+      <p v-if="resilient && command" class="notice-bar">
+        已启用抗断连保护：通过认证开始执行后，即使误关网页或断网，配置也会在服务器后台完整跑完。
+      </p>
       <label v-if="command"
         >命令预览
         <textarea

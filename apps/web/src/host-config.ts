@@ -1,5 +1,9 @@
 import { ApiError } from "./api/client";
-import { safeAbsolutePath, shellQuote } from "./config-command";
+import {
+  resilientShellCommand,
+  safeAbsolutePath,
+  shellQuote,
+} from "./config-command";
 
 export type SwapEntry = {
   filename: string;
@@ -107,7 +111,7 @@ function swapScript(path: string, steps: string[]) {
     ...steps,
     "swapon --show && free -h",
   ].join("; ");
-  return `sudo sh -eu -c ${shellQuote(script)} sh ${shellQuote(path)}`;
+  return resilientShellCommand(true, script, [path]);
 }
 function fstab(enable: boolean) {
   return [

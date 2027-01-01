@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { checkResilientCommand } from "./config-command";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { api, ApiError } from "../src/api/client";
@@ -120,12 +120,15 @@ it("synchronizes both editors, preserving nested and unsupported keys, and emits
   await button("生成应用命令").trigger("click");
   expect(
     wrapper.get<HTMLTextAreaElement>("textarea[readonly]").element.value,
-  ).toContain("sudo systemctl reload docker");
+  ).toContain("systemctl reload docker");
+  expect(wrapper.text()).toContain(
+    "已启用抗断连保护：通过认证开始执行后，即使误关网页或断网，配置也会在服务器后台完整跑完。",
+  );
   await wrapper.get('[aria-label="应用方式"]').setValue("restart");
   expect(wrapper.text()).toContain("会短暂中断");
   await button("在网页终端打开").trigger("click");
   expect(wrapper.emitted("terminal")?.[0][0]).toMatchObject({
-    command: expect.stringContaining("sudo systemctl restart docker"),
+    command: expect.stringContaining("systemctl restart docker"),
   });
   expect(request).toHaveBeenCalledOnce();
 });
@@ -248,29 +251,35 @@ it.each(["reload", "restart", "write-only"] as const)(
         mode,
       );
       expect(cmd).not.toMatch(/surprise|[\n\r]/);
-      const encoded = cmd.match(
-        /printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d/,
-      )![1];
+      const { script, args } = checkResilientCommand(
+        cmd,
+        path === snapshot.path,
+      );
+      const [target, encoded, length] = args;
+      expect(target).toBe(path);
+      expect(script).toContain('printf "%s" "$2" | base64 -d > "$tmp"');
+      expect(script).toContain('stat -c %s -- "$tmp")" -eq "$3"');
+      expect(Number(length)).toBe(
+        Buffer.byteLength(JSON.stringify(data, null, 2)),
+      );
       expect(Buffer.from(encoded, "base64").toString("utf8")).toBe(
         JSON.stringify(data, null, 2),
       );
       expect(cmd).toMatch(
         /mkdir -p.*\.bak\.\$\(date \+%Y%m%d%H%M%S\).*mktemp.*base64 -d.*json\.tool.*chmod 0644.*mv -fT/,
       );
-      if (path.startsWith("/home")) expect(cmd).not.toContain("sudo");
-      else expect(cmd).toContain("sudo mkdir");
+      expect(script).toMatch(/realpath.*test ! -L.*test -f.*stat -c %h.*cp -p/);
       if (mode === "write-only")
         expect(cmd).not.toMatch(/systemctl|docker info/);
       else {
         expect(cmd).toContain(
-          (path === snapshot.path ? "sudo systemctl " : "systemctl --user ") +
+          (path === snapshot.path ? "systemctl " : "systemctl --user ") +
             mode +
             " docker",
         );
         expect(cmd).toContain("is-active docker");
         expect(cmd).toContain("docker info");
       }
-      execFileSync("sh", ["-n", "-c", cmd]);
     }
   },
 );

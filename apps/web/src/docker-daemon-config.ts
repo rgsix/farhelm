@@ -1,4 +1,4 @@
-import { safeAbsolutePath, shellQuote } from "./config-command";
+import { resilientShellCommand, safeAbsolutePath } from "./config-command";
 
 export type DockerDaemonConfig = {
   v: 1;
@@ -239,42 +239,42 @@ export function daemonCommand(
     throw new Error("配置没有实际变更。");
   const bytes = encoder.encode(formatDaemon(data));
   const root = config.path === rootPath;
-  const sudo = root ? "sudo " : "";
-  const systemctl = root ? "sudo systemctl" : "systemctl --user";
-  const dir = config.path.slice(0, config.path.lastIndexOf("/"));
-  // Keep the entire preview on a single line. Only validated paths and Base64 enter the shell.
+  const systemctl = root ? "systemctl" : "systemctl --user";
   const steps = [
-    "set -eu",
-    `p=${shellQuote(config.path)}`,
-    `d=${shellQuote(dir)}`,
-    `test "$(${sudo}realpath -m -- "$p")" = "$p"`,
-    `${sudo}mkdir -p -- "$d"`,
-    `${sudo}test ! -L "$p"`,
+    "p=$1",
+    'd=$(dirname -- "$p")',
+    'test "$(realpath -m -- "$p")" = "$p"',
+    'mkdir -p -- "$d"',
+    'test ! -L "$p"',
     ...(config.exists
       ? [
-          `${sudo}test -f "$p"`,
-          `test "$(${sudo}stat -c %h -- "$p")" = 1`,
+          'test -f "$p"',
+          'test "$(stat -c %h -- "$p")" = 1',
           'bak="$p.bak.$(date +%Y%m%d%H%M%S)"',
-          `${sudo}test ! -e "$bak"`,
-          `${sudo}test ! -L "$bak"`,
-          `${sudo}cp -p -- "$p" "$bak"`,
+          'test ! -e "$bak"',
+          'test ! -L "$bak"',
+          'cp -p -- "$p" "$bak"',
         ]
-      : [`${sudo}test ! -e "$p"`]),
-    `tmp=$(${sudo}mktemp -- "$d/.daemon.json.XXXXXX")`,
-    `trap '${sudo}rm -f -- "$tmp"' EXIT`,
-    `printf '%s' '${base64(bytes)}' | base64 -d | ${sudo}tee "$tmp" >/dev/null`,
-    `test "$(${sudo}stat -c %s -- "$tmp")" -eq ${bytes.length}`,
-    `if command -v python3 >/dev/null 2>&1; then ${sudo}python3 -I -m json.tool "$tmp" >/dev/null; elif command -v jq >/dev/null 2>&1; then ${sudo}jq -e 'type == "object"' "$tmp" >/dev/null; fi`,
-    `${sudo}chmod 0644 "$tmp"`,
-    `${sudo}mv -fT -- "$tmp" "$p"`,
+      : ['test ! -e "$p"']),
+    'tmp=$(mktemp -- "$d/.daemon.json.XXXXXX")',
+    "trap 'rm -f -- \"$tmp\"' EXIT",
+    'printf "%s" "$2" | base64 -d > "$tmp"',
+    'test "$(stat -c %s -- "$tmp")" -eq "$3"',
+    `if command -v python3 >/dev/null 2>&1; then python3 -I -m json.tool "$tmp" >/dev/null; elif command -v jq >/dev/null 2>&1; then jq -e 'type == "object"' "$tmp" >/dev/null; fi`,
+    'chmod 0644 "$tmp"',
+    'mv -fT -- "$tmp" "$p"',
     "trap - EXIT",
     ...(mode === "write-only"
       ? []
       : [
           `${systemctl} ${mode} docker`,
           `${systemctl} is-active docker`,
-          `${sudo}docker info`,
+          "docker info",
         ]),
   ];
-  return "(" + steps.join("; ") + ")";
+  return resilientShellCommand(root, steps.join("; "), [
+    config.path,
+    base64(bytes),
+    String(bytes.length),
+  ]);
 }

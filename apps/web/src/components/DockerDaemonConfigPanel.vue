@@ -349,6 +349,7 @@ const risk = computed(() =>
     <ConfigCommandDialog
       v-if="dialog && editable"
       title="应用 Docker 守护进程配置"
+      resilient
       :command="preview.command"
       :error="preview.error"
       :warning="risk"

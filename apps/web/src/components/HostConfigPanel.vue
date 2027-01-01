@@ -349,6 +349,7 @@ const preview = computed(() => {
     <ConfigCommandDialog
       v-if="dialog"
       :title="titles[dialog]"
+      :resilient="dialog === 'swap' || dialog === 'remove'"
       :command="preview.command"
       :error="preview.error"
       :warning="warning"

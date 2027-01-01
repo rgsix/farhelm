@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { execFileSync } from "node:child_process";
+import { resilientShellCommand } from "../src/config-command";
+import { checkResilientCommand } from "./config-command";
 import { api, ApiError } from "../src/api/client";
 import type { Device, User } from "../src/api/types";
 import {
@@ -135,13 +137,27 @@ it("bounds swap allocation and swappiness, protects unrelated files, and never r
   const remove = removeSwapCommand(file);
   expect(remove).toMatch(/swapoff.*fstab\.bak.*rm -f -- "\$p"/);
   for (const cmd of [create, remove]) {
-    expect(cmd).not.toMatch(/[\r\n]/);
-    execFileSync("sh", ["-n", "-c", cmd]);
-    // Parse the inner script too, without running any privileged operations.
-    const inner = cmd
-      .slice("sudo sh -eu -c '".length, cmd.lastIndexOf("' sh '"))
-      .replaceAll("'\\''", "'");
-    execFileSync("sh", ["-n", "-c", inner]);
+    const { script, args } = checkResilientCommand(cmd, true);
+    expect(script).toContain("p=$1");
+    expect(args).toEqual([file.filename]);
+  }
+});
+it("passes literal arguments to the detached job and streams complete output", () => {
+  const args = ["a'b ; $(echo bad) `echo bad`", "", "-n * $HOME"];
+  const script = 'printf "[%s]" "$@"; printf "done" >&2';
+  const command = resilientShellCommand(false, script, args);
+  expect(checkResilientCommand(command, false)).toEqual({ script, args });
+  const output = execFileSync("sh", ["-c", command], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  expect(output.split("\n")).toEqual([
+    expect.stringMatching(/^配置日志目录：\/tmp\/farhelm-config\./),
+    args.map((arg) => `[${arg}]`).join("") + "done",
+  ]);
+  for (const value of ["a\nb", "a\rb", "a\0b"]) {
+    expect(() => resilientShellCommand(false, script, [value])).toThrow();
+    expect(() => resilientShellCommand(false, value, [])).toThrow();
   }
 });
 it("routes to a permission-gated system page and forwards a single confirmed preview", async () => {
@@ -154,6 +170,7 @@ it("routes to a permission-gated system page and forwards a single confirmed pre
   await flushPromises();
   expect(request).toHaveBeenCalledWith("/devices/one/host-config");
   await button("同步时间").trigger("click");
+  expect(wrapper.text()).not.toContain("抗断连保护");
   expect(wrapper.emitted("terminal")).toBeUndefined();
   await button("在网页终端打开").trigger("click");
   expect(wrapper.emitted("terminal")?.[0][0]).toMatchObject({
@@ -195,10 +212,15 @@ it("advances remote wall time and gates high-disk-usage commands until confirmed
   expect(wrapper.find("textarea").exists()).toBe(false);
   await wrapper.findAll('input[type="checkbox"]')[1].setValue(true);
   expect(wrapper.get("textarea").element.value).toContain("fallocate");
+  expect(wrapper.text()).toContain("已启用抗断连保护");
   await button("4 GB").trigger("click");
   expect(button("复制命令").element.disabled).toBe(true);
   await button("1 GB").trigger("click");
   expect(wrapper.text()).not.toContain("磁盘空间告警");
+  await button("关闭").trigger("click");
+  await button("关闭移除").trigger("click");
+  expect(wrapper.text()).toContain("已启用抗断连保护");
+  expect(wrapper.get("textarea").element.value).toBe(removeSwapCommand(file));
 });
 it.each(["HOST_CONFIG_AGENT_REQUIRED", "HOST_CONFIG_AGENT_UPDATE_REQUIRED"])(
   "keeps snapshot and copy-only workflows for %s",
