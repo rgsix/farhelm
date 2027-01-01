@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DevicePicker from "./DevicePicker.vue";
-import { reactive, ref, onBeforeUnmount } from "vue";
+import { computed, reactive, ref, onBeforeUnmount } from "vue";
 import type { CommandResponse, Device, User } from "../api/types";
 import { api } from "../api/client";
 import { canExecute, CommandAttempt, parseCommand } from "../model";
@@ -14,10 +14,46 @@ const form = reactive({
   device_id: props.initialDevice ?? "",
   argv: '["/usr/bin/uptime"]',
   cwd: "/tmp",
-  timeout_ms: 30000,
-  max_output_bytes: 262144,
   ttl_seconds: 300,
 });
+const advanced = ref(false),
+  program = ref("/usr/bin/uptime"),
+  lines = ref("");
+const argv = computed(() =>
+  advanced.value
+    ? form.argv
+    : JSON.stringify([
+        program.value,
+        ...(lines.value ? lines.value.replace(/\n$/, "").split("\n") : []),
+      ]),
+);
+function toggleMode() {
+  error.value = "";
+  if (advanced.value) {
+    try {
+      const values = JSON.parse(form.argv);
+      if (
+        !Array.isArray(values) ||
+        !values.length ||
+        values.some((v) => typeof v !== "string" || !v || /[\r\n]/.test(v))
+      )
+        throw new Error();
+      program.value = values[0];
+      lines.value = values.slice(1).join("\n");
+    } catch {
+      error.value =
+        "仅非空、单行的字符串参数可切回分行编辑。请检查 JSON 数组。";
+      return;
+    }
+  } else form.argv = argv.value;
+  advanced.value = !advanced.value;
+}
+const seconds = ref<number | "">(30),
+  kib = ref<number | "">(256);
+const target = computed(
+  () =>
+    props.devices.find((d) => d.id === form.device_id)?.name ?? form.device_id,
+);
 const attempt = ref<CommandAttempt | null>(null);
 const busy = ref(false);
 const error = ref("");
@@ -26,7 +62,13 @@ async function submit() {
   error.value = "";
   try {
     if (!attempt.value) {
-      const request = parseCommand(form);
+      const request = parseCommand({
+        ...form,
+        argv: argv.value,
+        timeout_ms:
+          seconds.value === "" ? NaN : Math.round(seconds.value * 1000),
+        max_output_bytes: kib.value === "" ? NaN : Math.round(kib.value * 1024),
+      });
       if (!canExecute(props.user, request.device_id))
         throw new Error("当前账号无权在此设备执行命令");
       attempt.value = new CommandAttempt(request);
@@ -109,7 +151,29 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnUnload));
           :model-value="form.device_id ? [form.device_id] : []"
           @update:model-value="form.device_id = $event[0] ?? ''"
         />
-        <label
+        <button type="button" class="text-button" @click="toggleMode">
+          {{ advanced ? "分行编辑" : "高级模式 · JSON" }}
+        </button>
+        <template v-if="!advanced">
+          <label
+            >程序<input
+              v-model="program"
+              class="mono"
+              required
+              spellcheck="false"
+              placeholder="/usr/bin/uptime"
+          /></label>
+          <label
+            >参数（每行一个）<textarea
+              v-model="lines"
+              rows="3"
+              class="mono"
+              spellcheck="false"
+              placeholder="无需引号，参数中的空格将保留"
+            ></textarea>
+          </label>
+        </template>
+        <label v-else
           >程序与参数 · JSON 数组<textarea
             v-model="form.argv"
             class="mono"
@@ -132,15 +196,15 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnUnload));
         /></label>
         <div class="form-grid">
           <label
-            >执行超时（毫秒）<input
-              v-model.number="form.timeout_ms"
+            >执行超时（秒）<input
+              v-model.number="seconds"
               type="number"
-              min="100"
-              max="3600000"
-              step="1"
+              min="0.1"
+              max="3600"
+              step="0.001"
               required /></label
           ><label
-            >排队 TTL（秒）<input
+            >排队有效期（秒）<input
               v-model.number="form.ttl_seconds"
               type="number"
               min="1"
@@ -150,17 +214,28 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnUnload));
           /></label>
         </div>
         <label
-          >stdout + stderr 硬上限（字节）<input
-            v-model.number="form.max_output_bytes"
+          >输出上限（KiB）<input
+            v-model.number="kib"
             type="number"
             min="0"
-            max="1048576"
-            step="1"
+            max="1024"
+            step="0.0009765625"
             required
         /></label>
         <p class="field-hint">
-          离线设备将在 TTL 内等待。输出超限需中止并标记审计状态，不会静默忽略
+          离线设备将在有效期内等待。输出超限需中止并标记审计状态，不会静默忽略
         </p>
+        <div class="notice neutral" style="overflow-wrap: anywhere">
+          <strong>执行预览 · {{ target || "请选择设备" }}</strong>
+          <div class="mono">{{ form.cwd }} · {{ argv }}</div>
+          超时 {{ seconds }} 秒 · 排队
+          {{
+            form.ttl_seconds && form.ttl_seconds % 60 === 0
+              ? form.ttl_seconds / 60 + " 分钟"
+              : form.ttl_seconds + " 秒"
+          }}
+          · 输出 {{ kib }} KiB
+        </div>
       </fieldset>
       <div v-if="error" class="notice danger" role="alert">{{ error }}</div>
       <div v-if="attempt?.state === 'uncertain'" class="notice warning">

@@ -351,3 +351,27 @@ it("task audit grants do not expose cancellation for another user's task", () =>
   ).toBe(false);
   wrapper.unmount();
 });
+
+it("preserves literal line arguments and transport units across editor switches", async () => {
+  const request = vi
+    .spyOn(api, "request")
+    .mockResolvedValue({ task_id: task.task_id, status: "QUEUED" });
+  const w = mount(ExecForm, {
+    props: { user, devices: [device], initialDevice: device.id },
+  });
+  await w.get("input.mono").setValue("/bin/echo");
+  await w.get("textarea").setValue("hello world\n$HOME\n");
+  await w.get("fieldset > button.text-button").trigger("click");
+  expect(w.get<HTMLTextAreaElement>("textarea").element.value).toBe(
+    '["/bin/echo","hello world","$HOME"]',
+  );
+  await w.get("fieldset > button.text-button").trigger("click");
+  await w.get("form").trigger("submit");
+  expect(request.mock.calls[0]![1]!.body).toMatchObject({
+    argv: ["/bin/echo", "hello world", "$HOME"],
+    timeout_ms: 30000,
+    ttl_seconds: 300,
+    max_output_bytes: 262144,
+  });
+  w.unmount();
+});
