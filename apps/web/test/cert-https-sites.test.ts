@@ -680,6 +680,7 @@ it.each([
     );
     expect(page.get(".cert-receipt").text()).not.toMatch(/成功|生效/);
     expect(reads(task)).toHaveLength(1);
+    await tick(0); // Flush immediate DOM focus and selection events before counting poll timers.
     expect(vi.getTimerCount()).toBe(1);
     await tick();
     expect(reads(task)).toHaveLength(2);
@@ -711,6 +712,7 @@ it("stops polling on drawer close and never retries the write when a status read
   failed = false;
   await click("重新查询");
   expect(page.get(".cert-receipt").text()).toContain("正在部署网关");
+  await tick(0); // Flush immediate DOM focus and selection events before counting poll timers.
   expect(vi.getTimerCount()).toBe(1);
   await close();
   expect(vi.getTimerCount()).toBe(0);
@@ -1079,6 +1081,7 @@ it("tracks a changed gateway through failure and cleans up a pending sync when l
   await tick();
   expect(page.get(".cert-receipt.danger").text()).toContain("部署失败");
   await click("立即同步");
+  await tick(0); // Flush immediate DOM focus and selection events before counting poll timers.
   expect(vi.getTimerCount()).toBe(1);
   await click("证书列表");
   expect(vi.getTimerCount()).toBe(0);
@@ -1116,4 +1119,16 @@ it("explains how to release a referenced certificate and preserves future diagno
     expect(certError(code)).toMatch(/[\u4e00-\u9fff]/);
   expect(certError("DOCKER_FUTURE_ERROR")).toBe("DOCKER_FUTURE_ERROR");
   expect(certError("FUTURE_SITE_ERROR")).toBe("FUTURE_SITE_ERROR");
+});
+
+it("starts PEM import instead of binding when no certificate can be used", async () => {
+  const { writes } = await start({ [certs]: { items: [] }, [sites]: empty });
+  await click("HTTPS 站点");
+  expect(page.text()).toContain("暂无可绑定的证书");
+  expect(page.findAll("button").some((b) => b.text() === bind)).toBe(false);
+  await click("上传 PEM");
+  expect(field("source").element.value).toBe("manual");
+  await close();
+  expect(page.text()).toContain("DNS 签发");
+  expect(writes()).toEqual([]);
 });

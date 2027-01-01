@@ -19,14 +19,19 @@ import AppOverlay from "./ui/AppOverlay.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import DnsProviderDialog from "./DnsProviderDialog.vue";
 
-const { row } = defineProps<{ row?: CertificateSummary }>();
+const { row, initialSource } = defineProps<{
+  row?: CertificateSummary;
+  initialSource?: CertificateSource;
+}>();
 const emit = defineEmits<{
   close: [];
   saved: [certificate: CertificateDetail];
 }>();
 const title = row ? "编辑证书" : "新增证书";
 const name = ref(row?.name ?? "");
-const source = ref<CertificateSource>(row?.source ?? "acme_dns");
+const source = ref<CertificateSource>(
+  row?.source ?? initialSource ?? "acme_dns",
+);
 const domains = ref(row?.domains.join("\n") ?? "");
 const provider = ref(row?.dns_provider_id ?? "");
 const email = ref(row?.acme_email ?? "");

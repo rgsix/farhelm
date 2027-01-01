@@ -50,7 +50,18 @@ const url = computed(() => {
 const { items, loading, error, load, reset } =
   useListResource<CertificateSummary>(() => url.value, "items", certError);
 const coolingDown = useRetryClock(() => items.value);
-const form = ref<{ row?: CertificateSummary }>();
+const form = ref<{
+  row?: CertificateSummary;
+  source?: "manual" | "acme_dns";
+}>();
+const pendingSite = ref("");
+function addForSite(source: "manual" | "acme_dns") {
+  tab.value = "certificates";
+  form.value = { source };
+}
+function finishSite(id: string) {
+  if (pendingSite.value === id) bindSite(id);
+}
 const detail = ref<{ id: string; initial?: CertificateDetail }>();
 const binding = ref("");
 const removing = ref<CertificateSummary>();
@@ -94,13 +105,17 @@ function refresh() {
 }
 function saved(row: CertificateDetail) {
   if (disposed || tab.value !== "certificates") return;
+  const continueBinding = !!form.value?.source;
   form.value = undefined;
-  if (inProgress(row)) detail.value = { id: row.id, initial: row };
+  if (continueBinding) pendingSite.value = row.id;
+  if (continueBinding && canBindSite(row)) bindSite(row.id);
+  else if (inProgress(row)) detail.value = { id: row.id, initial: row };
   refresh();
 }
 function bindSite(id: string) {
   detail.value = undefined;
   binding.value = id;
+  pendingSite.value = "";
 }
 async function run(
   row: CertificateSummary,
@@ -136,6 +151,7 @@ async function run(
     <DnsProvidersPanel v-if="tab === 'dns'" />
     <CertSitesPanel
       v-else-if="tab === 'sites'"
+      @create="addForSite"
       :user="user"
       @task="emit('task', $event)"
     />
@@ -306,8 +322,12 @@ async function run(
       <CertFormDrawer
         v-if="form"
         :row="form.row"
+        :initial-source="form.source"
         @saved="saved"
-        @close="form = undefined"
+        @close="
+          if (form?.source) tab = 'sites';
+          form = undefined;
+        "
       />
       <CertDetailDrawer
         v-if="detail"
@@ -315,8 +335,12 @@ async function run(
         v-bind="detail"
         :user="user"
         @bind="bindSite"
+        @ready="finishSite"
         @changed="load"
-        @close="detail = undefined"
+        @close="
+          detail = undefined;
+          pendingSite = '';
+        "
         @task="emit('task', $event)"
       />
       <CertSiteDrawer

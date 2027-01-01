@@ -2,8 +2,15 @@
 import { computed, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { api } from "../api/client";
 import type { Device, TaskStatus, User } from "../api/types";
-import { certificateLabels, certError, deploymentLabels } from "../cert-center";
 import {
+  certificatesPath,
+  type CertificateSummary,
+  certificateLabels,
+  certError,
+  deploymentLabels,
+} from "../cert-center";
+import {
+  canBindSite,
   activeAgent,
   changeSite,
   gatewayAddress,
@@ -29,7 +36,17 @@ import CertGatewayTask from "./CertGatewayTask.vue";
 import CertSiteDrawer from "./CertSiteDrawer.vue";
 
 defineProps<{ user: User }>();
-const emit = defineEmits<{ task: [id: string] }>();
+const {
+  items: certificates,
+  loading: checking,
+  error: certErrorMessage,
+  load: checkCertificates,
+} = useListResource<CertificateSummary>(certificatesPath, "items", certError);
+onMounted(checkCertificates);
+const emit = defineEmits<{
+  create: [source: "manual" | "acme_dns"];
+  task: [id: string];
+}>();
 const {
   items: devices,
   load: loadDevices,
@@ -66,6 +83,7 @@ function reload() {
   refreshId.value++;
 }
 function refresh() {
+  void checkCertificates();
   query.value = search.value.trim();
   void loadDevices();
   reload();
@@ -245,12 +263,27 @@ function remove(site: HttpsSite) {
       <button
         class="button primary"
         type="button"
-        :disabled="saving"
+        v-if="certificates.some(canBindSite)"
+        :disabled="saving || checking"
         @click="drawer = {}"
       >
         <AppIcon name="plus" :size="16" />一键绑定 HTTPS 站点
       </button>
     </form>
+    <p v-if="certErrorMessage" role="alert" class="notice danger">
+      无法读取可绑定证书。{{ certErrorMessage }}
+      <button class="text-button" @click="checkCertificates()">重试</button>
+    </p>
+    <p v-else-if="checking" class="muted">正在检查可绑定的证书…</p>
+    <div v-else-if="!certificates.some(canBindSite)" class="notice neutral">
+      暂无可绑定的证书。先签发或上传业务证书，再选择设备和上游服务。
+      <button class="button primary small" @click="emit('create', 'acme_dns')">
+        DNS 签发
+      </button>
+      <button class="button secondary small" @click="emit('create', 'manual')">
+        上传 PEM
+      </button>
+    </div>
     <p v-if="loadError || deviceError" role="alert" class="notice danger">
       {{ loadError || deviceError }}
     </p>

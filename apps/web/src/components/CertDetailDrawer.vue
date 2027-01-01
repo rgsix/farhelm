@@ -43,6 +43,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [];
+  ready: [id: string];
   close: [];
   task: [id: string];
   bind: [id: string];
@@ -89,6 +90,7 @@ async function load() {
     cert.value = result.certificate;
     loadError.value = "";
     if (wasBusy && !busy.value) emit("changed");
+    if (canBindSite(result.certificate)) emit("ready", result.certificate.id);
   } catch (e) {
     if (disposed) return;
     loadError.value = certError(e);
