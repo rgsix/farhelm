@@ -21,6 +21,19 @@ type Catalog<T> = {
   truncated: boolean;
 };
 
+// The I/O catalog usually reports whole disks. Only strip a partition
+// suffix for a known Linux device family and require a unique catalog match.
+export function diskForMount(items: Resource[], name: string) {
+  const exact = items.filter((item) => item.name === name);
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  const parent =
+    name.match(/^((?:sd|hd|xvd|vd)[a-z]+)[1-9]\d*$/)?.[1] ??
+    name.match(/^((?:nvme\d+n|mmcblk|md|loop)\d+)p[1-9]\d*$/)?.[1];
+  if (!parent) return;
+  const disks = items.filter((item) => item.name === parent);
+  return disks.length === 1 ? disks[0] : undefined;
+}
+
 export function useInventory<T extends Resource>(
   device: string,
   kind: Exclude<Kind, "host">,
@@ -47,12 +60,13 @@ export function useInventory<T extends Resource>(
         "/devices/" + encodeURIComponent(device) + "/" + paths[kind],
       );
       if (run !== token) return;
-      if (!inventory.value && !selected.value && initialName) {
-        const matches = response.items.filter(
-          (item) => item.name === initialName,
-        );
-        if (matches.length === 1) selected.value = matches[0]!.id;
-      }
+      if (
+        kind === "disks" &&
+        !inventory.value &&
+        !selected.value &&
+        initialName
+      )
+        selected.value = diskForMount(response.items, initialName)?.id ?? "";
       inventory.value = response;
       error.value = "";
       if (!current.value && !historic.value)

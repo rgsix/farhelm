@@ -1,3 +1,4 @@
+import { diskForMount } from "../src/composables/useInventory";
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { api } from "../src/api/client";
@@ -32,4 +33,20 @@ it("shares one capacity reading while keeping individual mount histories and fil
     w.unmount();
     request.mockRestore();
   }
+});
+
+it("selects only a unique matching disk, preferring literal names to known whole-disk parents", () => {
+  const items = ["vda", "vdb", "nvme0n1", "mmcblk0", "domain"].map((name) => ({
+    id: name,
+    name,
+  }));
+  expect(diskForMount(items, "vdb1")?.name).toBe("vdb");
+  expect(diskForMount(items, "nvme0n1p2")?.name).toBe("nvme0n1");
+  expect(diskForMount(items, "mmcblk0p4")?.name).toBe("mmcblk0");
+  expect(diskForMount(items, "vdc1")).toBeUndefined();
+  expect(diskForMount(items, "domain1")).toBeUndefined();
+  expect(diskForMount([...items, items[1]!], "vdb2")).toBeUndefined();
+  expect(diskForMount([...items, { id: "p", name: "vdb1" }], "vdb1")?.id).toBe(
+    "p",
+  );
 });

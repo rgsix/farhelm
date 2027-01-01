@@ -526,7 +526,7 @@ onBeforeUnmount(() => {
       <header class="detail-header-card panel">
         <div class="detail-heading-main">
           <div class="detail-title-row">
-            <h2 :title="device.id">{{ device.name }}</h2>
+            <h2>{{ device.name }}</h2>
             <span
               class="detail-status-pill"
               :class="
@@ -558,11 +558,16 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="detail-actions" aria-label="设备快捷操作">
-          <button class="button secondary small" @click="copyLink">
+          <button
+            class="button secondary small copy-device"
+            aria-label="复制设备链接"
+            title="复制设备链接"
+            @click="copyLink"
+          >
             <AppIcon name="copy" :size="14" />
-            复制设备链接
+            <span>复制设备链接</span>
           </button>
-          <slot name="actions" />
+          <slot name="actions" :network="networkView" />
         </div>
       </header>
       <p v-if="linkNotice" class="notice neutral" role="status">
@@ -776,7 +781,7 @@ onBeforeUnmount(() => {
           </HelpNote>
         </section>
         <div class="detail-side">
-          <section class="panel detail-card">
+          <section v-if="!tab" class="panel detail-card">
             <h3>接入信息</h3>
             <dl class="detail-kv">
               <dt>接入方式</dt>
@@ -1338,6 +1343,24 @@ dd {
   }
   .detail-title-row h2 {
     font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .copy-device span {
+    display: none;
+  }
+  .detail-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .detail-id[open] {
+    width: 100%;
+  }
+  .detail-title-row {
+    gap: 6px 8px;
+  }
+  .detail-title-row h2 {
+    max-width: 100%;
   }
 }
 </style>

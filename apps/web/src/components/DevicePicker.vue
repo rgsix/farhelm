@@ -104,7 +104,13 @@ watch(
   () => props.modelValue[0],
   async (id) => {
     const current = ++generation;
-    if (props.multiple || !id || known.value[id]) return;
+    if (
+      props.multiple ||
+      !id ||
+      props.currentDeviceId === id ||
+      known.value[id]
+    )
+      return;
     try {
       const result = await api.request<{ devices: DeviceOption[] }>(
         `/device-options?purpose=${props.purpose}&ids=${encodeURIComponent(JSON.stringify([id]))}`,
@@ -244,7 +250,7 @@ onBeforeUnmount(() => {
         >{{ selectedLabel }}</span
       >
       <button
-        v-if="modelValue.length"
+        v-if="modelValue.length && !currentDeviceId"
         type="button"
         class="text-button"
         :disabled="disabled"

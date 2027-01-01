@@ -429,7 +429,7 @@ try {
     ),
     "mobile performance fits",
   );
-  await tab("概览").click();
+  await page.getByLabel("切换设备页面").selectOption({ label: "概览" });
   await page.getByRole("meter", { name: "磁盘已用比例" }).waitFor();
   await page.screenshot({
     path: join(out, "device-disks-mobile.png"),
@@ -479,7 +479,11 @@ try {
     path: join(out, "device-resources-ssh.png"),
     fullPage: true,
   });
-  await tab("网卡").click();
+  await page.getByLabel("切换设备页面").selectOption({ label: "网络" });
+  await page
+    .getByRole("navigation", { name: "网络页面" })
+    .getByRole("button", { name: "网卡", exact: true })
+    .click();
   const interfaces = page.getByRole("region", { name: "网卡明细" });
   await interfaces.getByText("累计收 / 发", { exact: true }).first().waitFor();
   assert.equal(await page.locator(".plot").count(), 0);
@@ -503,7 +507,7 @@ try {
   await page.waitForURL("**/#/devices/" + sshId + "/interfaces");
   await interfaces.getByText("累计收 / 发", { exact: true }).first().waitFor();
   assert.equal(await page.locator(".plot").count(), 0);
-  await tab("概览").click();
+  await page.getByLabel("切换设备页面").selectOption({ label: "概览" });
   await page.getByRole("button", { name: "选择其他设备" }).click();
   // Selecting the radio immediately unmounts it and navigates to the new device.
   await page.getByRole("radio", { name: "其他设备 磁盘验证 Agent" }).click();

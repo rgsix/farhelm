@@ -49,7 +49,7 @@ function mountApp() {
         DeviceDetail: {
           props: ["device"],
           template:
-            '<section aria-label="设备详情"><h2>{{device.name}}</h2><button @click="$emit(\'close\')">返回设备列表</button><slot name="actions" /></section>',
+            '<section aria-label="设备详情"><h2>{{device.name}}</h2><button @click="$emit(\'close\')">返回设备列表</button><slot name="status" /><slot name="actions" /></section>',
         },
       },
     },
@@ -81,9 +81,7 @@ it("restores a direct detail link after login and reload without loading the ful
   expect(
     request.mock.calls.some(([p]) => p === "/devices" || p === "/tasks"),
   ).toBe(false);
-  expect(wrapper!.findAll("button").some((b) => b.text() === "健康检查")).toBe(
-    true,
-  );
+  expect(wrapper!.find('[aria-label="健康检查"]').exists()).toBe(true);
   expect(wrapper!.findAll("button").some((b) => b.text() === "连接终端")).toBe(
     true,
   );

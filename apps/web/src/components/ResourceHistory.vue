@@ -564,6 +564,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .trends {
+  overflow: clip;
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);

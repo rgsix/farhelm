@@ -4,7 +4,11 @@ import type { Links } from "../network";
 import type { Device } from "../api/types";
 import { formatTime } from "../model";
 import { display, type Period } from "../resource-history";
-import { useInventory, type Resource } from "../composables/useInventory";
+import {
+  diskForMount,
+  useInventory,
+  type Resource,
+} from "../composables/useInventory";
 const ResourceHistory = defineAsyncComponent(
   () => import("./ResourceHistory.vue"),
 );
@@ -51,6 +55,11 @@ const { inventory, selected, current, historic, error } = useInventory<Item>(
   () => (ssh.value ? props.device.host?.checked_at : props.device.host?.status),
   props.initial,
   props.deviceName,
+);
+const matchedDisk = computed(() =>
+  inventory.value && props.deviceName && !net
+    ? diskForMount(inventory.value.items, props.deviceName)
+    : undefined,
 );
 const expand = ref(false);
 const veth = computed(
@@ -215,6 +224,17 @@ const bytes = (value?: string) =>
       </div>
       <p v-if="inventory.items.length && !visible?.length" class="muted">
         没有符合筛选的网卡。
+      </p>
+      <p v-if="deviceName && !net" class="field-hint">
+        {{
+          matchedDisk
+            ? "/dev/" +
+              deviceName +
+              " 对应 " +
+              matchedDisk.name +
+              "，读数为整盘统计。"
+            : "未能关联 /dev/" + deviceName + "，请手动选择块设备。"
+        }}
       </p>
       <div class="inventory-grid">
         <button

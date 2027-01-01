@@ -1986,7 +1986,7 @@ onBeforeUnmount(() => {
               "
             />
           </template>
-          <template #actions>
+          <template #actions="{ network }">
             <DeviceActions
               detail
               :device="detailDevice"
@@ -2007,7 +2007,11 @@ onBeforeUnmount(() => {
               @action="handleDeviceAction($event, detailDevice)"
             />
             <button
-              v-if="agentEnabled && detailDevice.connection_kind !== 'ssh'"
+              v-if="
+                !network &&
+                agentEnabled &&
+                detailDevice.connection_kind !== 'ssh'
+              "
               class="button secondary small"
               :disabled="!currentReady"
               @click="openDevice(detailDevice.id, 'network-records')"

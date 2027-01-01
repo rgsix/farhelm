@@ -16,6 +16,7 @@ import type {
   Permission,
 } from "../api/types";
 import { formatTime, hasPermission } from "../model";
+import { routeDescription } from "../network-route";
 import { display, type Period } from "../resource-history";
 import type { DetailPage } from "../navigation";
 import {
@@ -335,11 +336,7 @@ onBeforeUnmount(() => {
           </button>
           <span
             >{{ ssh ? "平台 → 设备" : "设备 → 平台" }} ·
-            {{
-              route
-                ? path(route.channel + "/" + route.easytier.state)
-                : "尚未检测"
-            }}
+            {{ routeDescription(route) }}
             {{
               route?.easytier.latency_ms != null
                 ? route.easytier.latency_ms + " ms"
