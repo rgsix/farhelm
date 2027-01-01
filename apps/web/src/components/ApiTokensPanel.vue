@@ -552,9 +552,7 @@ onBeforeUnmount(() => {
           <div class="token-actions grant-actions">
             <span class="small"
               >{{ draft.permissions.length }} 项权限 ·
-              {{
-                draft.all ? "全部设备" : draft.device_ids.length + " 台设备"
-              }}
+              {{ draft.all ? "全部设备" : draft.device_ids.length + " 台设备" }}
               ·
               {{
                 draft.days === "custom"
