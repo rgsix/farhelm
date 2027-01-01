@@ -35,6 +35,7 @@ const status = computed(() => deviceStatus(props.device));
         :model-value="[device.id]"
         :multiple="false"
         :show-selection-summary="false"
+        :show-device-id="false"
         @update:model-value="(ids) => ids[0] && emit('select', ids[0])"
       />
     </div>

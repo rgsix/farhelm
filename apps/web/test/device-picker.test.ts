@@ -172,3 +172,45 @@ it("bounds selection, retains IDs on denied reads and does not fetch after closi
   await vi.advanceTimersByTimeAsync(500);
   expect(request).not.toHaveBeenCalled();
 });
+it("omits raw device IDs in compact switcher mode while preserving revoked status", async () => {
+  setup(
+    () => ({
+      v: 1,
+      devices: [
+        {
+          id: "666d9894-9b2c-4dce-ad84-c938aa5654ed",
+          name: "local-linux",
+          connection_kind: "agent",
+          revoked_at: null,
+        },
+        {
+          id: "777d9894-9b2c-4dce-ad84-c938aa5654ed",
+          name: "old-node",
+          connection_kind: "agent",
+          revoked_at: 1700000000000,
+        },
+      ],
+      page: {
+        number: 1,
+        limit: 25,
+        pages: 1,
+        total: 2,
+        visible_total: 2,
+        groups: [],
+      },
+    }),
+    {
+      modelValue: ["666d9894-9b2c-4dce-ad84-c938aa5654ed"],
+      currentDeviceId: "666d9894-9b2c-4dce-ad84-c938aa5654ed",
+      multiple: false,
+      showSelectionSummary: false,
+      showDeviceId: false,
+    },
+  );
+  await click("选择测试设备");
+  expect(wrapper!.text()).toContain("local-linux（当前）");
+  expect(wrapper!.text()).not.toContain("666d9894-9b2c-4dce-ad84-c938aa5654ed");
+  expect(wrapper!.text()).toContain("old-node");
+  expect(wrapper!.text()).toContain("已撤销");
+  expect(wrapper!.text()).not.toContain("777d9894-9b2c-4dce-ad84-c938aa5654ed");
+});

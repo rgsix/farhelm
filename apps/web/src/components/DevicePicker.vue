@@ -17,6 +17,7 @@ const props = withDefaults(
     emptyLabel?: string;
     appearance?: "inline" | "field";
     showSelectionSummary?: boolean;
+    showDeviceId?: boolean;
   }>(),
   {
     multiple: true,
@@ -24,6 +25,7 @@ const props = withDefaults(
     max: 1000,
     emptyLabel: "未选择",
     showSelectionSummary: true,
+    showDeviceId: true,
   },
 );
 const emit = defineEmits<{ "update:modelValue": [ids: string[]] }>();
@@ -331,12 +333,18 @@ onBeforeUnmount(() => {
               :disabled="disabled || device.id === currentDeviceId"
               :aria-label="`${label} ${device.name}`"
               @change="change([device.id], $event)"
-            /><span
+            /><span :title="showDeviceId ? undefined : device.id"
               >{{ device.name
               }}{{ device.id === currentDeviceId ? "（当前）" : ""
-              }}<small
-                >{{ device.id
-                }}{{ device.revoked_at ? " · 已撤销" : "" }}</small
+              }}<small v-if="showDeviceId || device.revoked_at"
+                >{{ showDeviceId ? device.id : ""
+                }}{{
+                  showDeviceId && device.revoked_at
+                    ? " · 已撤销"
+                    : device.revoked_at
+                      ? "已撤销"
+                      : ""
+                }}</small
               ></span
             ></label
           >
