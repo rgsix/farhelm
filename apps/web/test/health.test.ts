@@ -51,7 +51,7 @@ describe("health check configuration", () => {
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });
-  it("keeps the dialog open while saving, then accepts Escape from a child control", async () => {
+  it("keeps the dialog open while saving, then accepts Escape after the save button loses focus", async () => {
     vi.stubGlobal("crypto", webcrypto);
     let finish!: (v: HealthResponse) => void;
     const saving = new Promise<HealthResponse>((resolve) => {
@@ -72,7 +72,11 @@ describe("health check configuration", () => {
     expect(wrapper.emitted("close")).toBeUndefined();
     finish({ ...response, revision: 1 });
     await flushPromises();
-    await wrapper.get("form button").trigger("keydown", { key: "Escape" });
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     expect(wrapper.emitted("close")).toHaveLength(1);
     wrapper.unmount();
   });

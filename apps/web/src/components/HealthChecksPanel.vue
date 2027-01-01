@@ -12,6 +12,7 @@ import type {
 import { hasPermission, formatTime } from "../model";
 const props = defineProps<{ device: Device; user: User }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
+const dialog = ref<HTMLElement>();
 const checks = ref<HealthCheck[]>([]);
 const results = ref<Record<string, HealthResult>>({});
 const revision = ref(0);
@@ -82,9 +83,11 @@ async function load(replace = false) {
 }
 function onEscape(event: KeyboardEvent) {
   if (
+    event.key !== "Escape" ||
     event.defaultPrevented ||
     event.isComposing ||
-    !frontDialog(event.currentTarget as HTMLElement)
+    !dialog.value ||
+    !frontDialog(dialog.value)
   )
     return;
   event.stopPropagation();
@@ -148,6 +151,8 @@ async function run() {
   }
 }
 onMounted(async () => {
+  // Disabled action buttons can leave keyboard focus on the document body.
+  window.addEventListener("keydown", onEscape);
   await load(true);
   if (!disposed)
     timer = setInterval(() => {
@@ -155,6 +160,7 @@ onMounted(async () => {
     }, 3000);
 });
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onEscape);
   disposed = true;
   clearInterval(timer);
 });
@@ -162,9 +168,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="health-overlay">
     <section
+      ref="dialog"
       class="panel health-panel"
       v-dialog-focus
-      @keydown.esc="onEscape"
       role="dialog"
       aria-modal="true"
       :aria-label="`健康检查：${device.name}`"
