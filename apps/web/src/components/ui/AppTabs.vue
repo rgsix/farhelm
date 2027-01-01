@@ -102,7 +102,7 @@ const emit = defineEmits<{ "update:modelValue": [value: string] }>();
   box-shadow: var(--shadow-xs);
 }
 .app-tab-count {
-  font-size: 11px;
+  font-size: var(--text-xs);
   padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--surface-hover);

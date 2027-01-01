@@ -295,6 +295,8 @@ it("polls only the selected device and never recollects disks on the page timer"
     "/me",
     "/devices/device-1",
   ]);
+  await wrapper.get(".device-back").trigger("click");
+  await flushPromises();
   await navigate("系统设置");
   await flushPromises();
   request.mockClear();

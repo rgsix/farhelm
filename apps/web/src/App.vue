@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { canOpenTerminal, type ConfigCommand } from "./config-command";
-import { composeTitle } from "./docker-stacks";
-import { fileTaskLabel } from "./files";
+import { taskTitle } from "./task-summary";
+import { activeDevicePage, deviceNavigation } from "./device-navigation";
 import { resetFiles } from "./file-queue";
-import { dockerTitle, dockerOutcome } from "./docker";
-import { actionLabels } from "./services";
+import { dockerOutcome } from "./docker";
 import {
   computed,
   defineAsyncComponent,
@@ -22,7 +21,7 @@ import {
   type DetailPage,
 } from "./navigation";
 import type { Period } from "./resource-history";
-import { diskBytes as formatBytes, diskPercent } from "./disk";
+import { diskPercent } from "./disk";
 import { api, ApiError } from "./api/client";
 import { isUpgradeDisconnect } from "./system-upgrade";
 import { readTabSession, writeTabSession } from "./tab-session";
@@ -73,7 +72,7 @@ const AlertCenter = defineAsyncComponent(
 );
 import HealthBadge from "./components/HealthBadge.vue";
 import HostResources from "./components/HostResources.vue";
-import DevicePicker from "./components/DevicePicker.vue";
+import DeviceContext from "./components/DeviceContext.vue";
 import StatusBadge from "./components/StatusBadge.vue";
 import ExecForm from "./components/ExecForm.vue";
 import TaskDetail from "./components/TaskDetail.vue";
@@ -111,8 +110,8 @@ import AppTabs from "./components/ui/AppTabs.vue";
 const DeviceDetail = defineAsyncComponent(
   () => import("./components/DeviceDetail.vue"),
 );
-const DeviceCommandHistory = defineAsyncComponent(
-  () => import("./components/DeviceCommandHistory.vue"),
+const DeviceActivityPanel = defineAsyncComponent(
+  () => import("./components/DeviceActivityPanel.vue"),
 );
 const initialRoute = readAppRoute();
 const detailDeviceId = ref<string | null>(initialRoute?.deviceId ?? null);
@@ -276,11 +275,52 @@ function positionPage(y: number, anchor?: string) {
     scrollTimer = window.setTimeout(stopPositioning, 2000);
   });
 }
-const effectiveSidebarCollapsed = computed(
-  () =>
-    sidebarCollapsed.value ||
-    (view.value === "devices" && !!detailDeviceId.value),
+const deviceMode = computed(
+  () => view.value === "devices" && !!detailDevice.value,
 );
+const deviceGroups = computed(() =>
+  user.value && detailDevice.value
+    ? deviceNavigation(user.value, detailDevice.value)
+    : [],
+);
+const activePage = computed(() => activeDevicePage(detailTab.value));
+const drawerMedia = window.matchMedia?.("(max-width: 1024px)");
+const narrow = ref(drawerMedia?.matches ?? false);
+function resizeNavigation() {
+  narrow.value = drawerMedia?.matches ?? false;
+  mobileNavOpen.value = false;
+}
+drawerMedia?.addEventListener("change", resizeNavigation);
+onBeforeUnmount(() =>
+  drawerMedia?.removeEventListener("change", resizeNavigation),
+);
+const mobileControls = computed(() => narrow.value && !mobileNavOpen.value);
+const deviceCollapsed = ref(false);
+const sidebarScroll = ref<HTMLElement>();
+watch(
+  [sidebarScroll, activePage, mobileControls, deviceCollapsed],
+  () => {
+    if (!deviceMode.value || mobileControls.value) return;
+    sidebarScroll.value
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  },
+  { flush: "post" },
+);
+const effectiveSidebarCollapsed = computed({
+  get: () =>
+    deviceMode.value ? deviceCollapsed.value : sidebarCollapsed.value,
+  set: (collapsed) => {
+    if (deviceMode.value) deviceCollapsed.value = collapsed;
+    else sidebarCollapsed.value = collapsed;
+  },
+});
+watch(detailDeviceId, (id) => {
+  if (!id) deviceCollapsed.value = false;
+});
+function switchDevice(id: string) {
+  openDevice(id, detailTab.value, routeSection.value);
+}
 const alertState = ref(alertView()),
   alertId = ref<string>(),
   alertCount = ref(0),
@@ -489,7 +529,8 @@ const addDeviceOpen = ref(false);
 const error = ref("");
 const search = ref("");
 const selectedTask = ref<Task | null>(null);
-const commandHistoryJump = ref({ id: "", seq: 0 });
+const commandHistoryJump = ref(0);
+const initialAuditQuery = ref<string>();
 const loadingTask = ref(false);
 const execOpen = ref(false);
 const execDevice = ref("");
@@ -520,7 +561,7 @@ const navigation = computed(
               id: "devices",
               label: "设备总览",
               icon: "devices" as IconName,
-              group: "infra",
+              group: "overview",
             } as const,
           ]
         : []),
@@ -530,7 +571,7 @@ const navigation = computed(
               id: "docker",
               label: "容器与部署",
               icon: "container",
-              group: "infra",
+              group: "workspace",
             } as const,
           ]
         : []),
@@ -538,9 +579,9 @@ const navigation = computed(
         ? [
             {
               id: "certificates",
-              label: "证书中心",
+              label: "证书与 HTTPS",
               icon: "lock",
-              group: "infra",
+              group: "workspace",
             } as const,
           ]
         : []),
@@ -550,17 +591,7 @@ const navigation = computed(
               id: "alerts",
               label: "告警中心",
               icon: "alerts" as IconName,
-              group: "ops",
-            } as const,
-          ]
-        : []),
-      ...(hasPermission(user.value, "recordings.read")
-        ? [
-            {
-              id: "terminals",
-              label: "终端会话",
-              icon: "terminals" as IconName,
-              group: "ops",
+              group: "workspace",
             } as const,
           ]
         : []),
@@ -570,7 +601,7 @@ const navigation = computed(
               id: "tasks",
               label: "任务中心",
               icon: "tasks" as IconName,
-              group: "ops",
+              group: "system",
             } as const,
           ]
         : []),
@@ -580,7 +611,17 @@ const navigation = computed(
               id: "audit",
               label: "操作审计",
               icon: "audit" as IconName,
-              group: "audit",
+              group: "system",
+            } as const,
+          ]
+        : []),
+      ...(hasPermission(user.value, "recordings.read")
+        ? [
+            {
+              id: "terminals",
+              label: "终端会话",
+              icon: "terminals" as IconName,
+              group: "system",
             } as const,
           ]
         : []),
@@ -624,10 +665,9 @@ const navigation = computed(
 );
 const navigationGroups = computed(() => {
   const groups = [
-    { id: "infra", label: "基础设施" },
-    { id: "ops", label: "监控与执行" },
-    { id: "audit", label: "合规审计" },
-    { id: "system", label: "系统管理" },
+    { id: "overview", label: "" },
+    { id: "workspace", label: "全局工作区" },
+    { id: "system", label: "平台与治理" },
   ] as const;
   return groups
     .map((group) => ({
@@ -809,6 +849,9 @@ function clearSession(message = "", preserveSaved = false) {
   healthTarget.value = null;
   networkTarget.value = null;
   detailDeviceId.value = null;
+  initialAuditQuery.value = undefined;
+  commandHistoryJump.value = 0;
+  mobileNavOpen.value = false;
   networkRouteTarget.value = null;
   connectionTarget.value = undefined;
   connectionOpen.value = false;
@@ -1113,29 +1156,9 @@ async function refresh() {
   }
 }
 function serviceAudit(id: string) {
-  switchView("audit");
-  auditHistory.reset();
-  auditHistory.apply({ ...auditHistory.filters.value, q: id });
-}
-function taskTitle(task: Task) {
-  if ("sha256" in task)
-    return fileTaskLabel(task.action) + " · " + formatBytes(task.size);
-  switch (task.action) {
-    case "docker.compose":
-      return composeTitle(task);
-    case "docker.container":
-      return dockerTitle(task);
-    case "service.control":
-      return actionLabels[task.operation] + " · " + task.unit;
-    case "process.signal":
-      return (
-        (task.signal === "Term" ? "请求结束" : "强制结束") +
-        " · PID " +
-        task.pid
-      );
-    case "exec":
-      return task.argv.join(" ");
-  }
+  if (!detailDevice.value || !hasPermission(user.value, "audit.read")) return;
+  openDevice(detailDevice.value.id, "activity");
+  initialAuditQuery.value = id;
 }
 async function selectTask(id: string, quiet = false) {
   const generation = ++taskGeneration;
@@ -1178,6 +1201,11 @@ function navigateTo(route: AppRoute, replace = false) {
     if (window.location.hash !== current)
       window.history.replaceState(null, "", current);
     return;
+  }
+  mobileNavOpen.value = false;
+  if (route.deviceId !== detailDeviceId.value || route.tab !== "activity") {
+    commandHistoryJump.value = 0;
+    initialAuditQuery.value = undefined;
   }
   alertId.value = route.view === "alerts" ? route.alertId : undefined;
   alertHint.value = undefined;
@@ -1285,11 +1313,9 @@ async function revoke(device: Device) {
 function handleDeviceAction(kind: string, device: Device) {
   switch (kind) {
     case "command-history":
-      commandHistoryJump.value = {
-        id: device.id,
-        seq: commandHistoryJump.value.seq + 1,
-      };
       openDevice(device.id, "activity");
+      initialAuditQuery.value = undefined;
+      commandHistoryJump.value++;
       break;
     case "terminal":
       terminalTarget.value = {
@@ -1469,7 +1495,7 @@ onBeforeUnmount(() => {
     v-else
     class="app-shell"
     :class="{
-      'sidebar-collapsed': effectiveSidebarCollapsed,
+      'sidebar-collapsed': !narrow && effectiveSidebarCollapsed,
       'mobile-nav-open': mobileNavOpen,
     }"
   >
@@ -1487,7 +1513,17 @@ onBeforeUnmount(() => {
     />
     <aside class="sidebar">
       <div class="sidebar-header">
-        <div class="brand">
+        <button
+          v-if="deviceMode"
+          type="button"
+          class="device-back"
+          aria-label="← 返回设备列表"
+          title="← 返回设备列表"
+          @click="switchView('devices')"
+        >
+          ← <span class="nav-text">返回设备列表</span>
+        </button>
+        <div v-else class="brand">
           <span class="brand-mark">f<span>•</span></span
           ><span>Farhelm<small>遥舵控制台</small></span>
         </div>
@@ -1496,19 +1532,56 @@ onBeforeUnmount(() => {
           type="button"
           :aria-label="effectiveSidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
           :title="effectiveSidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
-          @click="sidebarCollapsed = !sidebarCollapsed"
+          @click="effectiveSidebarCollapsed = !effectiveSidebarCollapsed"
         >
           <AppIcon name="panel-left" :size="16" />
         </button>
       </div>
-      <div class="sidebar-scroll">
-        <nav aria-label="主导航">
+      <DeviceContext
+        v-if="deviceMode && detailDevice && !mobileControls"
+        :key="detailDevice.id"
+        :device="detailDevice"
+        @select="switchDevice"
+      />
+      <div
+        :key="'pages-' + detailDevice?.id"
+        ref="sidebarScroll"
+        class="sidebar-scroll"
+      >
+        <nav
+          v-if="deviceMode && detailDevice"
+          class="device-pages"
+          aria-label="设备页面"
+        >
+          <div
+            v-for="group in deviceGroups"
+            :key="group.label"
+            class="nav-group"
+          >
+            <div class="nav-label">{{ group.label }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.label"
+              type="button"
+              :class="{ active: activePage === item.id }"
+              :aria-current="activePage === item.id ? 'page' : undefined"
+              :title="item.label"
+              @click="openDevice(detailDevice.id, item.id)"
+            >
+              <span class="nav-icon" aria-hidden="true"
+                ><AppIcon :name="item.icon" :size="17"
+              /></span>
+              <span class="nav-text">{{ item.label }}</span>
+            </button>
+          </div>
+        </nav>
+        <nav v-else aria-label="主导航">
           <div
             v-for="group in navigationGroups"
             :key="group.id"
             class="nav-group"
           >
-            <div class="nav-label">{{ group.label }}</div>
+            <div v-if="group.label" class="nav-label">{{ group.label }}</div>
             <button
               v-for="item in group.items"
               :key="item.id"
@@ -1519,7 +1592,11 @@ onBeforeUnmount(() => {
             >
               <span class="nav-icon" aria-hidden="true"
                 ><AppIcon :name="item.icon" :size="17" /></span
-              ><span class="nav-text">{{ item.label }}</span
+              ><span class="nav-text"
+                >{{ item.label
+                }}<template v-if="item.id === 'api'">
+                  · API Token</template
+                ></span
               ><span
                 v-if="item.id === 'tasks' && tasksReady && activeCount"
                 class="nav-count"
@@ -1643,14 +1720,12 @@ onBeforeUnmount(() => {
             "
             class="button secondary small"
             :disabled="refreshing"
+            :title="detailDeviceId ? '刷新设备状态' : undefined"
             @click="refresh()"
           >
             <AppIcon name="refresh" :size="14" />
             <template v-if="refreshing">刷新中…</template>
-            <template v-else
-              ><span class="sr-only">↻ </span
-              >{{ detailDeviceId ? "刷新设备状态" : "刷新" }}</template
-            >
+            <template v-else><span class="sr-only">↻ </span>刷新</template>
           </button>
           <div class="heading-actions">
             <button
@@ -1945,10 +2020,17 @@ onBeforeUnmount(() => {
           @audit="serviceAudit"
           :user="user"
           :ready="currentReady"
-          @close="switchView('devices')"
           @changed="refresh"
         >
           <template #status>
+            <button
+              v-if="!detailTab && hasPermission(user, 'audit.read')"
+              type="button"
+              class="text-button small"
+              @click="switchView('audit')"
+            >
+              全局操作审计
+            </button>
             <DeviceAlertCount
               v-if="
                 !detailDevice.revoked_at &&
@@ -1968,24 +2050,13 @@ onBeforeUnmount(() => {
               @open="handleDeviceAction('health', detailDevice)"
             />
           </template>
-          <template #switcher>
-            <DevicePicker
-              class="device-switcher"
-              label="其他设备"
-              :current-device-id="detailDevice.id"
-              :model-value="[detailDevice.id]"
-              :multiple="false"
-              :show-selection-summary="false"
-              @update:model-value="
-                (ids) =>
-                  ids[0] &&
-                  navigateTo({
-                    view: 'devices',
-                    deviceId: ids[0],
-                    tab: detailTab,
-                    section: routeSection,
-                  })
-              "
+          <template #mobile-controls>
+            <DeviceContext
+              v-if="mobileControls"
+              compact
+              :device="detailDevice"
+              @back="switchView('devices')"
+              @select="switchDevice"
             />
           </template>
           <template #actions="{ network }">
@@ -2022,16 +2093,15 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <template #activity>
-            <DeviceCommandHistory
-              v-if="hasPermission(user, 'recordings.read')"
+            <DeviceActivityPanel
               :key="detailDevice.id + authorizationKey"
+              :user="user"
               :device-id="detailDevice.id"
               :device-name="detailDevice.name"
-              :jump-key="
-                commandHistoryJump.id === detailDevice.id
-                  ? commandHistoryJump.seq
-                  : 0
-              "
+              :jump-key="commandHistoryJump"
+              :initial-tab="initialAuditQuery ? 'audit' : undefined"
+              :initial-audit-query="initialAuditQuery"
+              @task="selectTask($event)"
               @replay="
                 (session, seq) => {
                   terminalTarget = {
@@ -3143,11 +3213,6 @@ onBeforeUnmount(() => {
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
-.device-switcher.device-picker {
-  width: auto;
-  max-width: 100%;
-  margin-left: auto;
-}
 @media (min-width: 801px) {
   .device-table th,
   .device-table td {
@@ -3262,7 +3327,7 @@ onBeforeUnmount(() => {
     display: block;
     margin-bottom: 4px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .audit-table :deep(.audit-details) {
     min-width: 0;
@@ -3289,7 +3354,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .device-table .device-name small {
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mobile-device-selection {
   display: none;

@@ -242,7 +242,7 @@ async function collect() {
 }
 .summary {
   min-width: 150px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   display: grid;
   gap: 4px;
 }
@@ -267,7 +267,7 @@ async function collect() {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--teal);
+  background: var(--accent);
 }
 .mini:nth-child(2) i,
 .reading:nth-child(2) i {
@@ -284,7 +284,7 @@ async function collect() {
 .speeds,
 .summary small {
   color: #586d7e;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .resources {
   min-width: 0;
@@ -309,7 +309,7 @@ async function collect() {
   color: #607486;
 }
 .source.live {
-  color: var(--teal);
+  color: var(--accent);
 }
 .source.live::before {
   content: "";
@@ -352,7 +352,7 @@ async function collect() {
   font-size: 13px;
 }
 .direction span {
-  color: var(--teal);
+  color: var(--accent);
 }
 .direction b {
   font-weight: 600;

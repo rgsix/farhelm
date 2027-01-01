@@ -345,9 +345,9 @@ it("routes Docker under runtime and enforces read permission, device scope and r
     global: { stubs: { Teleport: true } },
   });
   const pages = () =>
-    wrapper.findAll(".detail-subnav-item").map((b) => b.text());
+    wrapper.findAll(".detail-mobile-select option").map((b) => b.text());
   expect(pages()[pages().indexOf("服务") + 1]).toBe("Docker");
-  await click("Docker");
+  await wrapper.get(".detail-mobile-select").setValue("docker");
   expect(wrapper.emitted("navigate")).toEqual([["docker"]]);
   for (const account of [
     { ...reader, permissions: ["devices.read"] },

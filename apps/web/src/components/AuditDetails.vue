@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { AuditEntry } from "../api/types";
 import { auditFields, auditSummary, mappingClient } from "../audit";
-defineProps<{ entry: AuditEntry }>();
+withDefaults(defineProps<{ entry: AuditEntry; showRaw?: boolean }>(), {
+  showRaw: true,
+});
 </script>
 <template>
   <details class="audit-details">
@@ -51,7 +53,7 @@ defineProps<{ entry: AuditEntry }>();
         <dd>{{ entry.context.user_agent }}</dd></template
       >
     </dl>
-    <details>
+    <details v-if="showRaw">
       <summary class="text-button">原始记录 JSON</summary>
       <pre>{{ JSON.stringify(entry, null, 2) }}</pre>
     </details>
@@ -89,6 +91,6 @@ pre {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 </style>

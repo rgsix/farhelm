@@ -246,7 +246,11 @@ describe("login and real-data-only console", () => {
     expect(wrapper.text()).toContain("还没有已授权设备");
     expect(wrapper.findComponent(ExecForm).exists()).toBe(false);
     expect(wrapper.find(".heading-actions").text()).not.toContain("执行命令");
-    expect(wrapper.find("nav").text()).not.toContain("系统设置");
+    expect(wrapper.findAll(".sidebar")).toHaveLength(1);
+    const platform = wrapper.get('.sidebar nav[aria-label="主导航"]');
+    expect(platform.get('[aria-current="page"]').text()).toBe("设备总览");
+    expect(platform.text()).not.toContain("系统设置");
+    expect(wrapper.find('nav[aria-label="设备页面"]').exists()).toBe(false);
     expect(localStorage.length).toBe(0);
     wrapper.unmount();
   });

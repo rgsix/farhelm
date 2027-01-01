@@ -580,10 +580,10 @@ onBeforeUnmount(() => {
 }
 summary {
   cursor: pointer;
-  color: var(--teal);
+  color: var(--accent);
 }
 .tools [aria-pressed="true"] {
-  background: var(--teal);
+  background: var(--accent);
   color: white;
 }
 .tools input,
@@ -594,7 +594,7 @@ summary {
 .tools input[type="range"] {
   flex: 1;
   min-width: 130px;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
 }
 .readout {
   position: sticky;
@@ -638,7 +638,7 @@ small {
   color: var(--muted);
 }
 .traffic {
-  color: var(--teal);
+  color: var(--accent);
   font-weight: 600;
 }
 @media (max-width: 600px) {
@@ -678,7 +678,7 @@ small {
     display: block;
     content: attr(data-label);
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .trends {
     padding: 12px;

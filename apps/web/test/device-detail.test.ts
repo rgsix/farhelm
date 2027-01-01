@@ -151,7 +151,7 @@ it("opens from cache without polling and requests a fresh sample on a manual cli
   expect(request).toHaveBeenCalledTimes(2);
   wrapper.unmount();
 });
-it("collects once when opened without cached data, saves only an explicit schedule and supports returning to the list", async () => {
+it("collects once when opened without cached data, saves only an explicit schedule", async () => {
   const request = vi
     .spyOn(api, "request")
     .mockResolvedValueOnce({
@@ -180,8 +180,7 @@ it("collects once when opened without cached data, saves only an explicit schedu
     method: "PUT",
     body: { v: 1, revision: 0, interval_hours: 8 },
   });
-  await wrapper.findAll("button")[0]!.trigger("click");
-  expect(wrapper.emitted("close")).toHaveLength(1);
+
   wrapper.unmount();
 });
 it("shows stale values and the failure reason without giving read-only users schedule controls", async () => {
@@ -283,5 +282,32 @@ it("keeps the rules page active after consuming the service to monitor", async (
   await flushPromises();
   expect(alerts.props("service")).toBe("");
   expect(alerts.props("section")).toBe("rules");
+  wrapper.unmount();
+});
+
+it("uses the full detail area and shares activity visibility between mobile navigation and overview shortcuts", async () => {
+  vi.spyOn(api, "request").mockResolvedValue(data);
+  const wrapper = mount(DeviceDetail, { props: { user, device } });
+  await flushPromises();
+  expect(wrapper.classes()).toContain("device-detail");
+  expect(wrapper.find(".detail-sidebar").exists()).toBe(false);
+  expect(wrapper.find('nav[aria-label="设备页面"]').exists()).toBe(false);
+  for (const permission of [
+    "audit.read",
+    "tasks.read",
+    "recordings.read",
+  ] as const) {
+    await wrapper.setProps({
+      user: { ...user, permissions: ["devices.read", permission] },
+    });
+    expect(wrapper.get('option[value="activity"]').text()).toBe("活动与审计");
+    await wrapper.get(".quick-link-row").trigger("click");
+    expect(wrapper.emitted("navigate")?.at(-1)).toEqual(["activity"]);
+  }
+  await wrapper.setProps({ user: { ...user, permissions: ["devices.read"] } });
+  expect(wrapper.find('option[value="activity"]').exists()).toBe(false);
+  expect(wrapper.find(".quick-links-card").exists()).toBe(false);
+  await wrapper.setProps({ tab: "activity" });
+  expect(wrapper.text()).toContain("当前设备或账号不支持查看此页面");
   wrapper.unmount();
 });
