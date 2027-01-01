@@ -38,7 +38,7 @@ const errors: Record<string, string> = {
     "纯 SSH 设备仅显示已有快照。接入 Agent 后可查看完整 NTP 和 Swap 明细，仍可生成配置命令。",
   AGENT_OFFLINE: "Agent 离线，请在重新连接后刷新。",
   HOST_CONFIG_AGENT_UPDATE_REQUIRED:
-    "当前 Agent 版本较旧。升级 Agent 后可查看完整 NTP 和 Swap 明细，仍可生成配置命令。",
+    "当前连接未提供完整 NTP 和 Swap 明细。下方仅展示已有快照，仍可生成配置命令。",
   HOST_CONFIG_BUSY: "主机配置正在采集，请稍后刷新。",
   HOST_CONFIG_TIMEOUT: "读取主机配置超时，请稍后重试。",
   INVALID_HOST_CONFIG_DATA: "主机配置数据异常，请检查 Agent 版本。",

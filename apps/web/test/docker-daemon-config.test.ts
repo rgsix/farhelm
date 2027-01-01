@@ -122,7 +122,7 @@ it("synchronizes both editors, preserving nested and unsupported keys, and emits
     wrapper.get<HTMLTextAreaElement>("textarea[readonly]").element.value,
   ).toContain("systemctl reload docker");
   expect(wrapper.text()).toContain(
-    "已启用抗断连保护：通过认证开始执行后，即使误关网页或断网，配置也会在服务器后台完整跑完。",
+    "已启用抗断连保护。认证通过后命令在后台运行，断开连接后请核对日志与实际结果。",
   );
   await wrapper.get('[aria-label="应用方式"]').setValue("restart");
   expect(wrapper.text()).toContain("会短暂中断");
@@ -198,7 +198,7 @@ it("locks invalid existing JSON and translates an outdated agent", async () => {
   expect(button("生成应用命令")).toBeUndefined();
   expect(
     dockerError(new ApiError("", 409, "DOCKER_CONFIG_AGENT_UPDATE_REQUIRED")),
-  ).toContain("升级 Agent");
+  ).toContain("未提供守护进程配置读取能力");
 });
 it("rejects invalid paths, credentials, sizes and no-op edits", () => {
   for (const path of [

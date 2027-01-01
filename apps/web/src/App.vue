@@ -1526,7 +1526,10 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="refresh" :size="14" />
             <template v-if="refreshing">刷新中…</template>
-            <template v-else><span class="sr-only">↻ </span>刷新</template>
+            <template v-else
+              ><span class="sr-only">↻ </span
+              >{{ detailDeviceId ? "刷新设备状态" : "刷新" }}</template
+            >
           </button>
           <div class="heading-actions">
             <button

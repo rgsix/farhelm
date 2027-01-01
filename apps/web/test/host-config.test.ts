@@ -248,6 +248,53 @@ it.each(["HOST_CONFIG_AGENT_REQUIRED", "HOST_CONFIG_AGENT_UPDATE_REQUIRED"])(
     );
   },
 );
+it.each(["0.3.9", "0.3.10"])(
+  "checks compatible upgrade offers and keeps unknown settings distinct from defaults (%s)",
+  async (version) => {
+    const get = vi
+      .spyOn(api, "request")
+      .mockRejectedValueOnce(
+        new ApiError("missing", 409, "HOST_CONFIG_AGENT_UPDATE_REQUIRED"),
+      )
+      .mockResolvedValueOnce({
+        devices: [
+          {
+            device_id: "one",
+            supported: true,
+            version: "0.3.9",
+            arch: "aarch64",
+            sha256: "old",
+          },
+        ],
+        jobs: [],
+        releases: [
+          { version, arch: "aarch64", sha256: "new" },
+          { version: "1.0.0", arch: "x86_64", sha256: "x" },
+        ],
+      });
+    wrapper = mount(HostConfigPanel, {
+      props: { user, device },
+      global: { stubs: { teleport: true } },
+    });
+    await flushPromises();
+    expect(get).toHaveBeenCalledWith("/agent-upgrades");
+    expect(wrapper.text()).not.toContain("版本较旧");
+    expect(wrapper.find('a[href="#/upgrades"]').exists()).toBe(
+      version === "0.3.10",
+    );
+    await button("设置时区").trigger("click");
+    expect(
+      wrapper.get<HTMLInputElement>("[list=host-timezones]").element.value,
+    ).toBe("");
+    expect(button("复制命令").element.disabled).toBe(true);
+    await button("关闭").trigger("click");
+    await button("配置 Swap").trigger("click");
+    expect(
+      wrapper.get<HTMLInputElement>("[type=checkbox]").element.checked,
+    ).toBe(false);
+    expect(wrapper.text()).toContain("建议值");
+  },
+);
 it("translates agent and payload errors", () => {
   for (const code of [
     "AGENT_OFFLINE",

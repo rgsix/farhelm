@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { api } from "../api/client";
+import { formatTime } from "../model";
+import { availableUpgrade, type UpgradeSnapshot } from "../agent-upgrades";
+import { api, ApiError } from "../api/client";
 import type { Device, User } from "../api/types";
 import { canOpenTerminal, type ConfigCommand } from "../config-command";
 import { diskBytes, diskPercent } from "../disk";
@@ -25,6 +27,7 @@ const emit = defineEmits<{ terminal: [command: ConfigCommand] }>();
 const config = ref<HostConfigResponse>();
 const busy = ref(false);
 const error = ref("");
+const upgrade = ref<string>();
 const now = ref(Date.now());
 const received = ref(0);
 let timer: ReturnType<typeof setInterval>;
@@ -39,6 +42,7 @@ watch(
     let current = true;
     onCleanup(() => (current = false));
     config.value = undefined;
+    upgrade.value = undefined;
     busy.value = true;
     error.value = "";
     try {
@@ -49,12 +53,31 @@ watch(
       now.value = received.value = Date.now();
       config.value = response;
     } catch (e) {
-      if (current) error.value = hostConfigError(e);
+      if (!current) return;
+      error.value = hostConfigError(e);
+      if (
+        e instanceof ApiError &&
+        e.code === "HOST_CONFIG_AGENT_UPDATE_REQUIRED" &&
+        props.user.role === "admin" &&
+        !props.user.api_token_id
+      ) {
+        void api
+          .request<UpgradeSnapshot>("/agent-upgrades")
+          .then((data) => {
+            if (current) upgrade.value = availableUpgrade(data, id) ?? "";
+          })
+          .catch(() => {
+            /* An unavailable catalog says nothing about upgrade eligibility. */
+          });
+      }
     } finally {
       if (current) busy.value = false;
     }
   },
   { immediate: true },
+);
+const missing = computed(() =>
+  busy.value ? "读取中…" : config.value ? "未上报" : "未获取",
 );
 const hostname = computed(
   () => config.value?.hostname.current ?? props.device.host?.system?.hostname,
@@ -64,7 +87,7 @@ const drift = computed(() =>
   time.value ? time.value.server_time_ms - received.value : 0,
 );
 const serverTime = computed(() => {
-  if (!time.value) return "—";
+  if (!time.value) return missing.value;
   const local = new Date(
     now.value + drift.value + time.value.utc_offset_seconds * 1000,
   );
@@ -72,7 +95,7 @@ const serverTime = computed(() => {
   return local.toISOString().slice(0, 19).replace("T", " ");
 });
 const offset = computed(() => {
-  if (!time.value) return "—";
+  if (!time.value) return missing.value;
   const seconds = time.value.utc_offset_seconds;
   const pad = (v: number) => String(Math.floor(v)).padStart(2, "0");
   return `UTC${seconds < 0 ? "−" : "+"}${pad(Math.abs(seconds) / 3600)}:${pad((Math.abs(seconds) % 3600) / 60)}`;
@@ -96,7 +119,7 @@ const percent = computed(() =>
     ? diskPercent(used.value, total.value)
     : "0.0",
 );
-const bytes = (n?: number | null) => (n == null ? "—" : diskBytes(n));
+const bytes = (n?: number | null) => (n == null ? missing.value : diskBytes(n));
 const titles = {
   hostname: "修改主机名",
   timezone: "设置时区",
@@ -118,10 +141,15 @@ const options = ref(defaults());
 const confirmed = ref(false);
 function open(kind: keyof typeof titles, selected?: SwapEntry) {
   name.value = hostname.value ?? "";
-  zone.value = time.value?.timezone ?? "Asia/Shanghai";
+  zone.value = time.value?.timezone ?? "";
   entry.value = selected;
   options.value = defaults();
-  if (selected) options.value.path = selected.filename;
+  if (!swap.value) options.value.persist = false;
+  if (selected) {
+    options.value.path = selected.filename;
+    options.value.size = Math.ceil(selected.size_bytes / 1048576);
+    options.value.unit = "MB";
+  }
   confirmed.value = false;
   dialog.value = kind;
 }
@@ -163,6 +191,7 @@ const preview = computed(() => {
         command = hostnameCommand(name.value);
         break;
       case "timezone":
+        if (!zone.value) return { command: "" };
         command = timezoneCommand(zone.value);
         break;
       case "sync":
@@ -191,10 +220,28 @@ const preview = computed(() => {
         :disabled="busy"
         @click="revision++"
       >
-        <AppIcon name="refresh" :size="14" />{{ busy ? "读取中…" : "刷新" }}
+        <AppIcon name="refresh" :size="14" />{{
+          busy ? "读取中…" : "重新读取配置"
+        }}
       </button>
     </div>
-    <p v-if="error" role="status" class="notice-bar warn">{{ error }}</p>
+    <div class="field-hint">
+      <span v-if="device.agent_version"
+        >Agent {{ device.agent_version }} ·
+      </span>
+      <span v-if="config">配置读取于 {{ formatTime(received) }}</span>
+      <span v-else-if="device.host?.checked_at"
+        >资源快照 {{ formatTime(device.host.checked_at) }}</span
+      >
+      <span v-else>{{ busy ? "正在读取配置" : "暂无采集时间" }}</span>
+    </div>
+    <div v-if="error" role="status" class="notice-bar warn">
+      {{ error }}
+      <a v-if="upgrade && user.role === 'admin'" href="#/upgrades"
+        >查看可用升级 v{{ upgrade }}</a
+      >
+      <span v-else-if="upgrade === ''">暂无可用的更高版本。</span>
+    </div>
     <section class="panel card">
       <header class="row-actions">
         <h3>主机名</h3>
@@ -205,11 +252,11 @@ const preview = computed(() => {
       <dl>
         <div>
           <dt>当前主机名</dt>
-          <dd>{{ hostname || "—" }}</dd>
+          <dd>{{ hostname || missing }}</dd>
         </div>
         <div>
           <dt>静态主机名</dt>
-          <dd>{{ config?.hostname.static_name || "—" }}</dd>
+          <dd>{{ config?.hostname.static_name || missing }}</dd>
         </div>
       </dl>
     </section>
@@ -226,7 +273,7 @@ const preview = computed(() => {
       <dl>
         <div>
           <dt>当前时区</dt>
-          <dd>{{ time?.timezone || "—" }}</dd>
+          <dd>{{ time?.timezone || missing }}</dd>
         </div>
         <div>
           <dt>服务器本地时间</dt>
@@ -251,7 +298,7 @@ const preview = computed(() => {
               }"
               >{{
                 time?.ntp_synchronized == null
-                  ? "未知"
+                  ? missing
                   : time.ntp_synchronized
                     ? "已同步"
                     : "未同步"
@@ -268,11 +315,11 @@ const preview = computed(() => {
         </div>
         <div>
           <dt>NTP 服务</dt>
-          <dd>{{ time?.ntp_service ?? "—" }}</dd>
+          <dd>{{ time?.ntp_service ?? missing }}</dd>
         </div>
         <div>
           <dt>NTP 服务器</dt>
-          <dd>{{ time?.ntp_servers.join("、") || "—" }}</dd>
+          <dd>{{ time?.ntp_servers.join("、") || missing }}</dd>
         </div>
       </dl>
     </section>
@@ -306,7 +353,8 @@ const preview = computed(() => {
         {{ total ? percent + "%" : "未启用" }}
       </div>
       <div class="row-actions">
-        vm.swappiness <strong>{{ swap?.swappiness ?? "—" }}</strong> 根分区可用
+        vm.swappiness
+        <strong>{{ swap?.swappiness ?? missing }}</strong> 根分区可用
         <strong>{{ bytes(swap?.root_available_bytes) }}</strong>
       </div>
       <div v-if="swap?.entries.length" class="scroll">
@@ -358,13 +406,25 @@ const preview = computed(() => {
       @close="dialog = undefined"
       @terminal="emit('terminal', $event)"
     >
+      <p class="field-hint">
+        目标设备 <strong>{{ device.name }}</strong> ·
+        仅预览命令，打开终端并确认后才会执行。
+      </p>
+      <p v-if="dialog === 'swap' && !swap" class="notice-bar warn">
+        未获取 Swap
+        文件和根分区可用空间。路径与大小为建议值，请核对已有文件及可用空间。
+      </p>
+      <p v-if="dialog === 'timezone' && !time?.timezone" class="field-hint">
+        未获取当前时区，请选择目标时区。
+      </p>
       <label v-if="dialog === 'hostname'"
         >新主机名<input v-model="name" autocomplete="off" spellcheck="false"
       /></label>
       <label v-else-if="dialog === 'timezone'"
-        >时区（可自定义）<input v-model="zone" list="host-timezones" /><datalist
-          id="host-timezones"
-        >
+        >时区（可自定义）<input
+          v-model="zone"
+          placeholder="请选择或输入目标时区"
+          list="host-timezones" /><datalist id="host-timezones">
           <option v-for="tz in timezones" :key="tz" :value="tz" /></datalist
       ></label>
       <template v-else-if="dialog === 'swap'">

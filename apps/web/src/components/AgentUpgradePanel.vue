@@ -4,30 +4,12 @@ import { api, ApiError } from "../api/client";
 import type { ManagedDeviceGroup } from "../api/types";
 import AgentReleasePanel from "./AgentReleasePanel.vue";
 import { formatTime } from "../model";
-type Release = { arch: string; version: string; sha256: string; size: number };
-type Device = {
-  device_id: string;
-  name: string;
-  version: string | null;
-  arch: string | null;
-  sha256: string | null;
-  supported: boolean;
-  online: boolean;
-};
-type Job = {
-  id: string;
-  batch_id: string;
-  device_id: string;
-  arch: string;
-  sha256: string;
-  size: number;
-  version: string;
-  status: string;
-  reason: string | null;
-  created_at: number;
-  updated_at: number;
-};
-type Snapshot = { releases: Release[]; devices: Device[]; jobs: Job[] };
+import {
+  activeUpgrade,
+  newestFirst,
+  type UpgradeDevice as Device,
+  type UpgradeSnapshot as Snapshot,
+} from "../agent-upgrades";
 type Request = {
   v: 1;
   request_id: string;
@@ -49,7 +31,6 @@ const data = ref<Snapshot>({ releases: [], devices: [], jobs: [] }),
 let disposed = false,
   releasesChangedWhileLoading = false,
   timer: ReturnType<typeof setTimeout> | undefined;
-const complete = (status: string) => ["SUCCEEDED", "FAILED"].includes(status);
 const labels: Record<string, string> = {
   QUEUED: "等待上线 / 排队",
   DOWNLOADING: "下载并校验",
@@ -70,12 +51,7 @@ const reasons: Record<string, string> = {
   RESULT_UNCONFIRMED: "尚未收到确切结果，请等待设备回报，勿重复发起",
 };
 const versions = computed(() =>
-  [...new Set(data.value.releases.map((r) => r.version))].sort((a, b) => {
-    const x = a.split(".").map(Number),
-      y = b.split(".").map(Number);
-    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i]! - x[i]!;
-    return 0;
-  }),
+  [...new Set(data.value.releases.map((r) => r.version))].sort(newestFirst),
 );
 const targetReleases = computed(() =>
   data.value.releases.filter((r) => r.version === selectedVersion.value),
@@ -85,15 +61,15 @@ const target = (device: Device) =>
 watch(selectedVersion, () => {
   selected.value = [];
 });
-const active = (id: string) =>
-  data.value.jobs.find((j) => j.device_id === id && !complete(j.status));
+const active = (id: string) => activeUpgrade(data.value, id);
 const downgrade = (d: Device) => {
-  const next = target(d)?.version.split(".").map(Number);
-  const current = d.version?.split(".").map(Number);
-  if (!next || !current || current.length !== 3) return false;
-  for (let i = 0; i < 3; i++)
-    if (next[i] !== current[i]) return next[i]! < current[i]!;
-  return false;
+  const release = target(d);
+  return !!(
+    release &&
+    d.version &&
+    d.version.split(".").length === 3 &&
+    newestFirst(release.version, d.version) > 0
+  );
 };
 const eligible = (d: Device) =>
   d.supported &&

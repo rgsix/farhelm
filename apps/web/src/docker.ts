@@ -115,7 +115,7 @@ export const environmentHints = {
 export const sshHint = "纯 SSH 设备不支持 Docker 管理，请先接入 Agent。";
 const errors: Record<string, string> = {
   DOCKER_CONFIG_AGENT_UPDATE_REQUIRED:
-    "当前 Agent 不支持读取守护进程配置，请升级 Agent。",
+    "当前连接未提供守护进程配置读取能力。请检查 Agent 支持的功能。",
   DOCKER_CONFIG_PERMISSION_DENIED:
     "Agent 无读取权限，请检查配置文件和目录权限。",
   DOCKER_CONFIG_TOO_LARGE: "配置文件超过 64 KiB，请在终端手动检查。",
@@ -126,7 +126,7 @@ const errors: Record<string, string> = {
   DOCKER_CONFIG_READ_FAILED: "读取守护进程配置失败，请检查路径和权限。",
   DOCKER_AGENT_REQUIRED: sshHint,
   DOCKER_AGENT_UPDATE_REQUIRED:
-    "当前 Agent 不支持此 Docker 操作，请升级 Agent 后重试。",
+    "当前连接不支持此 Docker 操作，请检查 Agent 支持的功能。",
   DOCKER_PERMISSION_DENIED: environmentHints.permission_denied,
   DOCKER_NOT_INSTALLED: environmentHints.not_installed,
   DOCKER_UNREACHABLE: environmentHints.unreachable,
