@@ -38,7 +38,9 @@
               "files.read",
               "files.preview",
               "logs.read",
-              "processes.read"
+              "processes.read",
+              "docker.read",
+              "docker.manage"
             ]
           },
           "label": {
@@ -54,7 +56,7 @@
         },
         "required": ["id", "label", "description"]
       },
-      "maxItems": 20
+      "maxItems": 22
     }
   },
   "required": ["v", "tokens", "permissions"]

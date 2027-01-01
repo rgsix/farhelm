@@ -12,13 +12,16 @@ import {
 } from "./cert-deploy.js";
 import { maximumYaml } from "./compose-config.js";
 import { writeBody } from "./service-policy.js";
-import type { User } from "./types.js";
+import type { Scope, User } from "./types.js";
 import { ApiError, fail, keys, object, str } from "./util.js";
 
 type StatusInfo = Parameters<typeof visibleStatus>[0];
 type Options = Pick<DeployOptions, "store" | "stacks" | "fileSession"> & {
   deployer: ReturnType<typeof certDeployer>;
-  read(req: FastifyRequest, fields: string[]): Record<string, any>;
+  read(
+    req: FastifyRequest,
+    fields: string[],
+  ): { query: Record<string, any>; scope: Scope };
   writeUser(req: FastifyRequest): User;
   defaultRoot(
     req: FastifyRequest,
@@ -229,24 +232,35 @@ export function registerHttpsSites(app: FastifyInstance, d: Options) {
     return row;
   }
   app.get(sites, async (req) => {
-    const query = d.read(req, ["device_id", "cert_id", "q"]),
+    const { query, scope } = d.read(req, ["device_id", "cert_id", "q"]),
       device = str(query.device_id ?? "", 0, 128),
       cert = str(query.cert_id ?? "", 0, 128),
       q = str(query.q ?? "", 0, 256)
         .trim()
         .toLowerCase();
+    if (
+      scope !== "*" &&
+      query.device_id !== undefined &&
+      !scope.includes(device)
+    )
+      fail(403, "DEVICE_SCOPE_DENIED");
+    const allowed = { $scope: scope === "*" ? null : JSON.stringify(scope) };
     const rows = db
       .prepare(
         siteQuery +
           ` WHERE (?='' OR s.device_id=?) AND (?='' OR s.cert_id=?)
+      AND ($scope IS NULL OR s.device_id IN (SELECT value FROM json_each($scope)))
       ORDER BY s.domain,s.device_id`,
       )
-      .all(device, device, cert, cert);
+      .all(allowed, device, device, cert, cert);
     const gateways = db
       .prepare(
-        gatewayQuery + " WHERE (?='' OR g.device_id=?) ORDER BY g.device_id",
+        gatewayQuery +
+          ` WHERE (?='' OR g.device_id=?)
+          AND ($scope IS NULL OR g.device_id IN (SELECT value FROM json_each($scope)))
+          ORDER BY g.device_id`,
       )
-      .all(device, device);
+      .all(allowed, device, device);
     return {
       v: 1,
       items: rows

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
+import { categories } from "./builtin-app-templates.js";
 import type { Permission } from "./permissions.js";
 
 interface Operation {
@@ -7,12 +8,204 @@ interface Operation {
   path: string;
   summary: string;
   permission?: Permission;
+  adminOwner?: boolean;
+  description?: string;
+  query?: Record<string, object>;
   request?: string;
   response?: string;
   history?: "tasks" | "audit" | "sessions";
 }
+const search = { type: "string", maxLength: 256 };
+const deviceId = { type: "string", minLength: 1, maxLength: 128 };
+const docker = "/devices/:id/docker/";
+const stacks = docker + "stacks";
+const stack = stacks + "/:stackId";
+const stackDetail = "docker-stack-response/oneOf/";
+const certRead = {
+  method: "GET",
+  permission: "devices.read",
+  adminOwner: true,
+} as const;
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
+  {
+    method: "GET",
+    path: "/devices/:id/host-config",
+    summary: "读取主机基础配置",
+    permission: "metrics.read",
+    response: "host-config-response",
+    description:
+      "需要 devices.read 和 metrics.read，仅支持授权范围内的在线 Agent 设备。",
+  },
+  ...(
+    [
+      [docker + "environment", "Docker 环境", "docker-response/anyOf/1"],
+      [
+        docker + "containers",
+        "容器列表",
+        "docker-response/anyOf/4",
+        {
+          q: search,
+          state: { type: "string", maxLength: 48 },
+          project: search,
+        },
+      ],
+      [
+        docker + "containers/:containerId",
+        "容器详情",
+        "docker-response/anyOf/2",
+      ],
+      [
+        docker + "containers/:containerId/logs",
+        "容器日志",
+        "docker-response/anyOf/3",
+        {
+          tail: { type: "integer", minimum: 1, maximum: 2000, default: 200 },
+          since: {
+            type: "integer",
+            minimum: 0,
+            maximum: Number.MAX_SAFE_INTEGER,
+            description: "Unix 时间戳（秒）",
+          },
+          timestamps: { type: "boolean", default: false },
+        },
+      ],
+      [docker + "images", "镜像列表", "docker-response/anyOf/5"],
+      [docker + "networks", "Docker 网络", "docker-response/anyOf/6"],
+      [docker + "volumes", "数据卷", "docker-response/anyOf/7"],
+      [
+        docker + "daemon-config",
+        "读取脱敏的 Docker 守护进程配置",
+        "docker-response/anyOf/0",
+      ],
+      [
+        "/docker/stacks",
+        "授权范围内的服务栈",
+        stackDetail + "0",
+        { q: search, device_id: deviceId },
+      ],
+      [stacks, "设备服务栈", stackDetail + "0", { q: search }],
+      [stack, "服务栈详情", stackDetail + "1"],
+      [stack + "/revisions/:rev", "服务栈历史版本", stackDetail + "2"],
+      [
+        "/docker/registries",
+        "私仓列表（限定范围仅可见授权设备当前或历史版本引用的私仓）",
+        "docker-registry-response/oneOf/0",
+      ],
+      [
+        "/docker/templates",
+        "应用模板列表（自定义模板需全部设备范围）",
+        "docker-template-response/oneOf/0",
+        {
+          q: search,
+          category: { enum: categories },
+          source: { enum: ["builtin", "custom"] },
+        },
+      ],
+      [
+        "/docker/templates/:templateId",
+        "模板详情（自定义模板需全部设备范围）",
+        "docker-template-response/oneOf/1",
+      ],
+    ] as const
+  ).map(([path, summary, response, query]): Operation => ({
+    method: "GET",
+    path,
+    summary,
+    response,
+    query,
+    permission: "docker.read",
+    description:
+      "需要 devices.read 和 docker.read，按令牌与所属用户当前设备范围的交集查询。私仓和模板仅支持读取。",
+  })),
+  ...(
+    [
+      [
+        "POST",
+        docker + "containers/:containerId/actions",
+        "启动、停止、重启或删除容器",
+        "docker-action",
+        "command-response",
+      ],
+      [
+        "POST",
+        stacks,
+        "创建并部署服务栈",
+        "docker-stack-request/oneOf/0",
+        stackDetail + "3",
+      ],
+      [
+        "PUT",
+        stack,
+        "更新并部署服务栈",
+        "docker-stack-request/oneOf/1",
+        stackDetail + "3",
+      ],
+      [
+        "POST",
+        stack + "/actions",
+        "部署、拉取重建、重启、停止或卸载服务栈",
+        "docker-stack-request/oneOf/3",
+        stackDetail + "3",
+      ],
+      [
+        "POST",
+        stack + "/rollback",
+        "回滚并部署服务栈",
+        "docker-stack-request/oneOf/2",
+        stackDetail + "3",
+      ],
+    ] as const
+  ).map(([method, path, summary, request, response]): Operation => ({
+    method,
+    path,
+    summary,
+    request,
+    response,
+    permission: "docker.manage",
+    description:
+      "需要 devices.read、docker.read 和 docker.manage，仅限授权设备。必须提供 Idempotency-Key。同一用户以相同键重试相同请求时返回原任务。",
+  })),
+  {
+    ...certRead,
+    path: "/cert-center/certificates",
+    summary: "业务证书列表",
+    response: "cert-center-response/anyOf/3",
+    description:
+      "仅限管理员名下具备 devices.read 的令牌。限定设备范围时仅返回关联部署或站点的证书，部署统计仅含范围内设备。",
+    query: {
+      q: search,
+      status: {
+        enum: [
+          "pending",
+          "valid",
+          "issuing",
+          "renewing",
+          "expiring",
+          "expired",
+          "error",
+        ],
+      },
+      source: { enum: ["manual", "acme_dns"] },
+    },
+  },
+  {
+    ...certRead,
+    path: "/cert-center/certificates/:id",
+    summary: "业务证书详情",
+    response: "cert-center-response/anyOf/4",
+    description:
+      "仅限管理员名下具备 devices.read 的令牌。只返回范围内的部署，范围外证书返回 404 CERT_NOT_FOUND。",
+  },
+  {
+    ...certRead,
+    path: "/cert-center/sites",
+    summary: "HTTPS 站点与网关",
+    response: "cert-center-response/anyOf/6",
+    description:
+      "仅限管理员名下具备 devices.read 的令牌。站点和网关按设备范围过滤，越权指定 device_id 返回 403 DEVICE_SCOPE_DENIED。",
+    query: { device_id: deviceId, cert_id: deviceId, q: search },
+  },
   ...(
     [
       ["/alerts", "当前告警与历史", "alerts"],
@@ -525,21 +718,34 @@ export function openApiDocument() {
     },
   };
   const ref = (name: string) => {
-    if (!schemas[name]) throw Error("Missing API schema: " + name);
+    let target: any = schemas;
+    for (const part of name.split("/")) target = target?.[part];
+    if (!target) throw Error("Missing API schema: " + name);
     return { $ref: "#/components/schemas/" + name };
   };
   const paths: Record<string, any> = {};
+  const pathParams = /:([a-zA-Z_][a-zA-Z0-9_]*)/g;
+  const paramSchemas: Record<string, object> = {
+    stream: { type: "string", enum: ["stdout", "stderr"] },
+    containerId: {
+      type: "string",
+      pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+      maxLength: 255,
+    },
+    stackId: deviceId,
+    templateId: deviceId,
+    rev: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  };
   for (const op of publicOperations) {
-    const path = "/api/v1" + op.path.replace(/:([a-z_]+)/g, "{$1}");
-    const parameters: any[] = [...op.path.matchAll(/:([a-z_]+)/g)].map((m) => ({
+    const path = "/api/v1" + op.path.replace(pathParams, "{$1}");
+    const parameters: any[] = [...op.path.matchAll(pathParams)].map((m) => ({
       name: m[1],
       in: "path",
       required: true,
-      schema:
-        m[1] === "stream"
-          ? { type: "string", enum: ["stdout", "stderr"] }
-          : { type: "string" },
+      schema: paramSchemas[m[1]!] ?? { type: "string" },
     }));
+    for (const [name, schema] of Object.entries(op.query ?? {}))
+      parameters.push({ name, in: "query", schema });
     if (op.permission === "alerts.read") {
       const flag = { type: "integer", enum: [0, 1] },
         positive = { type: "integer", minimum: 1 },
@@ -799,7 +1005,7 @@ export function openApiDocument() {
         in: "query",
         schema: { type: "integer", minimum: 0 },
       });
-    if (op.path === "/commands")
+    if (op.path === "/commands" || op.permission === "docker.manage")
       parameters.push({
         name: "Idempotency-Key",
         in: "header",
@@ -810,7 +1016,8 @@ export function openApiDocument() {
     (paths[path] ??= {})[op.method.toLowerCase()] = {
       summary: op.summary,
       description:
-        op.permission === "alerts.read"
+        op.description ??
+        (op.permission === "alerts.read"
           ? "需要 devices.read、alerts.read 和来源读取权限。history=1 取已结束记录。按事件筛选时同时传 event、from 和 to，时间为左闭右开毫秒区间。仅支持读取。"
           : op.permission === "metrics.read"
             ? "需要 devices.read 和 metrics.read，且在 Token 和所属用户当前设备范围内。仅 current 代表当前 Agent 读数，snapshot 为 SSH 单次快照。"
@@ -822,7 +1029,7 @@ export function openApiDocument() {
                   ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
                   : op.permission
                     ? `需要 ${op.permission}，并受令牌与所属用户当前设备范围约束。查看他人历史另需对应的 read_all 权限。`
-                    : "需要有效身份。",
+                    : "需要有效身份。"),
       parameters,
       ...(op.method !== "GET"
         ? {

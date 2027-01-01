@@ -159,11 +159,11 @@ export function registerAppTemplates(
       store.audit("docker.read", user.id, null, null, { kind: "templates" });
       return { v: 1, items };
     });
-    api.get(base + "/:id", async (req) => {
+    api.get(base + "/:templateId", async (req) => {
       const user = d.account(req, "docker.read");
       rate.check("docker-read:" + user.id, 120);
       keys(object(req.query), []);
-      const id = str(object(req.params).id, 1, 128);
+      const id = str(object(req.params).templateId, 1, 128);
       if (!id.startsWith("builtin:") && !hasGlobalDockerScope(user))
         fail(403, "GLOBAL_SCOPE_REQUIRED");
       const template = find(store, id);

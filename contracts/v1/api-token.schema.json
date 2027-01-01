@@ -48,11 +48,13 @@
           "files.read",
           "files.preview",
           "logs.read",
-          "processes.read"
+          "processes.read",
+          "docker.read",
+          "docker.manage"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 20,
+      "maxItems": 22,
       "minItems": 1
     },
     "device_scope": {

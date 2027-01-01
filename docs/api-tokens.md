@@ -26,6 +26,16 @@
 
 通过 `GET /api/v1/openapi.json` 获取 OpenAPI 3.1 文档，需有效登录会话或 API Token。各接口权限、参数和请求响应定义随服务端发布。账号、系统设置、设备凭据和 Token 管理需要网页登录会话。
 
+## 主机、Docker 与业务证书
+
+以下路径以 `/api/v1` 为前缀。
+
+- `GET /devices/{id}/host-config` 读取在线 Agent 的主机基础配置，需 `devices.read` 和 `metrics.read`。
+- `docker.read` 依赖 `devices.read`，可查看 Docker 环境、容器与日志、镜像、网络、卷、守护进程配置和 Compose 服务栈版本。日志和 Compose YAML 可能包含敏感内容。
+- `docker.manage` 还需 `docker.read`。签发或编辑时缺少依赖返回 `400 TOKEN_PERMISSION_DEPENDENCY`。该权限可以删除容器、部署任意 Compose 配置和卸载数据卷，请限制设备范围。容器操作及服务栈写请求都必须带 1–128 字符的 `Idempotency-Key`。同一账号重试同一请求时沿用原键，换请求需换键。返回的 `task_id` 可用 `tasks.read` 查询执行结果。
+- 私仓和模板只开放 GET。限定设备的 Token 只可查询或引用所选设备服务栈当前或历史版本使用的私仓，只可读取或引用内置模板。自定义模板需全部设备范围。私仓和模板的增删改需要网页登录。
+- **已有管理员 Token 也适用**。具备 `devices.read` 即可读取 `/cert-center/certificates`、`/cert-center/certificates/{id}` 和 `/cert-center/sites`。全部设备范围可见未部署证书。限定范围时，仅显示通过分发目标或站点关联的证书，部署统计、明细、站点和网关只含授权设备。越权查询证书详情返回 404，指定范围外站点设备返回 403。DNS 服务商和证书中心的所有写操作仍需管理员网页登录。
+
 ## 授权和生命周期
 
 - 每枚 Token 固定归属于创建者，不能通过请求体指定或更换所属用户。签发、修改和撤销需要网页登录会话。

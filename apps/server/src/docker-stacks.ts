@@ -12,6 +12,7 @@ import {
   maximumYaml,
 } from "./compose-config.js";
 import { templateOrigin } from "./app-templates.js";
+import type { DockerAuthorization } from "./docker.js";
 import type { User } from "./types.js";
 import {
   canonical,
@@ -26,18 +27,17 @@ import {
 
 export { analyzeComposeWarnings } from "./compose-config.js";
 
-type Options = DockerAccess & {
-  access(
-    req: FastifyRequest,
-    permission: "docker.read" | "docker.manage",
-  ): { id: string; user: User };
-  deviceAuth(req: FastifyRequest): { id: string; token_hash: string };
-  sessionHash(req: FastifyRequest): string;
-  authorized(sessionHash: string, actor: string, device: string): boolean;
-  session(id: string): { tokenHash: string };
-  send(id: string, task: object): boolean;
-  requireScope(user: User, id: string): void;
-};
+type Options = DockerAccess &
+  DockerAuthorization & {
+    access(
+      req: FastifyRequest,
+      permission: "docker.read" | "docker.manage",
+    ): { id: string; user: User };
+    deviceAuth(req: FastifyRequest): { id: string; token_hash: string };
+    session(id: string): { tokenHash: string };
+    send(id: string, task: object): boolean;
+    requireScope(user: User, id: string): void;
+  };
 type Config = {
   compose_yaml: string;
   env_enc: string | null;

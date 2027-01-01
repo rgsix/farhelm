@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -669,6 +670,91 @@ test("API tokens: API document resolves references, Skill archive and actual Pyt
       for (const child of Object.values(value)) refs(child);
     }
     refs(spec.body);
+    const base = "/api/v1/devices/{id}/docker/";
+    const stacks = base + "stacks",
+      stack = stacks + "/{stackId}",
+      catalog = "/api/v1/docker/";
+    const cert = "/api/v1/cert-center/";
+    for (const [method, path, query, request] of [
+      ["get", "/api/v1/devices/{id}/host-config"],
+      ["get", base + "environment"],
+      ["get", base + "containers", ["q", "state", "project"]],
+      ["get", base + "containers/{containerId}"],
+      [
+        "get",
+        base + "containers/{containerId}/logs",
+        ["tail", "since", "timestamps"],
+      ],
+      ["get", base + "images"],
+      ["get", base + "networks"],
+      ["get", base + "volumes"],
+      ["get", base + "daemon-config"],
+      ["get", catalog + "stacks", ["q", "device_id"]],
+      ["get", stacks, ["q"]],
+      ["get", stack],
+      ["get", stack + "/revisions/{rev}"],
+      ["get", catalog + "registries"],
+      ["get", catalog + "templates", ["category", "source", "q"]],
+      ["get", catalog + "templates/{templateId}"],
+      ["post", base + "containers/{containerId}/actions", [], "docker-action"],
+      ["post", stacks, [], "docker-stack-request/oneOf/0"],
+      ["put", stack, [], "docker-stack-request/oneOf/1"],
+      ["post", stack + "/actions", [], "docker-stack-request/oneOf/3"],
+      ["post", stack + "/rollback", [], "docker-stack-request/oneOf/2"],
+      ["get", cert + "certificates", ["q", "status", "source"]],
+      ["get", cert + "certificates/{id}"],
+      ["get", cert + "sites", ["device_id", "cert_id", "q"]],
+    ] as const) {
+      const op = spec.body.paths[path]?.[method];
+      assert.ok(op, method + " " + path);
+      assert.ok(op.responses[200].content["application/json"].schema.$ref);
+      assert.match(op.description, /devices\.read/);
+      assert.ok(
+        op.description.includes(
+          path.startsWith(cert)
+            ? "管理员"
+            : path.endsWith("host-config")
+              ? "metrics.read"
+              : request
+                ? "docker.manage"
+                : "docker.read",
+        ),
+      );
+      const params = (kind: string) =>
+        op.parameters.filter((p: any) => p.in === kind);
+      assert.deepEqual(
+        params("path").map((p: any) => p.name),
+        [...path.matchAll(/{(\w+)}/g)].map((m) => m[1]),
+      );
+      assert.ok(params("path").every((p: any) => p.required));
+      assert.deepEqual(
+        params("query")
+          .map((p: any) => p.name)
+          .sort(),
+        [...(query ?? [])].sort(),
+      );
+      if (request) {
+        assert.equal(
+          op.requestBody.content["application/json"].schema.$ref,
+          "#/components/schemas/" + request,
+        );
+        assert.ok(
+          params("header").some(
+            (p: any) => p.name === "Idempotency-Key" && p.required,
+          ),
+        );
+      }
+    }
+    for (const [path, methods] of Object.entries(spec.body.paths)) {
+      if (
+        path.startsWith(cert) ||
+        path.startsWith(catalog + "templates") ||
+        path.startsWith(catalog + "registries")
+      )
+        assert.deepEqual(Object.keys(methods as object), ["get"]);
+    }
+    assert.equal(spec.body.paths[cert + "dns-providers"], undefined);
+
     assert.equal(spec.body.paths["/settings/platform-status"], undefined);
     assert.equal(
       spec.body.components.schemas["platform-status"].properties.timeline.items
@@ -1670,4 +1756,640 @@ test("network tokens are scoped to explicitly granted inspection without peers o
   } finally {
     await f.close();
   }
+});
+
+const dockerRead = ["devices.read", "docker.read"];
+const dockerManage = [...dockerRead, "docker.manage"];
+const dockerBase = "/devices/one/docker/";
+const stacks = dockerBase + "stacks";
+const action = dockerBase + "containers/demo/actions";
+
+test("Docker token dependencies apply on create and edit and track owner grants", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const grant = await f.create({
+    permissions: dockerManage,
+    device_scope: "*",
+  });
+  const list = (await f.api("GET", "/api-tokens")).body;
+  assertValid("api-tokens-response", list);
+  for (const id of dockerManage)
+    assert.ok(list.permissions.some((p: any) => p.id === id));
+  for (const permissions of [
+    ["devices.read", "docker.manage"],
+    ["docker.read"],
+  ]) {
+    for (const edit of [false, true]) {
+      const r = await f.api(
+        edit ? "PUT" : "POST",
+        edit ? "/api-tokens/" + grant.token.id : "/api-tokens",
+        f.input({ permissions, ...(edit ? { revision: 0 } : {}) }),
+      );
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error, "TOKEN_PERMISSION_DEPENDENCY");
+    }
+  }
+  const get = (url: string) => f.api("GET", url, undefined, grant.secret);
+  assert.equal((await get("/me")).body.role, "ops");
+  const db = f.store.db;
+  db.prepare("DELETE FROM user_roles WHERE user_id=?").run(f.owner.id);
+  db.prepare(
+    "INSERT INTO access_roles(id,name,description,permissions,builtin,created_at,updated_at) VALUES('docker','docker','',?,0,1,1)",
+  ).run(JSON.stringify(dockerManage));
+  db.prepare("INSERT INTO user_roles VALUES(?, 'docker')").run(f.owner.id);
+  db.prepare("UPDATE users SET device_scope=? WHERE id=?").run(
+    '["two"]',
+    f.owner.id,
+  );
+  assert.equal((await get(stacks)).body.error, "DEVICE_SCOPE_DENIED");
+  const other = "/devices/two/docker/stacks";
+  assert.equal((await get(other)).status, 200);
+  db.prepare("UPDATE access_roles SET permissions=? WHERE id='docker'").run(
+    JSON.stringify(dockerRead),
+  );
+  assert.equal(
+    (await f.api("POST", other, { v: 1 }, grant.secret, "deny")).body.error,
+    "PERMISSION_DENIED",
+  );
+  assert.equal(
+    (
+      await f.api(
+        "POST",
+        "/api-tokens",
+        f.input({ permissions: dockerManage, device_scope: ["two"] }),
+      )
+    ).body.error,
+    "TOKEN_PERMISSION_EXCEEDS_OWNER",
+  );
+  db.exec(
+    `UPDATE access_roles SET permissions='["devices.read","docker.manage"]' WHERE id='docker'`,
+  );
+  assert.equal(
+    (await f.api("POST", other, { v: 1 }, grant.secret, "deny")).status,
+    403,
+  );
+  assert.equal((await get(other)).status, 403);
+});
+
+test("certificate and HTTPS reads require a current admin owner and scope deployments, sites and gateways", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const { db } = f.store;
+  const certs = "/cert-center/certificates",
+    sites = "/cert-center/sites",
+    dns = "/cert-center/dns-providers";
+  const shared = randomUUID(),
+    outside = randomUUID(),
+    siteOnly = randomUUID(),
+    unused = randomUUID();
+  for (const [name, id] of Object.entries({
+    shared,
+    outside,
+    siteOnly,
+    unused,
+  }))
+    db.prepare(
+      `INSERT INTO managed_certificates(id,name,source,domains_json,auto_renew,status,created_at,updated_at)
+      VALUES(?,?,'manual','["test.example.com"]',0,'pending',1,1)`,
+    ).run(id, name);
+  for (const device of ["one", "two"]) {
+    const rootId = randomUUID();
+    db.prepare(
+      "INSERT INTO file_roots VALUES(?,?,'TLS','/srv/certs','1:2',NULL,'[]',1)",
+    ).run(rootId, device);
+    db.prepare(
+      "INSERT INTO https_proxy_gateways(device_id,root_id,created_at,updated_at) VALUES(?,?,1,1)",
+    ).run(device, rootId);
+    db.prepare(
+      `INSERT INTO https_proxy_sites(id,device_id,cert_id,domain,upstream,created_at,updated_at)
+      VALUES(?,?,?,'test.example.com','host.docker.internal:8080',1,1)`,
+    ).run(randomUUID(), device, device === "one" ? siteOnly : outside);
+    db.prepare(
+      `INSERT INTO cert_deployments(id,cert_id,device_id,root_id,actor_id,target_dir,reload_kind,last_status,created_at,updated_at)
+      VALUES(?,?,?,?,?,'ssl/site','none',?,1,1)`,
+    ).run(
+      randomUUID(),
+      shared,
+      device,
+      rootId,
+      f.owner.id,
+      device === "one" ? "succeeded" : "failed",
+    );
+  }
+  const limited = (await f.create()).secret,
+    all = (await f.create({ device_scope: "*" })).secret,
+    empty = (await f.create({ device_scope: [] })).secret,
+    missing = (await f.create({ permissions: ["tasks.read"] })).secret;
+  f.store.seedUser({
+    username: "viewer",
+    password,
+    role: "business",
+    deviceScope: "*",
+  });
+  const viewer = (await f.create({}, await f.login("viewer"))).secret;
+  const read = async (path: string, auth = limited) => {
+    const r = await f.api("GET", path, undefined, auth);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertValid("cert-center-response", r.body);
+    return r.body;
+  };
+  const detail = certs + "/" + shared;
+  for (const url of [certs, detail, sites]) {
+    assert.deepEqual(await read(url, all), await read(url, f.admin));
+    for (const [auth, error] of [
+      [viewer, "ADMIN_REQUIRED"],
+      [missing, "PERMISSION_DENIED"],
+    ]) {
+      const r = await f.api("GET", url, undefined, auth);
+      assert.equal(r.status, 403);
+      assert.equal(r.body.error, error);
+    }
+  }
+  assert.equal((await read(certs, all)).items.length, 4);
+  assert.equal((await read(detail, all)).certificate.deployment_count, 2);
+  assert.equal((await read(sites, all)).gateways.length, 2);
+  assert.deepEqual((await read(certs, empty)).items, []);
+  assert.deepEqual(await read(sites, empty), { v: 1, items: [], gateways: [] });
+  const items = (await read(certs + "?source=manual&status=pending")).items;
+  assert.deepEqual(
+    items.map((c: any) => c.id).sort(),
+    [shared, siteOnly].sort(),
+  );
+  assert.equal(items.find((c: any) => c.id === shared).deployment_count, 1);
+  assert.equal(
+    items.find((c: any) => c.id === shared).deployment_status,
+    "succeeded",
+  );
+  const c = (await read(detail)).certificate;
+  assert.equal(c.deployment_count, 1);
+  assert.deepEqual(
+    c.deployments.map((d: any) => d.device_id),
+    ["one"],
+  );
+  assert.deepEqual(
+    (await read(certs + "/" + siteOnly)).certificate.deployments,
+    [],
+  );
+  for (const id of [outside, unused, randomUUID()]) {
+    const r = await f.api("GET", certs + "/" + id, undefined, limited);
+    assert.equal(r.status, 404);
+    assert.equal(r.body.error, "CERT_NOT_FOUND");
+  }
+  const scoped = await read(sites);
+  assert.deepEqual(
+    scoped.items.map((r: any) => r.device_id),
+    ["one"],
+  );
+  assert.deepEqual(
+    scoped.gateways.map((r: any) => r.device_id),
+    ["one"],
+  );
+  assert.deepEqual(
+    await read(sites + "?device_id=one&q=test&cert_id=" + siteOnly),
+    scoped,
+  );
+  const denied = await f.api(
+    "GET",
+    sites + "?device_id=two",
+    undefined,
+    limited,
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, "DEVICE_SCOPE_DENIED");
+  assert.equal((await f.api("GET", dns, undefined, all)).status, 403);
+  const targets = detail + "/deployments",
+    gateway = "/cert-center/gateways/one";
+  for (const [method, urls] of Object.entries({
+    POST: [
+      dns,
+      certs,
+      detail + "/issue",
+      detail + "/deploy",
+      targets,
+      targets + "/x/deploy",
+      sites,
+      gateway + "/sync",
+    ],
+    PUT: [dns + "/x", detail, targets + "/x", sites + "/x", gateway],
+    DELETE: [dns + "/x", detail, targets + "/x", sites + "/x"],
+  }))
+    for (const url of urls) {
+      const r = await f.api(method, url, { v: 1 }, all);
+      assert.equal(r.status, 403, url);
+      assert.equal(r.body.error, "INTERACTIVE_LOGIN_REQUIRED", url);
+    }
+  db.prepare("UPDATE user_roles SET role_id='business' WHERE user_id=?").run(
+    f.owner.id,
+  );
+  assert.equal(
+    (await f.api("GET", certs, undefined, all)).body.error,
+    "ADMIN_REQUIRED",
+  );
+});
+
+function validFixture(name: string) {
+  return JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../contracts/v1/fixtures/valid/" + name + ".json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+}
+
+async function dockerAgent(f: Awaited<ReturnType<typeof fixture>>) {
+  const url = await f.app.listen({ host: "127.0.0.1", port: 0 });
+  const key = token();
+  f.store.db
+    .prepare(
+      "INSERT INTO device_tokens(token_hash,device_id,expires_at,scope) VALUES(?,'one',?,'agent-control-output')",
+    )
+    .run(hash(key), Date.now() + 120000);
+  const authorization = "Bearer " + key;
+  const agent = socket(url.replace("https:", "wss:") + "/agent/ws", {
+    authorization,
+    "x-farhelm-docker-read": "v1",
+    "x-farhelm-docker-manage": "v1",
+    "x-farhelm-docker-compose": "v1",
+    "x-farhelm-docker-config": "v1",
+    "x-farhelm-host-config": "v1",
+  });
+  await once(agent.ws, "open");
+  agent.send("agent.hello", {
+    agent_version: "v1",
+    server_url: url,
+    capabilities: ["agent.address.v1"],
+  });
+  await agent.wait("agent.address.ready");
+  const bundle = (id: string) =>
+    f.app.inject({
+      method: "GET",
+      url: "/api/agent/tasks/" + id + "/docker-bundle",
+      headers: { authorization },
+    });
+  async function finish(id: string, compose: boolean) {
+    let task = await agent.wait("task.assign");
+    while (task.task_id !== id) task = await agent.wait("task.assign");
+    assertValid("task", task);
+    if (task.bundle_sha256) {
+      const res = await bundle(id);
+      assert.equal(res.statusCode, 200);
+      assertValid("docker-bundle", res.json());
+      assert.equal(hash(res.body), task.bundle_sha256);
+      assert.equal((await bundle(id)).statusCode, 410);
+    }
+    const bytes = Buffer.from("ok"),
+      ref = { sha256: hash(bytes), size: bytes.length };
+    if (compose) {
+      const res = await f.app.inject({
+        method: "PUT",
+        url: "/api/agent/tasks/" + id + "/artifacts/" + ref.sha256,
+        headers: { authorization, "content-type": "application/octet-stream" },
+        payload: bytes,
+      });
+      assert.equal(res.statusCode, 200, res.body);
+    }
+    const at = Date.now();
+    const result = {
+      status: "SUCCEEDED",
+      started_at: at,
+      finished_at: at,
+      audit_complete: true,
+      ...(compose
+        ? {
+            exit_code: 0,
+            reason: null,
+            cleanup: "process_group",
+            stdout: ref,
+            stderr: ref,
+          }
+        : { docker_result: "done" }),
+    };
+    for (const [i, kind] of ["accepted", "started", "finished"].entries()) {
+      const event = {
+        task_id: id,
+        event_id: randomUUID(),
+        at,
+        kind,
+        seq: i + 1,
+        payload: kind === "finished" ? result : {},
+      };
+      agent.send("task.event", event);
+      assert.equal((await agent.wait("event.ack")).event_id, event.event_id);
+    }
+    assert.equal(f.store.task(id).status, "SUCCEEDED");
+    return task;
+  }
+  return { ...agent, bundle, finish };
+}
+
+test("host config and Docker queries use scoped tokens and revalidate after Agent replies", async (t) => {
+  const f = await fixture();
+  const agent = await dockerAgent(f);
+  t.after(async () => {
+    agent.ws.terminate();
+    await f.close();
+  });
+  const grant = await f.create({
+    permissions: [...dockerRead, "metrics.read"],
+  });
+  const basic = await f.create();
+  const get = (url: string, auth = grant.secret) =>
+    f.api("GET", url, undefined, auth);
+  const host = "/devices/one/host-config";
+  for (const url of [host, dockerBase + "environment"]) {
+    assert.equal(
+      (await get(url, basic.secret)).body.error,
+      "PERMISSION_DENIED",
+    );
+    assert.equal(
+      (await get(url.replace("/one/", "/two/"))).body.error,
+      "DEVICE_SCOPE_DENIED",
+    );
+  }
+  const pending = get(host);
+  const { request_id } = await agent.wait("server.host_config.read");
+  agent.send("agent.host_config.result", {
+    request_id,
+    data: validFixture("host-config-result").body.data,
+  });
+  assertValid("host-config-response", (await pending).body);
+  const row = {
+    id: "abc123",
+    name: "demo",
+    image: "demo:1",
+    state: "running",
+    status: "Up",
+    created_at: 1,
+    ports: [],
+    compose_project: "api",
+    compose_service: "web",
+    managed: true,
+    health: null,
+  };
+  const { v, device_id, ...environment } = validFixture("docker-response");
+  for (const [path, kind, data] of [
+    ["environment", "environment", environment],
+    [
+      "containers?q=demo&state=running&project=api",
+      "containers",
+      { items: [row] },
+    ],
+    [
+      "containers/demo",
+      "detail",
+      {
+        ...row,
+        mounts: [],
+        networks: [],
+        restart_policy: "always",
+        started_at: null,
+        env: ["PASSWORD=hidden"],
+      },
+    ],
+    [
+      "containers/demo/logs?tail=3&since=1&timestamps=true",
+      "logs",
+      validFixture("docker-result").body.data,
+    ],
+    ["images", "images", { items: [] }],
+    ["volumes", "volumes", { items: [] }],
+    ["networks", "networks", { items: [] }],
+    [
+      "daemon-config",
+      "daemon_config",
+      validFixture("docker-config-result").body.data,
+    ],
+  ] as const) {
+    const pending = get(dockerBase + path);
+    const { request_id, query } = await agent.wait("agent.docker.query");
+    assert.equal(query.kind, kind);
+    agent.send("agent.docker.result", { request_id, data });
+    const r = await pending;
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assertValid("docker-response", r.body);
+    if (kind === "detail") assert.deepEqual(r.body.env, ["PASSWORD=******"]);
+  }
+  const stale = get(dockerBase + "environment");
+  const query = await agent.wait("agent.docker.query");
+  await f.api("POST", "/api-tokens/" + grant.token.id + "/revoke", { v: 1 });
+  agent.send("agent.docker.result", {
+    request_id: query.request_id,
+    data: environment,
+  });
+  assert.equal((await stale).body.error, "API_TOKEN_INVALID");
+});
+
+test("Docker catalog reads and references respect scope, catalog mutations require interactive login", async (t) => {
+  const f = await fixture();
+  const agent = await dockerAgent(f);
+  t.after(async () => {
+    agent.ws.terminate();
+    await f.close();
+  });
+  const limited = await f.create({ permissions: dockerManage }),
+    global = await f.create({ permissions: dockerManage, device_scope: "*" });
+  const registries = "/docker/registries",
+    templates = "/docker/templates";
+  const get = async (path: string, auth = limited.secret) =>
+    (await f.api("GET", path, undefined, auth)).body;
+  const template = (
+    await f.api("POST", templates, {
+      ...validFixture("docker-template-request"),
+      slug: "api-token-demo",
+    })
+  ).body.template;
+  const registry = validFixture("docker-registry");
+  const own = (await f.api("POST", registries, registry)).body.registry;
+  const other = (
+    await f.api("POST", registries, { ...registry, name: "other" })
+  ).body.registry;
+  for (const [device, id] of [
+    ["one", own.id],
+    ["two", other.id],
+  ]) {
+    f.store.db
+      .prepare(
+        `INSERT INTO docker_stacks(id,device_id,name,compose_yaml,registry_ids_json,created_by,created_at,updated_at)
+      VALUES(?,?,'example','services: {}',?,?,1,1)`,
+      )
+      .run(randomUUID(), device, JSON.stringify([id]), f.owner.id);
+  }
+  assert.deepEqual(
+    (await get("/docker/stacks")).items.map((s: any) => s.device_id),
+    ["one"],
+  );
+  assert.equal(
+    (await get("/docker/stacks?device_id=two")).error,
+    "DEVICE_SCOPE_DENIED",
+  );
+  assert.equal((await get(registries, global.secret)).items.length, 2);
+  assert.deepEqual((await get(registries)).items, [own]);
+  const builtin = (await get(templates)).items;
+  assert.ok(
+    builtin.length && builtin.every((x: any) => x.source === "builtin"),
+  );
+  assert.deepEqual(
+    (await get(templates + "/" + builtin[0].id)).template,
+    builtin[0],
+  );
+  assert.deepEqual(
+    (await get(templates + "/" + template.id, global.secret)).template,
+    template,
+  );
+  for (const path of [
+    templates + "?source=custom",
+    templates + "/" + template.id,
+  ])
+    assert.equal((await get(path)).error, "GLOBAL_SCOPE_REQUIRED");
+  const create = validFixture("docker-stack-request");
+  for (const extra of [
+    { registry_ids: [other.id] },
+    { template_id: template.id, template_version: template.version },
+  ]) {
+    const r = await f.api(
+      "POST",
+      stacks,
+      { ...create, ...extra },
+      limited.secret,
+      randomUUID(),
+    );
+    assert.equal(r.status, 403);
+    assert.equal(r.body.error, "GLOBAL_SCOPE_REQUIRED");
+  }
+  for (const [url, id] of [
+    [templates, template.id],
+    [registries, own.id],
+  ]) {
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      const r = await f.api(
+        method,
+        method === "POST" ? url : url + "/" + id,
+        { v: 1 },
+        global.secret,
+        randomUUID(),
+      );
+      assert.equal(r.status, 403);
+      assert.equal(r.body.error, "API_TOKEN_ENDPOINT_DENIED");
+    }
+  }
+});
+
+test("Docker writes require manage and idempotency, audit token identity, deliver and settle Agent tasks", async (t) => {
+  const f = await fixture();
+  const agent = await dockerAgent(f);
+  t.after(async () => {
+    agent.ws.terminate();
+    await f.close();
+  });
+  const grant = await f.create({ permissions: dockerManage }),
+    reader = await f.create({ permissions: dockerRead });
+  const create = validFixture("docker-stack-request");
+  const get = async (path: string) => {
+    const r = await f.api("GET", path, undefined, reader.secret);
+    assert.equal(r.status, 200);
+    assertValid("docker-stack-response", r.body);
+    return r.body;
+  };
+  const checked = new Set<string>();
+  const write = async (path: string, body: object, method = "POST") => {
+    const key = randomUUID(),
+      payload = { v: 1, ...body };
+    if (!checked.has(path)) {
+      const denied = await f.api(method, path, payload, reader.secret, key);
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body.error, "PERMISSION_DENIED");
+      const noKey = await f.api(method, path, payload, grant.secret);
+      assert.equal(noKey.status, 400);
+      assert.equal(noKey.body.error, "INVALID_STRING");
+    }
+    const r = await f.api(method, path, payload, grant.secret, key);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const compose = path !== action;
+    assertValid(compose ? "docker-stack-response" : "command-response", r.body);
+    const id = r.body.task_id;
+    if (!checked.has(path)) {
+      const replay = await f.api(method, path, payload, grant.secret, key);
+      assert.equal(replay.body.task_id, id);
+      checked.add(path);
+    }
+    const audits = f.store.db
+      .prepare(
+        "SELECT actor_id,device_id,request_context FROM audit WHERE task_id=? AND action=?",
+      )
+      .all(id, compose ? "docker.stack.requested" : "docker.requested");
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0]!.actor_id, f.owner.id);
+    assert.equal(audits[0]!.device_id, "one");
+    assert.equal(
+      JSON.parse(String(audits[0]!.request_context)).api_token_id,
+      grant.token.id,
+    );
+    const task = await agent.finish(id, compose);
+    assert.equal(
+      task.operation,
+      "operation" in body ? body.operation : "deploy",
+    );
+    return r.body;
+  };
+  assert.equal(
+    (
+      await f.api(
+        "POST",
+        stacks.replace("one", "two"),
+        create,
+        grant.secret,
+        "bad",
+      )
+    ).body.error,
+    "DEVICE_SCOPE_DENIED",
+  );
+  for (const operation of ["start", "stop", "restart", "remove"])
+    await write(action, { operation });
+  const { stack } = await write(stacks, create),
+    path = stacks + "/" + stack.id;
+  assert.equal((await get(stacks + "?q=orders")).items[0].id, stack.id);
+  assert.equal(
+    (await get("/docker/stacks?device_id=one")).items[0].id,
+    stack.id,
+  );
+  assert.equal((await get(path)).stack.compose_yaml, create.compose_yaml);
+  await write(
+    path,
+    { revision: stack.revision, compose_yaml: "services: {}" },
+    "PUT",
+  );
+  assert.equal(
+    (await get(path + "/revisions/1")).revision.compose_yaml,
+    create.compose_yaml,
+  );
+  for (const operation of ["deploy", "pull_up", "stop", "restart"])
+    await write(path + "/actions", { operation });
+  await write(path + "/rollback", { target_revision: 1 });
+  assert.equal((await get(path)).stack.compose_yaml, create.compose_yaml);
+  await write(path + "/actions", { operation: "down", delete_stack: true });
+  assert.deepEqual((await get(stacks)).items, []);
+  const narrowed = await f.api(
+    "POST",
+    stacks,
+    { ...create, name: "narrowed" },
+    grant.secret,
+    "narrow",
+  );
+  assert.equal(narrowed.status, 200);
+  const edit = (revision: number, device_scope: string[]) =>
+    f.api(
+      "PUT",
+      "/api-tokens/" + grant.token.id,
+      f.input({ revision, device_scope, permissions: dockerManage }),
+    );
+  assert.equal((await edit(0, ["two"])).status, 200);
+  assert.equal((await agent.bundle(narrowed.body.task_id)).statusCode, 410);
+  assert.equal((await edit(1, ["one"])).status, 200);
+  const pending = await f.api("POST", stacks, create, grant.secret, "pending");
+  assert.equal(pending.status, 200);
+  await f.api("POST", "/api-tokens/" + grant.token.id + "/revoke", { v: 1 });
+  assert.equal((await agent.bundle(pending.body.task_id)).statusCode, 410);
 });

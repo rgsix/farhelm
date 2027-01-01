@@ -150,10 +150,7 @@ test("provider secrets, authorization, explicit pending issuance, disabled renew
     (await api(providers, dns, "POST", 403, bearer)).error,
     "INTERACTIVE_LOGIN_REQUIRED",
   );
-  assert.equal(
-    (await api(certs, undefined, "GET", 403, bearer)).error,
-    "API_TOKEN_ENDPOINT_DENIED",
-  );
+  assert.deepEqual((await api(certs, undefined, "GET", 200, bearer)).items, []);
   await api(providers, { ...dns, provider: "constructor" }, "POST", 400);
   await api(
     providers,

@@ -66,7 +66,6 @@ export class ApiTokens {
       permission === "alerts.manage" ||
       permission === "network.peers" ||
       permission === "network.diagnose" ||
-      permission.startsWith("docker.") ||
       permission === "services.manage" ||
       permission === "services.restart" ||
       permission === "processes.terminate" ||
@@ -119,6 +118,7 @@ export class ApiTokens {
           "terminal.connect",
           "health.manage",
           "network.manage",
+          "docker.manage",
         ].includes(p),
       )
         ? "ops"
@@ -134,6 +134,9 @@ export class ApiTokens {
   resolve(tokenHash: string) {
     const row = this.find(tokenHash);
     return row ? this.principal(row) : undefined;
+  }
+  credentialHash(req: FastifyRequest) {
+    return this.requests.get(req)?.row.token_hash;
   }
   actor(req: FastifyRequest) {
     return this.requests.get(req)?.row.owner_id;
@@ -194,6 +197,8 @@ export class ApiTokens {
       )
         fail(403, "INTERACTIVE_LOGIN_REQUIRED");
       if (!operation) fail(403, "API_TOKEN_ENDPOINT_DENIED");
+      if (operation.adminOwner && user[API_TOKEN_OWNER_ROLE] !== "admin")
+        fail(403, "ADMIN_REQUIRED");
       if (operation.permission && !hasPermission(user, operation.permission))
         fail(403, "PERMISSION_DENIED");
       db.prepare(
@@ -308,6 +313,7 @@ export class ApiTokens {
         (permissions.includes("files.read") ||
           permissions.includes("services.read") ||
           permissions.includes("metrics.read") ||
+          permissions.includes("docker.read") ||
           permissions.includes("alerts.read") ||
           permissions.includes("network.inspect") ||
           permissions.includes("processes.read")) &&
@@ -315,6 +321,8 @@ export class ApiTokens {
       )
         fail(400, "TOKEN_PERMISSION_DEPENDENCY");
       if (
+        (permissions.includes("docker.manage") &&
+          !permissions.includes("docker.read")) ||
         (permissions.includes("files.preview") &&
           !permissions.includes("files.read")) ||
         (permissions.includes("logs.read") &&

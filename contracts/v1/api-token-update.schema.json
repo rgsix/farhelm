@@ -33,11 +33,23 @@
           "files.read",
           "files.preview",
           "logs.read",
-          "processes.read"
+          "processes.read",
+          "docker.read",
+          "docker.manage"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 20,
+      "allOf": [
+        {
+          "if": { "contains": { "const": "docker.manage" } },
+          "then": { "contains": { "const": "docker.read" } }
+        },
+        {
+          "if": { "contains": { "const": "docker.read" } },
+          "then": { "contains": { "const": "devices.read" } }
+        }
+      ],
+      "maxItems": 22,
       "minItems": 1
     },
     "device_scope": {

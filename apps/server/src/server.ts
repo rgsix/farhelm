@@ -1154,17 +1154,18 @@ export async function buildServer(config: ServerConfig) {
     requireDevice,
   });
   connectionLimits.register(app, admin, availableStorage);
+  function credentialUser(tokenHash: string) {
+    const row = db
+      .prepare(
+        "SELECT u.* FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.enabled=1",
+      )
+      .get(tokenHash, Date.now());
+    return row ? store.user(row) : apiTokens.resolve(tokenHash);
+  }
   const terminals = registerTerminals(app, {
     limits: connectionLimits,
     authorization: connectionAuthorizations,
-    credentialUser: (tokenHash) => {
-      const row = db
-        .prepare(
-          "SELECT u.* FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.enabled=1",
-        )
-        .get(tokenHash, Date.now());
-      return row ? store.user(row) : apiTokens.resolve(tokenHash);
-    },
+    credentialUser,
     connections: deviceConnections,
     route: (id, backend) => networkRoutes.snapshot(id)[backend],
     store,
@@ -2063,13 +2064,23 @@ export async function buildServer(config: ServerConfig) {
       return { ...actor, session: fileSession(actor.id) };
     },
   });
+  function dockerAllowed(
+    user: User,
+    permission: "docker.read" | "docker.manage",
+  ) {
+    return (
+      hasPermission(user, "devices.read") &&
+      hasPermission(user, permission) &&
+      (!user.api_token_id || hasPermission(user, "docker.read"))
+    );
+  }
   function dockerAccount(
     req: FastifyRequest,
     permission: "docker.read" | "docker.manage",
   ) {
-    const user = permitted(req, permission);
-    if (!hasPermission(user, "devices.read") || user.api_token_id)
-      fail(403, "PERMISSION_DENIED");
+    apiTokens.revalidate(req);
+    const user = userAuth(req);
+    if (!dockerAllowed(user, permission)) fail(403, "PERMISSION_DENIED");
     return user;
   }
   function dockerAccess(
@@ -2095,7 +2106,27 @@ export async function buildServer(config: ServerConfig) {
       fail(409, "AGENT_OFFLINE");
     return c;
   }
+  // Request-scoped token state is gone after onSend. Resolve the original
+  // credential again before retries and before releasing a Compose bundle.
+  const dockerAuthorization = {
+    sessionHash: (req: FastifyRequest) =>
+      apiTokens.credentialHash(req) ?? bearer(req),
+    authorized(sessionHash: string, actor: string, device: string) {
+      const user = credentialUser(sessionHash);
+      if (
+        !user ||
+        user.id !== actor ||
+        user.must_change_password ||
+        !dockerAllowed(user, "docker.manage") ||
+        !inScope(user, device)
+      )
+        return false;
+      const target = requireDevice(device);
+      return target.revoked_at === null && target.connection_kind === "agent";
+    },
+  };
   const dockerControl = registerDocker(app, {
+    ...dockerAuthorization,
     store,
     rate,
     availableStorage,
@@ -2127,23 +2158,7 @@ export async function buildServer(config: ServerConfig) {
     account: dockerAccount,
     requireScope,
     deviceAuth,
-    sessionHash: bearer,
-    authorized(sessionHash, actor, device) {
-      const row = db
-        .prepare(
-          "SELECT u.* FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND u.enabled=1",
-        )
-        .get(sessionHash, actor, Date.now());
-      if (!row) return false;
-      const user = store.user(row);
-      return (
-        !user.must_change_password &&
-        hasPermission(user, "docker.manage") &&
-        hasPermission(user, "devices.read") &&
-        inScope(user, device) &&
-        requireDevice(device).connection_kind === "agent"
-      );
-    },
+    ...dockerAuthorization,
     session(id) {
       const c = liveAgentConnection(id);
       if (!c.dockerCompose) fail(409, "DOCKER_COMPOSE_AGENT_UPDATE_REQUIRED");
@@ -2191,6 +2206,7 @@ export async function buildServer(config: ServerConfig) {
     },
   });
   const certCenter = registerCertCenter(app, {
+    userAuth,
     store,
     rate,
     admin,

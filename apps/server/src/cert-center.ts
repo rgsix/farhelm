@@ -28,10 +28,12 @@ import {
 } from "./dns-providers.js";
 import { registerHttpsSites, coversDomain } from "./cert-https-sites.js";
 import { writeBody } from "./service-policy.js";
-import type { User } from "./types.js";
+import { API_TOKEN_OWNER_ROLE, type User } from "./types.js";
+import { hasPermission } from "./permissions.js";
 import { fail, integer, keys, object, str, type RateLimiter } from "./util.js";
 
 type Options = DeployOptions & {
+  userAuth: (req: FastifyRequest) => User;
   admin: (req: FastifyRequest) => User;
   rate: RateLimiter;
   issuer?: AcmeIssuer;
@@ -146,19 +148,29 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     if (!row) fail(404, "DNS_PROVIDER_NOT_FOUND");
     return row;
   }
-  function certificate(id: string) {
-    const row = db
-      .prepare("SELECT * FROM managed_certificates WHERE id=?")
-      .get(id) as Certificate | undefined;
-    if (!row) fail(404, "CERT_NOT_FOUND");
-    return row;
+  // NULL represents global access. An empty JSON array grants no devices.
+  const visibleCertificate = `($scope IS NULL OR id IN (
+    SELECT cert_id FROM cert_deployments WHERE device_id IN (SELECT value FROM json_each($scope))
+    UNION
+    SELECT cert_id FROM https_proxy_sites WHERE device_id IN (SELECT value FROM json_each($scope))
+  ))`;
+  function certificate(id: string, scope: string | null = null) {
+    const c = db
+      .prepare(
+        `SELECT * FROM managed_certificates WHERE id=? AND ${visibleCertificate}`,
+      )
+      .get({ $scope: scope }, id) as Certificate | undefined;
+    if (!c) fail(404, "CERT_NOT_FOUND");
+    return c;
   }
-  function deployments(id: string) {
+  function deployments(id: string, scope: string | null = null) {
     return db
       .prepare(
-        "SELECT * FROM cert_deployments WHERE cert_id=? ORDER BY created_at,id",
+        `SELECT * FROM cert_deployments WHERE cert_id=?
+         AND ($scope IS NULL OR device_id IN (SELECT value FROM json_each($scope)))
+         ORDER BY created_at,id`,
       )
-      .all(id) as Deployment[];
+      .all({ $scope: scope }, id) as Deployment[];
   }
   function deployment(req: FastifyRequest) {
     const id = str(
@@ -208,9 +220,9 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
       updated_at: c.updated_at,
     };
   }
-  function detail(id: string) {
-    const c = certificate(id),
-      rows = deployments(id);
+  function detail(id: string, scope: string | null = null) {
+    const c = certificate(id, scope);
+    const rows = deployments(id, scope);
     return {
       v: 1,
       certificate: {
@@ -571,11 +583,15 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     });
   }
   function read(req: FastifyRequest, fields: string[] = []) {
-    const user = d.admin(req);
+    const user = d.userAuth(req);
+    if (user.api_token_id) {
+      if (user[API_TOKEN_OWNER_ROLE] !== "admin") fail(403, "ADMIN_REQUIRED");
+      if (!hasPermission(user, "devices.read")) fail(403, "PERMISSION_DENIED");
+    } else if (user.role !== "admin") fail(403, "ADMIN_REQUIRED");
     d.rate.check("cert-read:" + user.id, 180);
-    const q = object(req.query);
-    keys(q, fields);
-    return q;
+    const query = object(req.query);
+    keys(query, fields);
+    return { query, scope: user.device_scope };
   }
   function writeUser(req: FastifyRequest) {
     const user = d.admin(req);
@@ -609,7 +625,9 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     },
   });
   app.get(providers, async (req) => {
-    read(req);
+    const user = d.admin(req);
+    d.rate.check("cert-read:" + user.id, 180);
+    keys(object(req.query), []);
     const rows = db
       .prepare("SELECT * FROM dns_providers ORDER BY name,id")
       .all() as DnsRow[];
@@ -640,7 +658,8 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
     }),
   );
   app.get(certificates, async (req) => {
-    const query = read(req, ["q", "status", "source"]);
+    const { query, scope } = read(req, ["q", "status", "source"]);
+    const filter = scope === "*" ? null : JSON.stringify(scope);
     const q = str(query.q ?? "", 0, 256)
       .trim()
       .toLowerCase();
@@ -654,9 +673,9 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
       .prepare(
         `SELECT id,name,source,domains_json,dns_provider_id,acme_email,auto_renew,renew_before_days,status,
       subject,issuer,fingerprint,valid_from,expires_at,last_error,last_attempt_at,next_attempt_at,retry_allowed_at,
-      revision,created_at,updated_at FROM managed_certificates ORDER BY updated_at DESC,id`,
+      revision,created_at,updated_at FROM managed_certificates WHERE ${visibleCertificate} ORDER BY updated_at DESC,id`,
       )
-      .all() as Certificate[];
+      .all({ $scope: filter }) as Certificate[];
     return {
       v: 1,
       items: rows
@@ -670,12 +689,12 @@ export function registerCertCenter(app: FastifyInstance, d: Options) {
                 n.includes(q),
               )),
         )
-        .map((c) => summary(c, deployments(c.id))),
+        .map((c) => summary(c, deployments(c.id, filter))),
     };
   });
   app.get(path, async (req) => {
-    read(req);
-    return detail(idOf(req));
+    const { scope } = read(req);
+    return detail(idOf(req), scope === "*" ? null : JSON.stringify(scope));
   });
   const pemOptions = { bodyLimit: 1024 * 1024 };
   app.post(certificates, pemOptions, async (req) =>

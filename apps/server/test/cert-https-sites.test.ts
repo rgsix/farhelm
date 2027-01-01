@@ -581,10 +581,7 @@ test("uses interactive admin, all four enabled root actions, issued material and
     (await api(sites, undefined, "GET", 403, other)).error,
     "ADMIN_REQUIRED",
   );
-  assert.equal(
-    (await api(sites, undefined, "GET", 403, bearer)).error,
-    "API_TOKEN_ENDPOINT_DENIED",
-  );
+  assert.deepEqual((await api(sites, undefined, "GET", 200, bearer)).items, []);
   for (const [url, method] of [
     [sites, "POST"],
     [sites + "/x", "PUT"],

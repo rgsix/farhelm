@@ -20,6 +20,18 @@ const read = (name) => JSON.parse(readFileSync(new URL(name, root), "utf8"));
 const base = "https://fleet.local/contracts/v1/";
 const fixtures = read("fixtures/manifest.json");
 
+test("API token grants require device and Docker read permissions for Docker management", () => {
+  for (const schema of ["api-token-create", "api-token-update"]) {
+    const input = read("fixtures/valid/" + schema + ".json");
+    const grant = (...permissions) =>
+      validate(schema, { ...input, permissions });
+    assert.ok(grant("devices.read", "docker.read"));
+    assert.ok(grant("devices.read", "docker.read", "docker.manage"));
+    assert.equal(grant("docker.read"), false);
+    assert.equal(grant("devices.read", "docker.manage"), false);
+  }
+});
+
 test("Agent sync exposes bounded status, fixed source and digest-only package identity in audit", () => {
   const response = read("fixtures/valid/agent-releases-response.json");
   const { sync, releases } = response;

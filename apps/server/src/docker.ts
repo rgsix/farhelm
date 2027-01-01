@@ -19,7 +19,12 @@ import {
   type Kind,
 } from "./docker-session.js";
 
-type Options = {
+export type DockerAuthorization = {
+  sessionHash(req: FastifyRequest): string;
+  authorized(sessionHash: string, actor: string, device: string): boolean;
+};
+
+type Options = DockerAuthorization & {
   store: Store;
   rate: RateLimiter;
   availableStorage(): void;
@@ -177,13 +182,9 @@ export function registerDocker(app: FastifyInstance, d: Options) {
         status: store.task(String(old.task_id)).status,
       };
     }
-    const { task_id } = dispatch(
-      id,
-      user,
-      container_id,
-      b,
-      key,
-      () => d.access(req, "docker.manage").user.id === user.id,
+    const sessionHash = d.sessionHash(req);
+    const { task_id } = dispatch(id, user, container_id, b, key, () =>
+      d.authorized(sessionHash, user.id, id),
     );
     return { v: 1, task_id, status: "SENT" };
   });
