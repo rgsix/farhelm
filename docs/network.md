@@ -89,7 +89,7 @@ python3 scripts/farhelm.py connections DEVICE_ID --summary
 python3 scripts/farhelm.py network-history DEVICE_ID --range 24h
 ```
 
-`listeners` 和 `connections` 支持 `--collect-ssh` 显式采集。使用返回的 `snapshot` 配合 `--snapshot` 和 `--page` 固定翻页。`connections --processes` 另需进程权限。Token 不开放对端排行、网络时间线和即时诊断。完整查询参数见平台下载的 OpenAPI、[通信协议](../PROTOCOL.md#v036-网络查看与诊断授权)和 [Skill](../skills/farhelm-api/SKILL.md)。
+`listeners` 和 `connections` 支持 `--collect-ssh` 显式采集。使用返回的 `snapshot` 配合 `--snapshot` 和 `--page` 固定翻页。`connections --processes` 另需进程权限。对端排行和即时诊断分别需 network.peers 和 network.diagnose，网络时间线仅供网页登录使用。完整查询参数见平台下载的 OpenAPI、[通信协议](../PROTOCOL.md#v036-网络查看与诊断授权)和 [Skill](../skills/farhelm-api/SKILL.md)。
 
 ## 本地验证范围
 

@@ -324,7 +324,11 @@ test("counts, inbox, batch and single-alert access use device and source grants;
   assert.equal((await call("/notifications")).items.length, 0);
   assert.equal((await call("/notifications")).unread, 0);
   assert.equal((await call("/alerts/overview?range=7d")).recent.length, 0);
-  use({ ...admin, api_token_id: "x" });
+  use({
+    ...admin,
+    api_token_id: "x",
+    permissions: ["devices.read", "alerts.read"],
+  });
   await call("/alert-rules", undefined, 403);
   await call(
     "/alerts/" + item.id + "/comments",
@@ -653,4 +657,36 @@ test("full hours and both partial edges agree with the scoped timeline and inbox
       "DELETE FROM alert_notifications WHERE id=(SELECT MAX(id) FROM alert_notifications)",
     );
   }
+});
+
+test("manual resolution rolls back with audit and reopens only on new evidence", async (t) => {
+  const { e, call, use, reader } = apiSetup(t);
+  use({ ...reader, api_token_id: "ops" });
+  const row = (await call("/alerts")).items[0],
+    path = "/alerts/" + row.id + "/resolve";
+  const body = { v: 1, revision: row.revision };
+  e.db.exec(
+    "CREATE TRIGGER fail_resolve BEFORE INSERT ON audit WHEN NEW.action='alert.action' BEGIN SELECT RAISE(ABORT,'failure'); END",
+  );
+  await call(path, body, 500);
+  assert.ok(e.freshIds(Date.now()).includes(row.id));
+  assert.equal((await call("/alerts")).items[0].revision, row.revision);
+  e.db.exec("DROP TRIGGER fail_resolve");
+  await call(path, body);
+  assert.equal((await call("/alerts/overview")).recovered, 0);
+  const sample = (at: number) =>
+    e.sample({
+      device: "one",
+      kind: "health",
+      subject: "orders",
+      value: 1,
+      at,
+      expires: at + 60000,
+    });
+  sample(row.last_at);
+  assert.equal((await call("/alerts")).total, 0);
+  sample(Date.now() + 10);
+  const next = await call("/alerts");
+  assert.equal(next.total, 1);
+  assert.notEqual(next.items[0].id, row.id);
 });

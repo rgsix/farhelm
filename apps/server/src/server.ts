@@ -2374,6 +2374,7 @@ export async function buildServer(config: ServerConfig) {
     store,
     rate,
     access(req) {
+      apiTokens.revalidate(req);
       const { id, user, c, ssh } = networkAccess(req, "network.diagnose");
       return {
         id,
@@ -2427,10 +2428,10 @@ export async function buildServer(config: ServerConfig) {
     rate,
     availableStorage,
     authorize(req) {
+      apiTokens.revalidate(req);
       const { id, user, device } = processAccess(req);
-      if (device.connection_kind !== "agent" || user.api_token_id)
-        fail(403, "PERMISSION_DENIED");
-      return { id, user, owner: bearer(req) };
+      if (device.connection_kind !== "agent") fail(403, "PERMISSION_DENIED");
+      return { id, user, owner: user.api_token_id ?? bearer(req) };
     },
     online(id) {
       const c = connections.get(id);
@@ -2487,10 +2488,7 @@ export async function buildServer(config: ServerConfig) {
       const { id, user } = ctx;
       rate.check("processes:" + user.id, 150);
       const q = processQuery(req.query, (req.params as any).ref);
-      if (
-        q.operable &&
-        (!hasPermission(user, "processes.terminate") || user.api_token_id)
-      )
+      if (q.operable && !hasPermission(user, "processes.terminate"))
         fail(403, "PERMISSION_DENIED");
       if (suffix === "/summary") {
         q.limit = 20;

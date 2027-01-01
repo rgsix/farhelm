@@ -64,7 +64,7 @@ test("concurrent readers share inventory and connection changes invalidate pages
   assert.throws(() => s.inventory(data.snapshot));
   s.receive({ request_id: sent[1].request_id, data });
 });
-test("service defaults respect device-wide grants and never give API tokens control", () => {
+test("service defaults respect device-wide grants and intersect explicit API token rights", () => {
   const admin = {
     id: "1",
     role: "admin",
@@ -112,9 +112,20 @@ test("service defaults respect device-wide grants and never give API tokens cont
     [],
   );
   assert.deepEqual(actions({ ...admin, api_token_id: "token" }), []);
+  const machine = {
+    ...admin,
+    api_token_id: "token",
+    permissions: ["services.manage", "logs.read"],
+  };
+  assert.deepEqual(actions(machine), all);
   grants.push({ kind: "role", id: "admin", actions: ["start", "logs"] });
   assert.deepEqual(actions(admin), [...all, "logs"]);
-  assert.deepEqual(actions({ ...admin, api_token_id: "token" }), ["logs"]);
+  assert.deepEqual(actions(machine), ["start", "logs"]);
+  assert.deepEqual(actions(machine, "other.service"), []);
+  assert.deepEqual(
+    actions({ ...machine, permissions: ["services.restart", "logs.read"] }),
+    ["logs"],
+  );
   assert.deepEqual(actions(operator), all);
   for (const [kind, id] of [
     ["user", "2"],

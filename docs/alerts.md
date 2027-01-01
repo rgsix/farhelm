@@ -56,7 +56,7 @@
 
 所有查询同时校验 `devices.read` 和设备范围。主机、磁盘和网卡资源还需 `metrics.read`，服务需 `services.read`，TCP 重传需 `network.inspect`。日志、文件和实际变更操作按原授权单独校验。
 
-[API Token 和 Skill](api-tokens.md) 只开放告警查询。以下命令使用已配置的个人凭据，终端输出也应按实际授权范围保管。
+[API Token](api-tokens.md) 可按权限处理和管理告警。手动解决记为 resolved，个人通知仅供网页登录使用。以下命令使用已配置的个人凭据，终端输出也应按实际授权范围保管。
 
 ```sh
 python3 skills/farhelm-api/scripts/farhelm.py alert-overview --range 7d

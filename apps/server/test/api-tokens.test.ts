@@ -1,3 +1,5 @@
+import { request as httpsRequest } from "node:https";
+import { PERMISSIONS } from "../src/permissions.js";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -1637,12 +1639,12 @@ test("a token revoked during an SSH observation receives no data, and the collec
   }
 });
 
-test("process reads need explicit scope and tokens cannot gain signal permissions", async () => {
+test("process signals require explicit grants and scope", async () => {
   const f = await fixture();
   try {
     for (const permissions of [
       ["processes.read"],
-      ["devices.read", "processes.read", "processes.terminate"],
+      ["devices.read", "processes.read", "processes.force_terminate"],
       ["devices.read", "processes.force_terminate"],
     ]) {
       assert.ok(
@@ -1656,9 +1658,8 @@ test("process reads need explicit scope and tokens cannot gain signal permission
     const published = Object.keys(spec.paths).filter((p) =>
       p.includes("/devices/{id}/processes"),
     );
-    assert.equal(published.length, 5);
+    assert.equal(published.length, 8);
     for (const p of published) {
-      assert.doesNotMatch(p, /prepare|terminate|operations/);
       const operation = spec.paths[p].get ?? spec.paths[p].post;
       assert.match(operation.description, /devices\.read.*processes\.read/);
     }
@@ -1695,7 +1696,7 @@ test("process reads need explicit scope and tokens cannot gain signal permission
   }
 });
 
-test("network tokens are scoped to explicitly granted inspection without peers or diagnosis", async () => {
+test("network inspection, peers and diagnosis require separate grants", async () => {
   const f = await fixture();
   try {
     const basic = await f.create(),
@@ -1731,23 +1732,48 @@ test("network tokens are scoped to explicitly granted inspection without peers o
         (await f.api("GET", base + path, undefined, reader.secret)).status,
         403,
       );
-    for (const p of ["network.peers", "network.diagnose"])
-      assert.equal(
-        (
-          await f.api(
-            "POST",
-            "/api-tokens",
-            f.input({ permissions: ["devices.read", "network.inspect", p] }),
-          )
-        ).status,
-        403,
-      );
-    const spec = (await f.api("GET", "/openapi.json")).body;
-    const paths = Object.keys(spec.paths).filter((k) =>
-      k.includes("/network/"),
+    const diagnostic = await f.create({
+      permissions: [
+        "devices.read",
+        "network.inspect",
+        "network.diagnose",
+        "network.peers",
+      ],
+    });
+    assert.equal(
+      (await f.api("GET", base + "diagnostics", undefined, diagnostic.secret))
+        .status,
+      200,
     );
-    assert.equal(paths.length, 10);
-    assert.ok(!paths.some((k) => /diagnostics|peers/.test(k)));
+    assert.equal(
+      (
+        await f.api(
+          "GET",
+          base + "connections/peers",
+          undefined,
+          diagnostic.secret,
+        )
+      ).body.error,
+      "AGENT_OFFLINE",
+    );
+    assert.equal(
+      (
+        await f.api(
+          "GET",
+          "/devices/two/network/diagnostics",
+          undefined,
+          diagnostic.secret,
+        )
+      ).status,
+      403,
+    );
+    const spec = (await f.api("GET", "/openapi.json")).body;
+    for (const part of [
+      "diagnostics",
+      "diagnostics/{run}",
+      "connections/peers",
+    ])
+      assert.ok(spec.paths["/api/v1/devices/{id}/network/" + part].get);
     await f.api("POST", "/api-tokens/" + reader.token.id + "/revoke", { v: 1 });
     assert.equal(
       (await f.api("GET", base + "overview", undefined, reader.secret)).status,
@@ -1999,7 +2025,10 @@ function validFixture(name: string) {
   );
 }
 
-async function dockerAgent(f: Awaited<ReturnType<typeof fixture>>) {
+async function operationAgent(
+  f: Awaited<ReturnType<typeof fixture>>,
+  headers: Record<string, string>,
+) {
   const url = await f.app.listen({ host: "127.0.0.1", port: 0 });
   const key = token();
   f.store.db
@@ -2010,11 +2039,7 @@ async function dockerAgent(f: Awaited<ReturnType<typeof fixture>>) {
   const authorization = "Bearer " + key;
   const agent = socket(url.replace("https:", "wss:") + "/agent/ws", {
     authorization,
-    "x-farhelm-docker-read": "v1",
-    "x-farhelm-docker-manage": "v1",
-    "x-farhelm-docker-compose": "v1",
-    "x-farhelm-docker-config": "v1",
-    "x-farhelm-host-config": "v1",
+    ...headers,
   });
   await once(agent.ws, "open");
   agent.send("agent.hello", {
@@ -2023,6 +2048,17 @@ async function dockerAgent(f: Awaited<ReturnType<typeof fixture>>) {
     capabilities: ["agent.address.v1"],
   });
   await agent.wait("agent.address.ready");
+  return { ...agent, authorization, url };
+}
+async function dockerAgent(f: Awaited<ReturnType<typeof fixture>>) {
+  const agent = await operationAgent(f, {
+    "x-farhelm-docker-read": "v1",
+    "x-farhelm-docker-manage": "v1",
+    "x-farhelm-docker-compose": "v1",
+    "x-farhelm-docker-config": "v1",
+    "x-farhelm-host-config": "v1",
+  });
+  const { authorization } = agent;
   const bundle = (id: string) =>
     f.app.inject({
       method: "GET",
@@ -2392,4 +2428,591 @@ test("Docker writes require manage and idempotency, audit token identity, delive
   assert.equal(pending.status, 200);
   await f.api("POST", "/api-tokens/" + grant.token.id + "/revoke", { v: 1 });
   assert.equal((await agent.bundle(pending.body.task_id)).statusCode, 410);
+});
+
+test("operation grants enforce dependencies on create and update and never expose administrative routes", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const catalog = (await f.api("GET", "/api-tokens")).body.permissions.map(
+    (p: any) => p.id,
+  );
+  assert.deepEqual(
+    new Set(catalog),
+    new Set(PERMISSIONS.filter((p) => p !== "terminal.sudo")),
+  );
+  const permissions = catalog.filter((p: string) => p !== "terminal.sudo");
+  const grant = await f.create({ permissions });
+  assert.equal(
+    (await f.api("GET", "/me", undefined, grant.secret)).body.role,
+    "ops",
+  );
+  for (const prerequisite of [
+    "devices.read",
+    "services.read",
+    "files.read",
+    "processes.read",
+    "processes.terminate",
+    "network.inspect",
+    "alerts.read",
+    "docker.read",
+  ]) {
+    for (const edit of [false, true]) {
+      const r = await f.api(
+        edit ? "PUT" : "POST",
+        edit ? "/api-tokens/" + grant.token.id : "/api-tokens",
+        f.input({
+          permissions: permissions.filter((p: string) => p !== prerequisite),
+          ...(edit ? { revision: 0 } : {}),
+        }),
+      );
+      assert.equal(r.status, 400, prerequisite);
+      assert.equal(r.body.error, "TOKEN_PERMISSION_DEPENDENCY");
+    }
+  }
+  const doc = (await f.api("GET", "/openapi.json")).body;
+  for (const [method, path] of [
+    ["GET", "/notifications"],
+    ["POST", "/notifications/read"],
+    ["PUT", "/devices/one/files/settings"],
+    ["GET", "/devices/one/files/settings"],
+    ["PUT", "/devices/one/files/backup-policy"],
+    ["PUT", "/devices/one/services/settings"],
+    ["PUT", "/devices/one/services/orders.service/authorizations"],
+    ["POST", "/me/password"],
+    ["POST", "/me/totp/enable"],
+    ["POST", "/system/upgrade"],
+    ["POST", "/api-tokens"],
+    ["POST", "/agent-releases/sync"],
+    ["GET", "/access"],
+  ] as const) {
+    const res = await f.api(
+      method,
+      path,
+      method === "GET" ? undefined : { v: 1 },
+      grant.secret,
+    );
+    assert.equal(res.status, 403, path);
+    assert.equal(
+      doc.paths[
+        "/api/v1" +
+          path.replace("/one/", "/{id}/").replace("orders.service", "{unit}")
+      ]?.[method.toLowerCase()],
+      undefined,
+    );
+  }
+  for (const [method, path] of [
+    ["post", "files/operations/prepare"],
+    ["post", "services/{unit}/control"],
+    ["post", "processes/{ref}/terminate"],
+    ["post", "network/diagnostics"],
+    ["put", "files/edits/stage/{idStage}/{index}"],
+    ["get", "files/transfers/{transfer}/chunks/{index}"],
+  ] as const) {
+    const op = doc.paths["/api/v1/devices/{id}/" + path][method];
+    assert.ok(Object.values<any>(op.responses["200"].content)[0].schema.$ref);
+    if (method !== "get")
+      assert.ok(
+        op.requestBody.content[
+          method === "put" ? "application/octet-stream" : "application/json"
+        ].schema.$ref,
+      );
+  }
+  assert.ok(
+    doc.paths["/api/v1/alert-rules/{id}"].delete.requestBody.content[
+      "application/json"
+    ].schema.$ref,
+  );
+  assert.ok(
+    doc.paths["/api/v1/devices/{id}/files/preview"].post.responses["200"]
+      .content["image/png"],
+  );
+});
+
+test("alert token actions, rules and windows respect source, device, global ownership and audit", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const permissions = [
+    "devices.read",
+    "alerts.read",
+    "alerts.handle",
+    "alerts.manage",
+  ];
+  const local = await f.create({ permissions }),
+    global = await f.create({ permissions, device_scope: "*" }),
+    reader = await f.create({ permissions: permissions.slice(0, 2) });
+  const call = async (
+    method: string,
+    path: string,
+    body?: object,
+    status = 200,
+    auth = local.secret,
+  ) => {
+    const r = await f.api(method, path, body, auth);
+    assert.equal(r.status, status, path + " " + JSON.stringify(r.body));
+    return r.body;
+  };
+  const db = f.store.db;
+  const { id, ...base } = JSON.parse(
+    String(
+      db
+        .prepare("SELECT body FROM alert_rules WHERE id='default-offline'")
+        .get()!.body,
+    ),
+  );
+  const ids = [randomUUID(), randomUUID()];
+  for (const [i, device] of ["one", "two"].entries()) {
+    db.prepare(
+      "INSERT INTO alerts(id,device_id,kind,subject,label,rule_id,rule_json,severity,first_at,opened_at,last_at,last_bad_at,value,peak,samples,reason,reminded_at) VALUES(?,?,'offline','','',?,?,'critical',1,1,1,1,1,1,1,'offline',1)",
+    ).run(ids[i]!, device, id, JSON.stringify({ ...base, id }));
+  }
+  const alert = "/alerts/" + ids[0];
+  await call(
+    "POST",
+    alert + "/acknowledge",
+    { v: 1, revision: 1 },
+    403,
+    reader.secret,
+  );
+  await call(
+    "POST",
+    "/alerts/batch/acknowledge",
+    { v: 1, items: ids.map((id) => ({ id, revision: 1 })) },
+    403,
+  );
+  await call("POST", alert + "/acknowledge", { v: 1, revision: 1 });
+  await call("POST", alert + "/comments", {
+    v: 1,
+    revision: 2,
+    note: "verified",
+  });
+  await call("POST", alert + "/silence", {
+    v: 1,
+    revision: 3,
+    ends_at: Date.now() + 60000,
+  });
+  await call("POST", alert + "/resolve", { v: 1, revision: 4 });
+  const detail = await call("GET", alert);
+  assertValid("alert-detail", detail);
+  assert.equal(detail.alert.status, "resolved");
+  await call(
+    "POST",
+    "/alerts/" + ids[1] + "/resolve",
+    { v: 1, revision: 1 },
+    403,
+  );
+  const rule = { ...base, scope: "device", target: "one", revision: 0 };
+  await call(
+    "POST",
+    "/alert-rules",
+    { v: 1, rule: { ...rule, target: "two" } },
+    403,
+  );
+  await call("PUT", "/alert-rules/" + id, { v: 1, rule: base }, 403);
+  await call(
+    "PUT",
+    "/alert-rules/" + id,
+    { v: 1, rule: base },
+    200,
+    global.secret,
+  );
+  await call("POST", "/alert-rules", { v: 1, rule });
+  const list = (await call("GET", "/alert-rules")).items;
+  assert.equal(list.length, 1);
+  const owned = "/alert-rules/" + list[0].id;
+  await call(
+    "PUT",
+    owned,
+    { v: 1, rule: { ...rule, revision: 1, target: "two" } },
+    403,
+  );
+  await call("PUT", owned, {
+    v: 1,
+    rule: { ...rule, revision: 1, name: "local" },
+  });
+  await call("DELETE", owned, { v: 1, revision: 2 });
+  const window = { v: 1, scope: "all", ends_at: Date.now() + 60000 };
+  await call("POST", "/alert-silences", window, 403);
+  await call(
+    "POST",
+    "/alert-silences",
+    { ...window, scope: "rule", target: id },
+    403,
+  );
+  await call(
+    "POST",
+    "/alert-silences",
+    { ...window, scope: "device", target: "two" },
+    403,
+  );
+  const all = await call("POST", "/alert-silences", window, 200, global.secret);
+  const own = await call("POST", "/alert-silences", {
+    ...window,
+    scope: "device",
+    target: "one",
+  });
+  assert.ok(
+    (await call("GET", "/alert-silences")).items.every(
+      (s: any) => s.device_id === "one",
+    ),
+  );
+  await call("DELETE", "/alert-silences/" + all.id, { v: 1 }, 403);
+  await call("DELETE", "/alert-silences/" + own.id, { v: 1 });
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM audit WHERE action='alert.action' AND device_id='one' AND json_extract(request_context,'$.api_token_id')=?",
+      )
+      .get(local.token.id)?.n,
+    9,
+  );
+  db.prepare("DELETE FROM user_roles WHERE user_id=?").run(f.owner.id);
+  await call("GET", "/alert-rules", undefined, 403);
+  await call(
+    "DELETE",
+    "/alert-silences/" + all.id,
+    { v: 1 },
+    403,
+    global.secret,
+  );
+});
+
+test("authorized process signals and configured diagnostics reach the Agent and retain token attribution", async (t) => {
+  const f = await fixture(),
+    db = f.store.db;
+  const agent = await operationAgent(f, {
+    "x-farhelm-processes": "v1",
+    "x-farhelm-process-signal": "v1",
+    "x-farhelm-network-diagnostics": "v1",
+  });
+  t.after(async () => {
+    agent.ws.terminate();
+    await f.close();
+  });
+  const permissions = [
+    "devices.read",
+    "processes.read",
+    "processes.terminate",
+    "network.inspect",
+    "network.diagnose",
+  ];
+  const grant = await f.create({ permissions });
+  const path = "/devices/one/processes/" + "a".repeat(32);
+  const post = (p: string, body: object) =>
+    f.api("POST", p, { v: 1, ...body }, grant.secret, "signal-1");
+  assert.equal(
+    (await post(path + "/prepare", { signal: "Kill", previous: randomUUID() }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await post(path.replace("one", "two") + "/prepare", { signal: "Term" }))
+      .status,
+    403,
+  );
+  async function prepareSignal(input: object) {
+    const pending = post(path + "/prepare", input);
+    const q = await agent.wait("agent.processes.query");
+    agent.send("agent.processes.result", {
+      request_id: q.request_id,
+      data: validFixture("process-result").body.data,
+    });
+    const prepare = await agent.wait("agent.processes.prepare");
+    agent.send("agent.processes.prepared", {
+      request_id: prepare.request_id,
+      data: { ready: true },
+    });
+    const pin = await pending;
+    assert.equal(pin.status, 200);
+    return pin.body;
+  }
+  const pin = await prepareSignal({ signal: "Term" });
+  const submit = await post(path + "/terminate", {
+    signal: "Term",
+    reason: "test",
+    confirmation: pin.confirmation,
+  });
+  assert.equal(submit.status, 200, JSON.stringify(submit.body));
+  assert.equal((await agent.wait("task.assign")).task_id, pin.task_id);
+  assert.equal(
+    (
+      await f.api(
+        "GET",
+        path + "/operations/" + pin.task_id,
+        undefined,
+        grant.secret,
+      )
+    ).status,
+    200,
+  );
+
+  const at = Date.now();
+  for (const [i, kind] of ["accepted", "started", "finished"].entries()) {
+    const event_id = randomUUID();
+    agent.send("task.event", {
+      event_id,
+      task_id: pin.task_id,
+      at,
+      kind,
+      seq: i + 1,
+      payload:
+        i === 2
+          ? {
+              status: "FAILED",
+              outcome: "running",
+              audit_complete: true,
+              started_at: at,
+              finished_at: at,
+            }
+          : {},
+    });
+    assert.equal((await agent.wait("event.ack")).event_id, event_id);
+  }
+  const update = await f.api(
+    "PUT",
+    "/api-tokens/" + grant.token.id,
+    f.input({
+      revision: grant.token.revision,
+      permissions: [...permissions, "processes.force_terminate"],
+    }),
+  );
+  assert.equal(update.status, 200);
+  const force = await prepareSignal({ signal: "Kill", previous: pin.task_id });
+  const kill = (pid: number) =>
+    f.api(
+      "POST",
+      path + "/terminate",
+      {
+        v: 1,
+        signal: "Kill",
+        confirmation: force.confirmation,
+        reason: "still running",
+        confirm_pid: pid,
+      },
+      grant.secret,
+      "signal-2",
+    );
+  assert.equal(
+    (await kill(force.row.pid + 1)).body.error,
+    "PROCESS_PID_MISMATCH",
+  );
+  assert.equal((await kill(force.row.pid)).status, 200);
+  assert.equal((await agent.wait("task.assign")).signal, "Kill");
+  const receipt = db
+    .prepare(
+      "SELECT request_context FROM audit WHERE action='task.finished' AND task_id=?",
+    )
+    .get(pin.task_id);
+  assert.equal(
+    JSON.parse(String(receipt?.request_context)).api_token_id,
+    grant.token.id,
+  );
+  const config = validFixture("network-probes-update");
+  config.config.revision = 0;
+  assert.equal(
+    (await f.api("PUT", "/devices/one/network-probes", config)).status,
+    200,
+  );
+  const run = post("/devices/one/network/diagnostics", {
+    kind: "probe",
+    target: "0",
+    revision: 1,
+  });
+  const diagnostic = await agent.wait("agent.network.diagnostics.query");
+  agent.send("agent.network.diagnostics.result", {
+    request_id: diagnostic.request_id,
+    state: "timeout",
+    stages: [],
+  });
+  const response = await run;
+  assert.equal(response.status, 200);
+  assertValid("network-diagnostics", response.body);
+  for (const action of ["process.signal_requested", "network.diagnostic"]) {
+    const rows = db
+      .prepare("SELECT request_context FROM audit WHERE action=?")
+      .all(action);
+    assert.ok(rows.length);
+    for (const row of rows)
+      assert.equal(
+        JSON.parse(String(row.request_context)).api_token_id,
+        grant.token.id,
+      );
+  }
+});
+
+test("HTTPS file preview and transfers revalidate token authority across requests and Agent byte exchange", async (t) => {
+  const f = await fixture(),
+    agent = await operationAgent(f, {
+      "x-farhelm-files": "v1",
+      "x-farhelm-file-root": "v1",
+      "x-farhelm-file-changes": "v1",
+    });
+  t.after(async () => {
+    agent.ws.terminate();
+    await f.close();
+  });
+  const permissions = [
+    "devices.read",
+    "files.read",
+    "files.preview",
+    "files.download",
+  ];
+  const grant = await f.create({ permissions }),
+    other = await f.create({ permissions });
+  const base = "/api/v1/devices/one/files";
+  function call(path: string, body?: object, secret = grant.secret) {
+    return new Promise<{ status: number; data: any }>((resolve, reject) => {
+      const req = httpsRequest(
+        agent.url + base + path,
+        {
+          ca,
+          method: Buffer.isBuffer(body) ? "PUT" : body ? "POST" : "GET",
+          headers: {
+            authorization: "Bearer " + secret,
+            ...(body
+              ? {
+                  "content-type": Buffer.isBuffer(body)
+                    ? "application/octet-stream"
+                    : "application/json",
+                }
+              : {}),
+            "idempotency-key": "transfer-test",
+          },
+        },
+        (res) => {
+          const parts: Buffer[] = [];
+          res.on("data", (chunk) => parts.push(chunk));
+          res.on("end", () => {
+            const bytes = Buffer.concat(parts);
+            resolve({
+              status: res.statusCode!,
+              data: res.headers["content-type"]?.includes("json")
+                ? JSON.parse(bytes.toString())
+                : bytes,
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end(
+        Buffer.isBuffer(body)
+          ? body
+          : body
+            ? JSON.stringify({ v: 1, ...body })
+            : undefined,
+      );
+    });
+  }
+  const reply = async (kind: string, result: object, bytes?: Buffer) => {
+    const q = await agent.wait("agent.files.query");
+    assert.equal(q.kind, kind);
+    if (bytes) {
+      const put = await f.app.inject({
+        method: "PUT",
+        url: "/api/agent/files/" + q.request_id,
+        headers: {
+          authorization: agent.authorization,
+          "content-type": "application/octet-stream",
+        },
+        payload: bytes,
+      });
+      assert.equal(put.statusCode, 200, put.body);
+    }
+    agent.send("agent.files.result", { request_id: q.request_id, result });
+  };
+  const roots = call("/roots");
+  await reply("probe", {
+    anchor: "1:1",
+    mount: "/",
+    free: 1000,
+    writable: false,
+  });
+  const root_id = (await roots).data.roots[0].id;
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGt0AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const sha256 = hash(bytes),
+    size = bytes.length,
+    file = { root_id, path: "tmp/test.png", version: sha256 };
+  const image = call("/preview", { ...file, mode: "image" });
+  await reply("preview", { size, sha256 }, bytes);
+  assert.deepEqual((await image).data, bytes);
+  assert.equal(
+    (await call("/transfers", { ...file, direction: "upload", size, sha256 }))
+      .status,
+    403,
+  );
+  const start = call("/transfers", { ...file, direction: "download", size });
+  await reply("download", { offset: 0 });
+  const transfer = (await start).data;
+  assertValid("file-transfer", transfer);
+  const path = "/transfers/" + transfer.id;
+  assert.equal((await call(path, undefined, other.secret)).status, 404);
+  const chunk = call(path + "/chunks/0");
+  await reply("block", { offset: size, sha256 }, bytes);
+  assert.deepEqual((await chunk).data, bytes);
+  const done = call(path + "/commit", { sha256 });
+  await reply("commit", { sha256, size });
+  assert.equal((await done).data.status, "done");
+  const uploader = await f.create({
+    permissions: ["devices.read", "files.read", "files.upload"],
+  });
+  const upload = call(
+    "/transfers",
+    { direction: "upload", root_id, path: "tmp/new.png", size, sha256 },
+    uploader.secret,
+  );
+  await reply("upload", { offset: 0 });
+  const started = await upload;
+  assert.equal(started.status, 200);
+  const destination = "/transfers/" + started.data.id;
+  const write = call(destination + "/chunks/0", bytes, uploader.secret);
+  const block = await agent.wait("agent.files.query");
+  assert.equal(block.kind, "block");
+  const content = await f.app.inject({
+    url: "/api/agent/files/" + block.request_id,
+    headers: { authorization: agent.authorization },
+  });
+  assert.deepEqual(content.rawPayload, bytes);
+  agent.send("agent.files.result", {
+    request_id: block.request_id,
+    result: { offset: size, sha256 },
+  });
+  assert.equal((await write).data.offset, size);
+  const commit = call(destination + "/commit", { sha256 }, uploader.secret);
+  await reply("commit", { size, sha256 });
+  assert.equal((await commit).data.status, "committing");
+  assert.equal(
+    f.store.db
+      .prepare(
+        "SELECT count(*) n FROM audit WHERE action='file.transfer' AND task_id=? AND json_extract(request_context,'$.api_token_id')=?",
+      )
+      .get(started.data.id, uploader.token.id)?.n,
+    2,
+  );
+  const second = call("/transfers", { ...file, direction: "download", size });
+  await reply("download", { offset: 0 });
+  const id = (await second).data.id;
+  const change = await f.api(
+    "PUT",
+    "/api-tokens/" + grant.token.id,
+    f.input({
+      revision: grant.token.revision,
+      permissions: ["devices.read", "files.read"],
+    }),
+  );
+  assert.equal(change.status, 200);
+  assert.equal((await call("/transfers/" + id + "/chunks/0")).status, 403);
+  assert.equal(
+    (await call("/preview", { ...file, mode: "image" })).status,
+    403,
+  );
+  assert.equal(
+    f.store.db
+      .prepare(
+        "SELECT count(*) n FROM audit WHERE action='file.transfer' AND json_extract(detail_json,'$.result')!='failed' AND json_extract(request_context,'$.api_token_id')=?",
+      )
+      .get(grant.token.id)?.n,
+    4,
+  );
 });

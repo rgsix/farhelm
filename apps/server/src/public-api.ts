@@ -1,10 +1,13 @@
+import { operationSchemas } from "./operation-schemas.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { categories } from "./builtin-app-templates.js";
 import type { Permission } from "./permissions.js";
 
 interface Operation {
-  method: "GET" | "POST" | "PUT";
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  alternatives?: readonly Permission[];
+  idempotency?: "required" | "upload";
   path: string;
   summary: string;
   permission?: Permission;
@@ -26,8 +29,382 @@ const certRead = {
   permission: "devices.read",
   adminOwner: true,
 } as const;
+const services = "/devices/:id/services/:unit";
+const processes = "/devices/:id/processes/:ref";
+const files = "/devices/:id/files";
+const transfer = files + "/transfers/:transfer";
+const stage = files + "/edits/stage";
+const ops = files + "/operations";
+const diagnostics = "/devices/:id/network/diagnostics";
+const fileChanges: Permission[] = [
+  "files.delete",
+  "files.permissions",
+  "files.backup",
+  "files.purge",
+];
+const servicePermissions = {
+  permission: "services.restart",
+  alternatives: ["services.manage"],
+  description:
+    "需要 devices.read、services.read 和 services.restart（restart、reload）或 services.manage（全部四种动作）。受所属用户的单元授权限制。停止时必须提供 confirm_unit。",
+} as const;
+const processPermissions = {
+  permission: "processes.terminate",
+  description:
+    "需要 devices.read、processes.read、processes.terminate。Kill 另需 processes.force_terminate、五分钟内仍运行的 Term 结果及提交时确认 PID。",
+} as const;
 // Explicitly published operations. Adding an admin endpoint does not grant tokens access.
 export const publicOperations: Operation[] = [
+  {
+    method: "POST",
+    path: services + "/prepare",
+    summary: "预检服务动作并取得一次性确认码",
+    ...servicePermissions,
+    request: "service-prepare-request",
+    response: "service-prepared-response",
+  },
+  {
+    method: "POST",
+    path: services + "/control",
+    summary: "确认并提交服务控制任务",
+    ...servicePermissions,
+    request: "service-control-request",
+    response: "service-operation",
+    idempotency: "required",
+  },
+  {
+    method: "GET",
+    path: services + "/verifications/:task",
+    summary: "查询服务控制与验证结果",
+    ...servicePermissions,
+    response: "service-operation",
+  },
+  {
+    method: "GET",
+    path: services + "/operations",
+    summary: "列出可见的服务操作历史（另需 tasks.read）",
+    ...servicePermissions,
+    response: "service-operations",
+  },
+  {
+    method: "POST",
+    path: processes + "/prepare",
+    summary: "预检进程并锁定实例",
+    ...processPermissions,
+    request: "process-prepare-request",
+    response: "process-prepared-response",
+  },
+  {
+    method: "POST",
+    path: processes + "/terminate",
+    summary: "确认结束或强制结束进程",
+    ...processPermissions,
+    request: "process-terminate-request",
+    response: "process-operation",
+    idempotency: "required",
+  },
+  {
+    method: "GET",
+    path: processes + "/operations/:task",
+    summary: "读取进程信号执行结果",
+    ...processPermissions,
+    response: "process-operation",
+  },
+  {
+    method: "GET",
+    path: "/devices/:id/network/connections/peers",
+    summary: "连接对端地址排行",
+    permission: "network.peers",
+    response: "network-sockets",
+  },
+  {
+    method: "GET",
+    path: diagnostics,
+    summary: "最近七天网络诊断",
+    permission: "network.diagnose",
+    response: "network-diagnostics",
+  },
+  {
+    method: "GET",
+    path: diagnostics + "/:run",
+    summary: "指定网络诊断结果",
+    permission: "network.diagnose",
+    response: "network-diagnostics",
+  },
+  {
+    method: "POST",
+    path: diagnostics,
+    summary: "诊断已配置的探测或健康检查目标（health 另需 health.manage）",
+    permission: "network.diagnose",
+    request: "network-diagnostic-request",
+    response: "network-diagnostics",
+  },
+  ...(
+    [
+      ["/:id/acknowledge", "确认告警", "alert-action"],
+      ["/:id/comments", "添加告警备注", "alert-comment"],
+      ["/:id/resolve", "手动解决告警", "alert-action"],
+      ["/:id/silence", "临时静默告警", "alert-mute"],
+      ["/batch/acknowledge", "批量确认告警", "alert-batch"],
+      ["/batch/silence", "批量静默告警", "alert-batch-mute"],
+    ] as const
+  ).map(([part, summary, request]): Operation => ({
+    method: "POST",
+    path: "/alerts" + part,
+    summary,
+    permission: "alerts.handle",
+    request,
+    response: part.endsWith("/resolve") ? "operation-ok" : "alert-count",
+  })),
+  {
+    method: "GET",
+    path: "/alert-options",
+    summary: "列出告警来源、设备与模板",
+    permission: "alerts.read",
+    response: "alert-options",
+  },
+  {
+    method: "GET",
+    path: "/alert-rules",
+    summary: "列出授权范围内的告警规则",
+    permission: "alerts.manage",
+    response: "alert-rules",
+  },
+  {
+    method: "POST",
+    path: "/alert-rules",
+    summary: "创建告警规则（revision 为 0）",
+    permission: "alerts.manage",
+    request: "alert-rule-request",
+    response: "operation-ok",
+  },
+  {
+    method: "PUT",
+    path: "/alert-rules/:id",
+    summary: "更新告警规则",
+    permission: "alerts.manage",
+    request: "alert-rule-request",
+    response: "operation-ok",
+  },
+  {
+    method: "DELETE",
+    path: "/alert-rules/:id",
+    summary: "删除告警规则",
+    permission: "alerts.manage",
+    request: "alert-rule-delete",
+    response: "operation-ok",
+  },
+  {
+    method: "GET",
+    path: "/alert-silences",
+    summary: "列出临时静默或维护窗口",
+    permission: "alerts.handle",
+    alternatives: ["alerts.manage"],
+    response: "alert-windows",
+  },
+  {
+    method: "POST",
+    path: "/alert-silences",
+    summary: "创建维护窗口",
+    permission: "alerts.manage",
+    request: "alert-window-request",
+    response: "operation-created",
+  },
+  {
+    method: "DELETE",
+    path: "/alert-silences/:id",
+    summary: "取消临时静默或维护窗口",
+    permission: "alerts.handle",
+    alternatives: ["alerts.manage"],
+    request: "operation-empty",
+    response: "operation-ok",
+  },
+  ...(
+    [
+      [
+        "POST",
+        files + "/bindings",
+        "查看服务关联路径（另需 services.read）",
+        "files.read",
+        "file-bindings-request",
+        "file-bindings",
+      ],
+      [
+        "POST",
+        files + "/storage",
+        "查看目录容量、组和备份用量",
+        "files.read",
+        "file-root-request",
+        "file-storage",
+      ],
+      [
+        "POST",
+        files + "/transfers",
+        "发起上传或下载",
+        "files.download",
+        "file-transfer-request",
+        "file-transfer",
+        ["files.upload"],
+        "upload",
+      ],
+      [
+        "GET",
+        transfer,
+        "查询传输状态",
+        "files.download",
+        undefined,
+        "file-transfer",
+        ["files.upload"],
+      ],
+      [
+        "PUT",
+        transfer + "/chunks/:index",
+        "上传一个分块",
+        "files.upload",
+        "operation-bytes",
+        "file-offset",
+      ],
+      [
+        "GET",
+        transfer + "/chunks/:index",
+        "下载一个分块",
+        "files.download",
+        undefined,
+        "operation-bytes",
+      ],
+      [
+        "POST",
+        transfer + "/commit",
+        "校验摘要并完成传输",
+        "files.download",
+        "file-commit-request",
+        "file-transfer",
+        ["files.upload"],
+      ],
+      [
+        "POST",
+        transfer + "/cancel",
+        "取消传输",
+        "files.download",
+        "operation-empty",
+        "file-transfer",
+        ["files.upload"],
+      ],
+      [
+        "POST",
+        files + "/edits/open",
+        "打开文本编辑（另需 files.preview）",
+        "files.write",
+        "file-open-request",
+        "file-open",
+      ],
+      [
+        "POST",
+        stage,
+        "预留编辑或替换暂存区（另需 files.preview 或 files.upload）",
+        "files.write",
+        "file-stage-request",
+        "operation-created",
+      ],
+      [
+        "PUT",
+        stage + "/:idStage/:index",
+        "提交暂存分块",
+        "files.write",
+        "operation-bytes",
+        "file-offset",
+      ],
+      [
+        "POST",
+        stage + "/:idStage/discard",
+        "放弃暂存",
+        "files.write",
+        "operation-empty",
+        "operation-empty",
+      ],
+      [
+        "POST",
+        files + "/versions",
+        "列出备份版本",
+        "files.backup",
+        "file-catalog-request",
+        "file-catalog",
+      ],
+      [
+        "POST",
+        files + "/trash",
+        "列出回收站记录",
+        "files.restore",
+        "file-catalog-request",
+        "file-catalog",
+      ],
+      [
+        "POST",
+        files + "/versions/:record/preview",
+        "预览或下载备份（另需 files.preview 或 files.download）",
+        "files.backup",
+        "file-archive-request",
+        "file-archive",
+      ],
+      [
+        "POST",
+        ops + "/prepare",
+        "预检文件变更",
+        "files.write",
+        "file-prepare-request",
+        "file-prepared",
+        fileChanges,
+      ],
+      [
+        "POST",
+        ops,
+        "确认并提交文件变更",
+        "files.write",
+        "file-submit-request",
+        "file-operation",
+        fileChanges,
+        "required",
+      ],
+      [
+        "GET",
+        ops + "/:operation",
+        "查询文件变更",
+        "files.write",
+        undefined,
+        "file-operation",
+        fileChanges,
+      ],
+      [
+        "POST",
+        ops + "/:operation/cancel",
+        "取消尚未放行的变更",
+        "files.write",
+        "operation-empty",
+        "file-operation",
+        fileChanges,
+      ],
+    ] as const
+  ).map(
+    ([
+      method,
+      path,
+      summary,
+      permission,
+      request,
+      response,
+      alternatives,
+      idempotency,
+    ]): Operation => ({
+      method,
+      path,
+      summary,
+      permission,
+      request,
+      response,
+      alternatives,
+      idempotency,
+    }),
+  ),
   {
     method: "GET",
     path: "/devices/:id/host-config",
@@ -247,7 +624,7 @@ export const publicOperations: Operation[] = [
   {
     method: "POST",
     path: "/devices/:id/files/preview",
-    summary: "预览限定范围的 UTF-8 文本",
+    summary: "预览受限 UTF-8 文本或图片",
     permission: "files.preview",
     request: "file-preview-request",
     response: "file-preview",
@@ -635,6 +1012,10 @@ export function openApiDocument() {
       component,
     );
   }
+  Object.assign(
+    schemas,
+    operationSchemas((schemas.alert as any).properties.rule),
+  );
   const id = { type: "string", minLength: 1, maxLength: 128 };
   const terminalSession = {
     type: "object",
@@ -726,6 +1107,17 @@ export function openApiDocument() {
   const paths: Record<string, any> = {};
   const pathParams = /:([a-zA-Z_][a-zA-Z0-9_]*)/g;
   const paramSchemas: Record<string, object> = {
+    id,
+    unit: {
+      type: "string",
+      pattern: "^(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,191}\\.service$",
+    },
+    ...Object.fromEntries(
+      ["task", "transfer", "operation", "record", "idStage", "run"].map((k) => [
+        k,
+        { type: "string", format: "uuid" },
+      ]),
+    ),
     stream: { type: "string", enum: ["stdout", "stderr"] },
     containerId: {
       type: "string",
@@ -742,11 +1134,16 @@ export function openApiDocument() {
       name: m[1],
       in: "path",
       required: true,
-      schema: paramSchemas[m[1]!] ?? { type: "string" },
+      schema:
+        m[1] === "index" && op.path.startsWith(files + "/")
+          ? { type: "integer", minimum: 0, maximum: 511 }
+          : m[1] === "ref" && op.path.startsWith(processes)
+            ? { type: "string", pattern: "^[a-f0-9]{32}$" }
+            : (paramSchemas[m[1]!] ?? { type: "string" }),
     }));
     for (const [name, schema] of Object.entries(op.query ?? {}))
       parameters.push({ name, in: "query", schema });
-    if (op.permission === "alerts.read") {
+    if (op.permission === "alerts.read" && op.response !== "alert-options") {
       const flag = { type: "integer", enum: [0, 1] },
         positive = { type: "integer", minimum: 1 },
         text = { type: "string" };
@@ -767,7 +1164,12 @@ export function openApiDocument() {
               duration: { type: "integer", minimum: 0 },
               range: { enum: ["24h", "7d", "30d", "90d"] },
               disposition: {
-                enum: ["recovered", "target_removed", "rule_changed"],
+                enum: [
+                  "recovered",
+                  "resolved",
+                  "target_removed",
+                  "rule_changed",
+                ],
               },
               event: { enum: ["opened", "recovered"] },
               from: positive,
@@ -801,6 +1203,7 @@ export function openApiDocument() {
         state: { type: "string" },
         file: { type: "string" },
         favorite: { type: "boolean" },
+        operable: { type: "boolean" },
         sort: { enum: ["priority", "name", "memory", "restarts"] },
         offset: { type: "integer", minimum: 0, maximum: 4096 },
         limit: { enum: [20, 50, 100] },
@@ -843,6 +1246,10 @@ export function openApiDocument() {
           service: { type: "string", maxLength: 96 },
           state: { enum: ["R", "S", "D", "T", "Z"] },
           sort: { enum: ["cpu", "rss", "uptime", "pid"] },
+          operable: {
+            type: "boolean",
+            description: "仅限具备 processes.terminate 的调用者",
+          },
           desc: { type: "boolean" },
           limit: { type: "integer", enum: [20, 50, 100] },
           offset: { type: "integer", minimum: 0, maximum: 8192 },
@@ -1005,18 +1412,65 @@ export function openApiDocument() {
         in: "query",
         schema: { type: "integer", minimum: 0 },
       });
-    if (op.path === "/commands" || op.permission === "docker.manage")
+    if (
+      op.idempotency ||
+      op.path === "/commands" ||
+      op.permission === "docker.manage"
+    )
       parameters.push({
         name: "Idempotency-Key",
         in: "header",
-        required: true,
-        schema: { type: "string", minLength: 1, maxLength: 128 },
+        required: op.idempotency !== "upload",
+        description:
+          op.idempotency === "upload"
+            ? "上传必填，下载不使用"
+            : "同一请求重试时沿用原键",
+        schema: {
+          type: "string",
+          minLength: op.path.startsWith(files + "/") ? 8 : 1,
+          maxLength: 128,
+        },
       });
-    const binary = op.path.includes("/output/");
+    const binary =
+      op.path.includes("/output/") || op.response === "operation-bytes";
+    const media =
+      op.response === "file-preview"
+        ? ["image/png", "image/jpeg", "image/gif", "image/webp"]
+        : op.response === "file-archive"
+          ? ["application/octet-stream"]
+          : [];
+    const grants = [op.permission, ...(op.alternatives ?? [])].join(" 或 ");
+    const detail = op.path.startsWith(files + "/")
+      ? "需要 devices.read、files.read" +
+        (op.permission === "files.read" ? "" : " 以及 " + grants) +
+        "。受目录授权限制，内容与变更须 HTTPS。" +
+        (op.path.startsWith(ops)
+          ? "按计划校验：创建需 write，编辑另需 preview，替换另需 upload，复制另需 download，移动或重命名另需 delete。移入回收站需 delete，改权需 permissions，备份和锁定需 backup，恢复需 restore 与 write，恢复权限另需 permissions，清理需 purge。"
+          : op.path.includes("/transfers") || op.path.startsWith(stage)
+            ? "传输按方向校验，分块上限 1 MiB。"
+            : "")
+      : op.response === "alert-options"
+        ? "需要 devices.read 和 alerts.read。仅返回可见设备及有来源权限的模板。"
+        : op.permission === "alerts.handle" || op.permission === "alerts.manage"
+          ? "需要 devices.read、alerts.read、来源读取权限与 " +
+            grants +
+            "。临时静默需 alerts.handle，维护窗口需 alerts.manage。全局及组配置仅限全部设备范围的管理员所属令牌。"
+          : op.permission === "network.diagnose" ||
+              op.permission === "network.peers"
+            ? "需要 devices.read、network.inspect 和 " +
+              grants +
+              "，仅限授权设备。"
+            : undefined;
     (paths[path] ??= {})[op.method.toLowerCase()] = {
       summary: op.summary,
+      ...(op.permission
+        ? {
+            "x-permissions-any-of": [op.permission, ...(op.alternatives ?? [])],
+          }
+        : {}),
       description:
         op.description ??
+        detail ??
         (op.permission === "alerts.read"
           ? "需要 devices.read、alerts.read 和来源读取权限。history=1 取已结束记录。按事件筛选时同时传 event、from 和 to，时间为左闭右开毫秒区间。仅支持读取。"
           : op.permission === "metrics.read"
@@ -1024,7 +1478,7 @@ export function openApiDocument() {
             : op.permission === "services.read"
               ? "需 devices.read 与 services.read。仅可查询，snapshot 固定分页，服务日志另需 logs.read 及单元授权。"
               : op.permission === "network.inspect"
-                ? "需要 devices.read 和 network.inspect。进程归属另需 processes.read，单元名称另需 services.read。通过 snapshot 固定分页。纯 SSH 需手动采集。Token 无对端明细或主动诊断权限。"
+                ? "需要 devices.read 和 network.inspect。进程归属另需 processes.read，单元名称另需 services.read。通过 snapshot 固定分页。纯 SSH 需手动采集。完整对端与诊断分别另需 network.peers 和 network.diagnose。"
                 : op.permission === "processes.read"
                   ? "需要 devices.read 和 processes.read，且在 Token 和所属用户当前设备范围内。仅支持查询，数字搜索精确匹配 PID。使用 snapshot 固定分页和父子关系，纯 SSH 设备需先手动采集。"
                   : op.permission
@@ -1036,7 +1490,9 @@ export function openApiDocument() {
             requestBody: {
               required: true,
               content: {
-                "application/json": {
+                [op.request === "operation-bytes"
+                  ? "application/octet-stream"
+                  : "application/json"]: {
                   schema: op.request
                     ? ref(op.request)
                     : {
@@ -1054,12 +1510,16 @@ export function openApiDocument() {
         "200": {
           description: "成功",
           content: {
+            ...Object.fromEntries(
+              media.map((type) => [type, { schema: ref("operation-bytes") }]),
+            ),
             [binary ? "application/octet-stream" : "application/json"]: {
-              schema: binary
-                ? { type: "string", format: "binary" }
-                : op.response
-                  ? ref(op.response)
-                  : {},
+              schema:
+                binary && !op.response
+                  ? { type: "string", format: "binary" }
+                  : op.response
+                    ? ref(op.response)
+                    : {},
             },
           },
         },

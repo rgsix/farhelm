@@ -64,6 +64,17 @@ test("socket snapshots preserve sharing and separate UDP, local and privileged p
   assert.throws(() =>
     get({ ...admin, api_token_id: "id" }, "connections/peers"),
   );
+  assert.equal(
+    get(
+      {
+        ...scoped,
+        api_token_id: "id",
+        permissions: [...scoped.permissions!, "network.peers"],
+      },
+      "connections/peers",
+    ).ranked[0]!.label,
+    "::2",
+  );
   assert.throws(() => get(scoped, "connections/processes"));
   assert.equal(get(admin, "connections/peers").ranked[0]!.label, "::2");
   assert.equal(

@@ -22,25 +22,45 @@
           "id": {
             "enum": [
               "devices.read",
+              "metrics.read",
+              "files.read",
+              "files.preview",
+              "files.download",
+              "files.upload",
+              "files.write",
+              "files.delete",
+              "files.permissions",
+              "files.backup",
+              "files.restore",
+              "files.purge",
+              "docker.read",
+              "docker.manage",
+              "services.read",
+              "services.restart",
+              "services.manage",
+              "logs.read",
+              "processes.read",
+              "processes.terminate",
+              "processes.force_terminate",
               "terminal.connect",
               "terminal.sudo",
               "tasks.read",
               "tasks.read_all",
               "tasks.execute",
+              "scripts.run",
+              "scripts.manage",
               "recordings.read",
               "recordings.read_all",
               "audit.read",
               "audit.read_all",
               "health.manage",
-              "network.manage", "network.inspect", "alerts.read",
-              "metrics.read",
-              "services.read",
-              "files.read",
-              "files.preview",
-              "logs.read",
-              "processes.read",
-              "docker.read",
-              "docker.manage"
+              "alerts.read",
+              "alerts.handle",
+              "alerts.manage",
+              "network.inspect",
+              "network.peers",
+              "network.diagnose",
+              "network.manage"
             ]
           },
           "label": {
@@ -54,10 +74,18 @@
             "maxLength": 200
           }
         },
-        "required": ["id", "label", "description"]
+        "required": [
+          "id",
+          "label",
+          "description"
+        ]
       },
-      "maxItems": 22
+      "maxItems": 40
     }
   },
-  "required": ["v", "tokens", "permissions"]
+  "required": [
+    "v",
+    "tokens",
+    "permissions"
+  ]
 }

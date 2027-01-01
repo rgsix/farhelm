@@ -210,10 +210,7 @@ export function registerFiles(app: FastifyInstance, d: Options) {
       }
       const mode = str(b.mode, 4, 5),
         version = digest(b.version);
-      if (
-        !["full", "head", "tail", "image"].includes(mode) ||
-        (user.api_token_id && mode === "image")
-      )
+      if (!["full", "head", "tail", "image"].includes(mode))
         fail(403, "PERMISSION_DENIED");
       if (reading >= 8 || (active.get(id) ?? 0) >= 2) fail(429, "FILE_BUSY");
       audit("requested");

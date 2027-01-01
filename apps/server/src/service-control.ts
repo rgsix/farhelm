@@ -86,7 +86,7 @@ export function registerControl(
     const { id, user, owner, sshKey } = d.access(req),
       unit = target(req),
       policy = p.effective(user, id)(unit);
-    if (sshKey || user.api_token_id || !policy.actions.has(operation))
+    if (sshKey || !policy.actions.has(operation))
       fail(403, "PERMISSION_DENIED");
     return { id, user, unit, owner, grant: policy.revision };
   }
@@ -137,17 +137,17 @@ export function registerControl(
     const { id, user } = d.access(req),
       unit = target(req);
     const row = db.prepare(sql + " AND o.task_id=?").get(id, unit, task);
-    if (!row || user.api_token_id) fail(404, "TASK_NOT_FOUND");
+    if (!row) fail(404, "TASK_NOT_FOUND");
     const item = view(row);
+    const own = row.actor_id === user.id;
+    const history =
+      hasPermission(user, "tasks.read") &&
+      (own || canReadOtherHistory(user, "tasks"));
+    const authorized = p.effective(user, id)(unit).actions.has(item.operation);
     if (
-      !(
-        hasPermission(user, "tasks.read") &&
-        (row.actor_id === user.id || canReadOtherHistory(user, "tasks"))
-      ) &&
-      !(
-        row.actor_id === user.id &&
-        p.effective(user, id)(unit).actions.has(item.operation)
-      )
+      user.api_token_id
+        ? !authorized || !(own || history)
+        : !(history || (own && authorized))
     )
       fail(403, "PERMISSION_DENIED");
     return { v: 1, ...item };
@@ -156,6 +156,9 @@ export function registerControl(
     const { id, user } = d.access(req);
     if (!hasPermission(user, "tasks.read")) fail(403, "PERMISSION_DENIED");
     reply.header("cache-control", "no-store");
+    const actions = p.effective(user, id)(target(req)).actions;
+    if (user.api_token_id && ![...actions].some((a) => a !== "logs"))
+      fail(403, "PERMISSION_DENIED");
     const rows = db
       .prepare(
         sql + " AND (? OR t.actor_id=?) ORDER BY o.created_at DESC LIMIT 50",
@@ -166,7 +169,12 @@ export function registerControl(
         Number(canReadOtherHistory(user, "tasks")),
         user.id,
       );
-    return { v: 1, items: rows.map(view) };
+    return {
+      v: 1,
+      items: rows
+        .map(view)
+        .filter((item) => !user.api_token_id || actions.has(item.operation)),
+    };
   });
   app.get(base + "/verifications/:task", async (req, reply) => {
     reply.header("cache-control", "no-store");

@@ -21,7 +21,7 @@ const settings = {
   targets: ["tcp://127.0.0.1:8000", "http://localhost/"],
 };
 const request = { v: 1, kind: "probe", target: "0", revision: 2 };
-test("only live configured targets can be diagnosed, never via Token", () => {
+test("only live configured targets can be diagnosed, including via authorized tokens", () => {
   const validate = (p: object, u = admin) =>
     diagnosticTarget({ ...request, ...p }, u, settings, {
       revision: 2,
@@ -37,6 +37,17 @@ test("only live configured targets can be diagnosed, never via Token", () => {
   ])
     assert.throws(() => validate(p));
   assert.throws(() => validate({}, { ...admin, api_token_id: "token" }));
+  assert.equal(
+    validate(
+      {},
+      {
+        ...admin,
+        api_token_id: "token",
+        permissions: ["devices.read", "network.inspect", "network.diagnose"],
+      },
+    ).target,
+    "0",
+  );
   assert.throws(() =>
     validate({}, { ...admin, permissions: ["network.inspect"] }),
   );

@@ -233,7 +233,7 @@ export function registerChanges(
     const root = uuid(b.root_id);
     const gates = actions.map((a) => target(req, root, a));
     const t = gates[0]!;
-    if (t.user.api_token_id || !d.secure(req)) fail(403, "PERMISSION_DENIED");
+    if (!d.secure(req)) fail(403, "PERMISSION_DENIED");
     if (!t.session.changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     const guard = () => {
       for (const g of gates) g.guard();
@@ -403,7 +403,6 @@ export function registerChanges(
       s.t.owner !== a.owner ||
       s.t.id !== a.id ||
       a.session !== s.t.session ||
-      a.user.api_token_id ||
       !d.secure(req)
     )
       fail(404, "FILE_EXPIRED");
@@ -610,11 +609,14 @@ export function registerChanges(
       !row ||
       who.id !== row.device_id ||
       who.owner !== row.owner ||
-      who.user.id !== row.actor_id ||
-      who.user.api_token_id
+      who.user.id !== row.actor_id
     )
       fail(404, "FILE_EXPIRED");
+    if (!d.secure(req)) fail(403, "FILE_HTTPS_REQUIRED");
     const t = target(req, String(row.root_id), "read");
+    if (who.user.api_token_id)
+      for (const action of needed({ op: row.operation }))
+        target(req, t.r.id, action);
     if (t.r.revision !== row.revision) fail(409, "FILE_CHANGED");
     const live = running.get(id);
     return {

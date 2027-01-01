@@ -57,7 +57,7 @@ PID 1、root 或其他账号的进程、Agent 和启动链、Agent 的任务与�
 
 ## API 与 Skill
 
-[API Token](api-tokens.md) 须显式选择「查看设备」「查看进程」及设备范围，并受所属账号当前授权限制。进程接口只开放查询与纯 SSH 手动采集。下例在仓库根目录运行，凭据配置见 [API Skill](../skills/farhelm-api/SKILL.md)。
+[API Token](api-tokens.md) 须显式选择「查看设备」「查看进程」及设备范围，并受所属账号当前授权限制。控制进程还需单独授权并完成两步确认，纯 SSH 仅支持手动采集。下例在仓库根目录运行，凭据配置见 [API Skill](../skills/farhelm-api/SKILL.md)。
 
 ```sh
 python3 skills/farhelm-api/scripts/farhelm.py processes DEVICE_ID --sort rss --limit 20

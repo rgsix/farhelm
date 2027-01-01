@@ -60,8 +60,12 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
   });
   assert.equal(created.statusCode, 200);
   const token = created.json().secret;
-  assert.deepEqual(await roots(token), []);
-  assert.equal(agent.probes.length, 0);
+  const defaults = await roots(token);
+  assert.deepEqual(
+    defaults.map((r: any) => [r.path, r.actions]),
+    [["/", ["read", "preview"]]],
+  );
+  assert.deepEqual(agent.probes, ["/"]);
   const [list, again] = await Promise.all([roots(admin), roots(admin)]);
   assert.deepEqual(again, list);
   assert.equal(list.length, 2);
@@ -106,8 +110,8 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
     (await put({ ...cfg, path: "/srv/logs/sub" }, 409)).error,
     "FILE_OVERLAP",
   );
-  assert.deepEqual(await roots(token), []);
-  await stat(token, system.id, 403);
+  assert.deepEqual(await roots(token), defaults);
+  await stat(token, system.id, 200);
   for (const role of ["business", "auditor"] as const) {
     s.store.seedUser({
       username: role,
@@ -165,6 +169,7 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
       [[logs.id, ["read"]]],
     );
     await stat(reader, system.id, 403);
+    await stat(token, system.id, 403);
     assert.deepEqual(
       (await roots(token)).map((r: any) => [r.id, r.actions]),
       [[logs.id, ["read", "preview"]]],
@@ -190,7 +195,7 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
   assert.deepEqual(await roots(reader), [
     { ...system, actions: ["read", "write"] },
   ]);
-  assert.deepEqual(await roots(token), []);
+  assert.deepEqual(await roots(token), defaults);
   await agent.disconnect();
   const legacy = await connect();
   assert.ok((await roots(admin)).every((r: any) => !r.builtin));
@@ -207,5 +212,132 @@ test("root negotiation, device scope, role defaults, narrower grants and API tok
     "download",
   ]);
   assert.equal(readonly.probes.length, 0);
+  agent.check();
+});
+
+test("file changes and service control bind HTTPS confirmations to the token and audit release", async (t) => {
+  const { s, db, admin, connect } = await fixture(t);
+  const agent = await connect({ systemRoot: true });
+  const call = async (
+    method: "POST" | "GET" | "PUT",
+    path: string,
+    token: string,
+    payload?: object,
+    status = 200,
+  ) => {
+    const r = await s.app.inject({
+      method,
+      url: "/api/v1" + path,
+      headers: { ...auth(token), "idempotency-key": "test-key-" + path },
+      payload,
+    });
+    agent.check();
+    assert.equal(r.statusCode, status, path + " " + r.body.slice(0, 300));
+    return r.json();
+  };
+  const permissions = [
+    "devices.read",
+    "files.read",
+    "files.write",
+    "services.read",
+    "services.restart",
+  ];
+  const issue = (ps: string[]) =>
+    call("POST", "/api-tokens", admin, {
+      v: 1,
+      name: "ops",
+      device_scope: ["device"],
+      permissions: ps,
+      expires_at: Date.now() + 60000,
+    });
+  const { secret, token } = await issue(permissions),
+    reader = await issue(["devices.read", "files.read", "services.read"]);
+  const file = "/devices/device/files",
+    service = "/devices/device/services/orders.service";
+  const [root] = (await call("GET", file + "/roots", secret)).roots;
+  assert.deepEqual(root.actions, ["read", "write"]);
+  const request = {
+    v: 1,
+    root_id: root.id,
+    revision: root.revision,
+    plan: { op: "create", path: "new.txt" },
+  };
+  await call("POST", file + "/operations/prepare", reader.secret, request, 403);
+  await call(
+    "POST",
+    file + "/operations/prepare",
+    secret,
+    {
+      ...request,
+      plan: { op: "trash", path: "old.txt", version: "a".repeat(64) },
+    },
+    403,
+  );
+  const { id, confirmation } = await call(
+    "POST",
+    file + "/operations/prepare",
+    secret,
+    request,
+  );
+  await call("POST", file + "/operations", secret, { v: 1, id, confirmation });
+  for (let i = 0; i < 100 && s.store.task(id).status !== "SUCCEEDED"; i++) {
+    agent.check();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.equal(
+    (await call("GET", file + "/operations/" + id, secret)).status,
+    "SUCCEEDED",
+  );
+  const detail = await call("GET", service, secret);
+  assert.deepEqual(detail.actions.sort(), ["reload", "restart"]);
+  const prepare = { v: 1, operation: "restart", revision: detail.revision };
+  await call("POST", service + "/prepare", reader.secret, prepare, 403);
+  await call(
+    "POST",
+    service + "/prepare",
+    secret,
+    { ...prepare, operation: "stop" },
+    403,
+  );
+  const pin = await call("POST", service + "/prepare", secret, prepare);
+  const submit = {
+    v: 1,
+    operation: "restart",
+    confirmation: pin.confirmation,
+    reason: "test",
+  };
+  await call("POST", service + "/control", admin, submit, 409);
+  await call("POST", service + "/control", secret, submit);
+  await call("GET", service + "/verifications/" + pin.task_id, secret);
+  for (const action of ["file.change", "service.requested"]) {
+    const rows = db
+      .prepare("SELECT detail_json,request_context FROM audit WHERE action=?")
+      .all(action);
+    assert.ok(rows.length > 0);
+    if (action === "file.change")
+      assert.ok(
+        rows.some(
+          (r) => JSON.parse(String(r.detail_json)).result === "authorized",
+        ),
+      );
+    for (const row of rows)
+      assert.equal(
+        JSON.parse(String(row.request_context)).api_token_id,
+        token.id,
+      );
+  }
+  await call("PUT", service + "/authorizations", admin, {
+    v: 1,
+    revision: 0,
+    grants: [{ kind: "user", id: token.owner_id, actions: ["reload"] }],
+  });
+  await call("POST", service + "/prepare", secret, prepare, 403);
+  await call(
+    "GET",
+    service + "/verifications/" + pin.task_id,
+    secret,
+    undefined,
+    403,
+  );
   agent.check();
 });

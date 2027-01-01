@@ -92,11 +92,10 @@ export function servicePolicy(d: ServiceOptions) {
       !admin && [...policies.values()].some((p) => p.grants.some(matches));
     const controls = verbs.filter(
       (action) =>
-        !user.api_token_id &&
-        (admin ||
-          hasPermission(user, "services.manage") ||
-          ((action === "restart" || action === "reload") &&
-            hasPermission(user, "services.restart"))),
+        admin ||
+        hasPermission(user, "services.manage") ||
+        ((action === "restart" || action === "reload") &&
+          hasPermission(user, "services.restart")),
     );
     return (unit: string) => {
       const policy = policies.get(unit);

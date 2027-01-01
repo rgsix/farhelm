@@ -23,7 +23,7 @@
       "enum": [
         "full",
         "head",
-        "tail"
+        "tail", "image"
       ]
     }
   },

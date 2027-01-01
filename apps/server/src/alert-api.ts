@@ -12,7 +12,7 @@ import {
 import { DAY, mutedSql, type Incident } from "./alert-store.js";
 import type { AlertSources } from "./alert-sources.js";
 import { hasPermission, type Permission } from "./permissions.js";
-import type { User } from "./types.js";
+import { API_TOKEN_OWNER_ROLE, type User } from "./types.js";
 import {
   fail,
   integer,
@@ -111,7 +111,7 @@ export function registerAlertApi(
       !hasPermission(user, "devices.read") ||
       !hasPermission(user, "alerts.read") ||
       !hasPermission(user, permission) ||
-      ((web || req.method !== "GET") && user.api_token_id)
+      (web && user.api_token_id)
     )
       deny();
     reply.header("Cache-Control", "no-store");
@@ -133,6 +133,7 @@ export function registerAlertApi(
           sql,
       )
       .get(id, ...args);
+    if (!row && user.api_token_id) deny();
     if (!row) missing();
     return row as unknown as Incident;
   }
@@ -189,6 +190,12 @@ export function registerAlertApi(
       where += history
         ? " AND a.closed_at IS NOT NULL"
         : " AND a.closed_at IS NULL";
+    if (
+      u.api_token_id &&
+      (device || q.device) &&
+      !visible(u, device ?? str(q.device, 1, 128))
+    )
+      deny();
     if (
       device &&
       (!visible(u, device) ||
@@ -488,7 +495,7 @@ export function registerAlertApi(
     };
   });
   app.post(inbox + "/read", (req, reply) => {
-    const u = auth(req, reply),
+    const u = auth(req, reply, "alerts.read", true),
       b = payload(req, ["id", "through"]),
       { sql, args } = filter(u);
     if ((b.id === undefined) === (b.through === undefined))
@@ -604,6 +611,27 @@ export function registerAlertApi(
         return { v: 1, ok: true, count: ids.size };
       });
     }
+  app.post(path + "/:id/resolve", (req, reply) => {
+    const u = auth(req, reply, "alerts.handle"),
+      b = payload(req, ["revision", "note"]);
+    const a = one(u, routeId(req));
+    if (a.closed_at || a.revision !== b.revision) conflict();
+    engine.resolve(
+      a,
+      Date.now(),
+      u.username,
+      textField(b.note ?? "", 500),
+      () => audit(u, "resolve", a.id, a.device_id),
+    );
+    return { v: 1, ok: true };
+  });
+  // Global and group policy also requires the owner's interactive admin right.
+  const globalAccess = (u: User) =>
+    u.api_token_id
+      ? u[API_TOKEN_OWNER_ROLE] === "admin" && u.device_scope === "*"
+      : u.role === "admin";
+  const inaccessible = (u: User): never =>
+    u.api_token_id ? deny() : missing();
   const rules = root + "/alert-rules",
     silences = root + "/alert-silences";
   const deviceVisible = (u: User, id: string) =>
@@ -613,7 +641,7 @@ export function registerAlertApi(
       .get(id);
   const canRule = (u: User, r: Rule) =>
     canView(u, r.kind) &&
-    (r.scope === "device" ? deviceVisible(u, r.target) : u.role === "admin");
+    (r.scope === "device" ? deviceVisible(u, r.target) : globalAccess(u));
   function validateRule(u: User, r: Rule) {
     if (!canRule(u, r)) deny();
     if (
@@ -673,7 +701,7 @@ export function registerAlertApi(
     }
   }
   app.get(root + "/alert-options", (req, reply) => {
-    const u = auth(req, reply, "alerts.read", true),
+    const u = auth(req, reply, "alerts.read"),
       mg = hasPermission(u, "alerts.manage");
     const devices = db
       .prepare(
@@ -721,7 +749,7 @@ export function registerAlertApi(
       .all()
       .filter(
         (g) =>
-          u.role === "admin" ||
+          globalAccess(u) ||
           options.some((d) => d.groups.includes(String(g.id))),
       );
     return {
@@ -734,7 +762,7 @@ export function registerAlertApi(
     };
   });
   app.get(rules, (req, reply) => {
-    const u = auth(req, reply, "alerts.manage", true);
+    const u = auth(req, reply, "alerts.manage");
     return { v: 1, items: engine.rules.filter((r) => canRule(u, r)) };
   });
   for (const method of ["POST", "PUT", "DELETE"] as const)
@@ -751,7 +779,7 @@ export function registerAlertApi(
             ? undefined
             : (engine.rules.find(
                 (r) => r.id === routeId(req) && canRule(u, r),
-              ) ?? missing());
+              ) ?? inaccessible(u));
         if (
           deleting &&
           (!old || old.id.startsWith("default-") || b.revision !== old.revision)
@@ -760,6 +788,7 @@ export function registerAlertApi(
         const r = deleting
           ? old!
           : parseRule(b.rule, old?.id ?? randomUUID(), old);
+        if (!deleting && u.api_token_id && !canRule(u, r)) deny();
         if (
           old &&
           (old.scope !== r.scope ||
@@ -790,9 +819,9 @@ export function registerAlertApi(
   const allowedWindow = (u: User, s: Record<string, unknown>) =>
     hasPermission(u, s.temporary ? "alerts.handle" : "alerts.manage") &&
     (!s.kind || canView(u, String(s.kind))) &&
-    (s.device_id ? deviceVisible(u, String(s.device_id)) : u.role === "admin");
+    (s.device_id ? deviceVisible(u, String(s.device_id)) : globalAccess(u));
   app.get(silences, (req, reply) => {
-    const u = auth(req, reply, "alerts.read", true);
+    const u = auth(req, reply, "alerts.read");
     if (
       !hasPermission(u, "alerts.handle") &&
       !hasPermission(u, "alerts.manage")
@@ -809,17 +838,21 @@ export function registerAlertApi(
   app.post(silences, (req, reply) => {
     const u = auth(req, reply, "alerts.manage"),
       b = payload(req, ["scope", "target", "starts_at", "ends_at", "reason"]);
-    const target = str(b.target, 1, 128),
+    const target =
+        b.scope === "all" ? str(b.target ?? "", 0, 0) : str(b.target, 1, 128),
       reason = textField(b.reason ?? "", 200),
       times = period(b, false);
     let device: string | null = null,
       kind: string | null = null;
-    if (b.scope === "device") {
-      if (!deviceVisible(u, target)) missing();
+    if (b.scope === "all") {
+      if (!globalAccess(u)) deny();
+    } else if (b.scope === "device") {
+      if (!deviceVisible(u, target)) inaccessible(u);
       device = target;
     } else if (b.scope === "rule") {
       const rule =
-        engine.rules.find((r) => r.id === target && canRule(u, r)) ?? missing();
+        engine.rules.find((r) => r.id === target && canRule(u, r)) ??
+        inaccessible(u);
       device = rule.scope === "device" ? rule.target : null;
       kind = rule.kind;
     } else fail(400, "INVALID_ALERT_SCOPE");
@@ -834,7 +867,7 @@ export function registerAlertApi(
       id = routeId(req);
     payload(req, []);
     const s = db.prepare("SELECT * FROM alert_silences WHERE id=?").get(id);
-    if (!s || !allowedWindow(u, s)) return missing();
+    if (!s || !allowedWindow(u, s)) return inaccessible(u);
     const now = Date.now();
     if (s.cancelled_at || Number(s.ends_at) <= now) conflict();
     store.transaction(() => {

@@ -17,39 +17,223 @@
       "items": {
         "enum": [
           "devices.read",
+          "metrics.read",
+          "files.read",
+          "files.preview",
+          "files.download",
+          "files.upload",
+          "files.write",
+          "files.delete",
+          "files.permissions",
+          "files.backup",
+          "files.restore",
+          "files.purge",
+          "docker.read",
+          "docker.manage",
+          "services.read",
+          "services.restart",
+          "services.manage",
+          "logs.read",
+          "processes.read",
+          "processes.terminate",
+          "processes.force_terminate",
           "terminal.connect",
           "terminal.sudo",
           "tasks.read",
           "tasks.read_all",
           "tasks.execute",
+          "scripts.run",
+          "scripts.manage",
           "recordings.read",
           "recordings.read_all",
           "audit.read",
           "audit.read_all",
           "health.manage",
-          "network.manage", "network.inspect", "alerts.read",
-          "metrics.read",
-          "services.read",
-          "files.read",
-          "files.preview",
-          "logs.read",
-          "processes.read",
-          "docker.read",
-          "docker.manage"
+          "alerts.read",
+          "alerts.handle",
+          "alerts.manage",
+          "network.inspect",
+          "network.peers",
+          "network.diagnose",
+          "network.manage"
         ]
       },
       "uniqueItems": true,
       "allOf": [
         {
-          "if": { "contains": { "const": "docker.manage" } },
-          "then": { "contains": { "const": "docker.read" } }
+          "if": {
+            "contains": {
+              "enum": [
+                "files.read",
+                "services.read",
+                "processes.read",
+                "metrics.read",
+                "alerts.read",
+                "network.inspect",
+                "docker.read"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "devices.read"
+            }
+          }
         },
         {
-          "if": { "contains": { "const": "docker.read" } },
-          "then": { "contains": { "const": "devices.read" } }
+          "if": {
+            "contains": {
+              "enum": [
+                "files.preview",
+                "files.download",
+                "files.upload",
+                "files.write",
+                "files.delete",
+                "files.permissions",
+                "files.backup",
+                "files.restore",
+                "files.purge"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "files.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "services.restart",
+                "services.manage",
+                "logs.read"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "services.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "processes.terminate"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "processes.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "processes.force_terminate"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "processes.terminate"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "alerts.handle",
+                "alerts.manage"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "alerts.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "network.peers",
+                "network.diagnose"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "network.inspect"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "docker.manage"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "docker.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "tasks.read_all"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "tasks.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "recordings.read_all"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "recordings.read"
+            }
+          }
+        },
+        {
+          "if": {
+            "contains": {
+              "enum": [
+                "audit.read_all"
+              ]
+            }
+          },
+          "then": {
+            "contains": {
+              "const": "audit.read"
+            }
+          }
         }
       ],
-      "maxItems": 22,
+      "maxItems": 40,
       "minItems": 1
     },
     "device_scope": {

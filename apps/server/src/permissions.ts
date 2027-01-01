@@ -77,7 +77,9 @@ export function rolePermissions(role: Role): Permission[] {
         : [...READ_PERMISSIONS];
 }
 export function hasPermission(user: User, permission: Permission): boolean {
-  return (user.permissions ?? rolePermissions(user.role)).includes(permission);
+  return (
+    user.permissions ?? (user.api_token_id ? [] : rolePermissions(user.role))
+  ).includes(permission);
 }
 
 export function canReadOtherRecordings(user: User): boolean {

@@ -98,7 +98,7 @@ v0.3.5 开发版。进入 **设备详情 → 文件**，可以浏览、编辑和
 
 ## API 与 Skill
 
-[API Token](api-tokens.md) 必须同时满足自身范围和所有者当前权限。只开放 `/api/v1/devices/:id/files` 下的 `GET /roots` 以及 `POST /list`、`/stat`、`/preview`。Token 仅支持受限文本预览，无法查看图片正文、上传、下载、维护收藏或调整目录授权。先获取目录 ID，再使用根目录内的相对路径。接口与回执见[只读文件协议](../PROTOCOL.md#v034-scoped-files)。v0.3.5 [变更协议](../PROTOCOL.md#v035-authorized-file-changes)只用于网页登录会话，不增加 Token 或 Skill 的写权限。
+[API Token](api-tokens.md#运维接口清单) 受自身权限、所属用户当前授权和设备范围限制。无匹配策略时默认使用支持的 Agent 提供的安全根目录，匹配策略后只显示授权目录。图片预览、传输和变更须使用 HTTPS。目录策略、个人收藏、服务关联写入和备份保留策略需网页登录。
 
 使用已配置凭据和证书的 [Python 客户端](../skills/farhelm-api/scripts/farhelm.py) 可依次查看授权目录、查找日志、读取属性和尾部。
 

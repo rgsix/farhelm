@@ -128,8 +128,7 @@ export function diagnosticTarget(
   const b = object(input);
   keys(b, ["v", "kind", "target", "revision"]);
   version(b);
-  if (user.api_token_id || !hasPermission(user, "network.diagnose"))
-    fail(403, "PERMISSION_DENIED");
+  if (!hasPermission(user, "network.diagnose")) fail(403, "PERMISSION_DENIED");
   const kind = str(b.kind, 1, 6),
     target = str(b.target, 1, 36),
     revision = integer(b.revision, 1, Number.MAX_SAFE_INTEGER);
@@ -190,7 +189,6 @@ export function registerDiagnostics(
   const db = d.store.db;
   function access(req: FastifyRequest) {
     const auth = d.access(req);
-    if (auth.user.api_token_id) fail(403, "PERMISSION_DENIED");
     keys(object(req.query), []);
     return auth;
   }

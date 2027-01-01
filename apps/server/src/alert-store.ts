@@ -16,7 +16,7 @@ import {
 } from "./alert-engine.js";
 export const DAY = 86400000;
 export const mutedSql = `EXISTS (SELECT 1 FROM alert_silences s WHERE cancelled_at IS NULL AND starts_at<=$now AND ends_at>$now AND
- ((s.scope='device' AND s.target=a.device_id) OR (s.scope='alert' AND s.target=a.id) OR (s.scope='rule' AND s.target=a.rule_id)))`;
+ (s.scope='all' OR (s.scope='device' AND s.target=a.device_id) OR (s.scope='alert' AND s.target=a.id) OR (s.scope='rule' AND s.target=a.rule_id)))`;
 type Track = {
   id?: string;
   device: string;
@@ -220,6 +220,35 @@ export class AlertStore {
       reason === "recovered" && t.rule.notify_recovery,
     );
     this.db.prepare("DELETE FROM alert_rule_states WHERE alert_id=?").run(id);
+  }
+  resolve(
+    row: Incident,
+    at: number,
+    actor: string,
+    note: string,
+    audit: () => void,
+  ) {
+    const k = key(row.device_id, row.kind, row.subject),
+      track = this.tracks.get(k);
+    this.store.transaction(() => {
+      if (track?.id === row.id) this.write(track);
+      this.db
+        .prepare(
+          "UPDATE alerts SET disposition='resolved',closed_at=?,revision=revision+1 WHERE id=?",
+        )
+        .run(at, row.id);
+      this.db
+        .prepare("DELETE FROM alert_rule_states WHERE alert_id=?")
+        .run(row.id);
+      this.event(row.id, at, "resolved", false, actor, note);
+      audit();
+    });
+    // Keep the active track if the audit or transaction failed.
+    if (track?.id === row.id) {
+      track.id = undefined;
+      track.e = initial();
+      track.seen = Math.max(track.seen, at);
+    }
   }
   private end(k: string, t: Track, at: number, reason: string) {
     if (t.id) this.store.transaction(() => this.close(t, at, reason));

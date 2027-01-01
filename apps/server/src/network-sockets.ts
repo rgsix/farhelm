@@ -219,8 +219,7 @@ function allowed(user: User, view: View) {
   if (
     !hasPermission(user, "network.inspect") ||
     !hasPermission(user, "devices.read") ||
-    (view === "connections/peers" &&
-      (user.api_token_id || !hasPermission(user, "network.peers"))) ||
+    (view === "connections/peers" && !hasPermission(user, "network.peers")) ||
     (view === "connections/processes" && !hasPermission(user, "processes.read"))
   )
     fail(403, "PERMISSION_DENIED");

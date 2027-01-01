@@ -207,7 +207,7 @@ export const permissionCatalog: {
   {
     id: "alerts.handle",
     label: "处理告警",
-    description: "确认、备注和临时静默单条告警，需查看告警",
+    description: "确认、备注、解决和临时静默告警，需查看告警",
   },
   {
     id: "alerts.manage",

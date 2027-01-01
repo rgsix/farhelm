@@ -1,3 +1,4 @@
+import { auditContext, type AuditContext } from "./audit-context.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomUUID, createHash, type Hash } from "node:crypto";
 import { canonical, digest, fail, hash, integer, keys, str } from "./util.js";
@@ -33,6 +34,7 @@ export function validateFileOutcome(r: Record<string, any>) {
 }
 type Direction = "upload" | "download";
 type Live = {
+  context?: AuditContext;
   id: string;
   t: Target;
   dir: Direction;
@@ -95,7 +97,8 @@ export function transfers(
     const status = r.commit && r.dir === "upload" ? "unknown" : reason;
     store.transaction(() => {
       changed(r.id, status);
-      audit(r, status);
+      if (r.context) auditContext.run(r.context, () => audit(r, status));
+      else audit(r, status);
     });
   }
   function check(r: Live) {
@@ -109,8 +112,7 @@ export function transfers(
       !row ||
       row.device_id !== who.id ||
       row.actor_id !== who.user.id ||
-      row.owner !== who.owner ||
-      who.user.api_token_id
+      row.owner !== who.owner
     )
       fail(404, "FILE_EXPIRED");
     const t = target(req, String(row.root_id), row.direction as Direction);
@@ -159,7 +161,6 @@ export function transfers(
     const { user, id, session, r: root } = t;
     if (b.revision !== undefined && b.revision !== root.revision)
       fail(409, "FILE_CHANGED");
-    if (user.api_token_id) fail(403, "PERMISSION_DENIED");
     const key =
       dir === "upload"
         ? str(req.headers["idempotency-key"], 8, 128)
@@ -194,6 +195,7 @@ export function transfers(
     const transfer = randomUUID(),
       now = Date.now();
     const r: Live = {
+      context: user.api_token_id ? auditContext.getStore() : undefined,
       id: transfer,
       dir,
       t,

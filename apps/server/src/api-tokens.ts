@@ -30,6 +30,44 @@ import {
 
 const PREFIX = "fh_api_";
 const MAX_LIFETIME = 366 * 86400000;
+const requires: Partial<Record<Permission, Permission>> = {
+  "files.read": "devices.read",
+  "services.read": "devices.read",
+  "processes.read": "devices.read",
+  "metrics.read": "devices.read",
+  "alerts.read": "devices.read",
+  "network.inspect": "devices.read",
+  "docker.read": "devices.read",
+  "files.preview": "files.read",
+  "files.download": "files.read",
+  "files.upload": "files.read",
+  "files.write": "files.read",
+  "files.delete": "files.read",
+  "files.permissions": "files.read",
+  "files.backup": "files.read",
+  "files.restore": "files.read",
+  "files.purge": "files.read",
+  "services.restart": "services.read",
+  "services.manage": "services.read",
+  "logs.read": "services.read",
+  "processes.terminate": "processes.read",
+  "processes.force_terminate": "processes.terminate",
+  "alerts.handle": "alerts.read",
+  "alerts.manage": "alerts.read",
+  "network.peers": "network.inspect",
+  "network.diagnose": "network.inspect",
+  "docker.manage": "docker.read",
+  "tasks.read_all": "tasks.read",
+  "recordings.read_all": "recordings.read",
+  "audit.read_all": "audit.read",
+};
+function dependenciesMet(p: Permission, granted: Permission[]): boolean {
+  const parent = requires[p];
+  return (
+    !parent || (granted.includes(parent) && dependenciesMet(parent, granted))
+  );
+}
+
 interface TokenRow {
   id: string;
   owner_id: string;
@@ -49,7 +87,7 @@ interface TokenRow {
 export class ApiTokens {
   private requests = new WeakMap<
     FastifyRequest,
-    { row: TokenRow; user?: User }
+    { row: TokenRow; user?: User; audited?: boolean }
   >();
   constructor(private store: Store) {}
   private find(tokenHash: string) {
@@ -58,20 +96,6 @@ export class ApiTokens {
       .get(tokenHash) as TokenRow | undefined;
   }
   private ownerCan(user: User, permission: Permission) {
-    if (
-      (permission.startsWith("files.") &&
-        permission !== "files.read" &&
-        permission !== "files.preview") ||
-      permission === "alerts.handle" ||
-      permission === "alerts.manage" ||
-      permission === "network.peers" ||
-      permission === "network.diagnose" ||
-      permission === "services.manage" ||
-      permission === "services.restart" ||
-      permission === "processes.terminate" ||
-      permission === "processes.force_terminate"
-    )
-      return false;
     if (permission !== "terminal.sudo") return hasPermission(user, permission);
     if (!hasPermission(user, "terminal.connect")) return false;
     const policy = new AccountAuthorizations(this.store.db);
@@ -105,9 +129,10 @@ export class ApiTokens {
         : user.device_scope === "*"
           ? granted
           : granted.filter((id) => user.device_scope.includes(id));
-    const permissions = (JSON.parse(row.permissions) as Permission[]).filter(
+    const effective = (JSON.parse(row.permissions) as Permission[]).filter(
       (p) => this.ownerCan(user, p),
     );
+    const permissions = effective.filter((p) => dependenciesMet(p, effective));
     return {
       ...user,
       [API_TOKEN_OWNER_ROLE]: user.role,
@@ -115,6 +140,22 @@ export class ApiTokens {
       role: permissions.some((p) =>
         [
           "tasks.execute",
+          "scripts.run",
+          "scripts.manage",
+          "files.upload",
+          "files.write",
+          "files.delete",
+          "files.permissions",
+          "files.backup",
+          "files.restore",
+          "files.purge",
+          "services.restart",
+          "services.manage",
+          "processes.terminate",
+          "processes.force_terminate",
+          "alerts.handle",
+          "alerts.manage",
+          "network.diagnose",
           "terminal.connect",
           "health.manage",
           "network.manage",
@@ -199,7 +240,11 @@ export class ApiTokens {
       if (!operation) fail(403, "API_TOKEN_ENDPOINT_DENIED");
       if (operation.adminOwner && user[API_TOKEN_OWNER_ROLE] !== "admin")
         fail(403, "ADMIN_REQUIRED");
-      if (operation.permission && !hasPermission(user, operation.permission))
+      if (
+        operation.permission &&
+        !hasPermission(user, operation.permission) &&
+        !operation.alternatives?.some((p) => hasPermission(user, p))
+      )
         fail(403, "PERMISSION_DENIED");
       db.prepare(
         "UPDATE api_tokens SET last_used_at=?,last_used_address=? WHERE id=?",
@@ -207,9 +252,11 @@ export class ApiTokens {
     });
     app.addHook("onSend", async (req, reply, payload) => {
       const entry = this.requests.get(req);
-      if (!entry) return payload;
+      if (!entry || entry.audited) return payload;
       // Persist before sending a response, including reads and denied/expired requests.
-      this.requests.delete(req);
+      // Asynchronous delivery and file guards revalidate this request after
+      // the response. The weak key expires with the last guard.
+      entry.audited = true;
       let deviceId: string | null = null;
       let taskId: string | null = null;
       const route = req.routeOptions.url ?? "unknown";
@@ -301,40 +348,14 @@ export class ApiTokens {
         !b.permissions.length ||
         b.permissions.length > PERMISSIONS.length ||
         new Set(b.permissions).size !== b.permissions.length ||
-        b.permissions.some(
-          (p: any) => !PERMISSIONS.includes(p) || p.startsWith("scripts."),
-        )
+        b.permissions.some((p: any) => !PERMISSIONS.includes(p))
       )
         fail(400, "INVALID_TOKEN_PERMISSIONS");
-      if (b.permissions.some((p: Permission) => !this.ownerCan(owner, p)))
-        fail(403, "TOKEN_PERMISSION_EXCEEDS_OWNER");
       const permissions = [...b.permissions].sort() as Permission[];
-      if (
-        (permissions.includes("files.read") ||
-          permissions.includes("services.read") ||
-          permissions.includes("metrics.read") ||
-          permissions.includes("docker.read") ||
-          permissions.includes("alerts.read") ||
-          permissions.includes("network.inspect") ||
-          permissions.includes("processes.read")) &&
-        !permissions.includes("devices.read")
-      )
+      if (permissions.some((p) => !dependenciesMet(p, permissions)))
         fail(400, "TOKEN_PERMISSION_DEPENDENCY");
-      if (
-        (permissions.includes("docker.manage") &&
-          !permissions.includes("docker.read")) ||
-        (permissions.includes("files.preview") &&
-          !permissions.includes("files.read")) ||
-        (permissions.includes("logs.read") &&
-          !permissions.includes("services.read"))
-      )
-        fail(400, "TOKEN_PERMISSION_DEPENDENCY");
-      for (const p of ["tasks", "recordings", "audit"])
-        if (
-          permissions.includes((p + ".read_all") as Permission) &&
-          !permissions.includes((p + ".read") as Permission)
-        )
-          fail(400, "TOKEN_PERMISSION_DEPENDENCY");
+      if (permissions.some((p) => !this.ownerCan(owner, p)))
+        fail(403, "TOKEN_PERMISSION_EXCEEDS_OWNER");
       let scope: Scope;
       if (b.device_scope === "*") {
         if (owner.device_scope !== "*") fail(403, "TOKEN_SCOPE_EXCEEDS_OWNER");
@@ -389,8 +410,8 @@ export class ApiTokens {
       return {
         v: 1,
         tokens: (rows as unknown as TokenRow[]).map(view),
-        permissions: permissionCatalog.filter(
-          (p) => !p.id.startsWith("scripts.") && this.ownerCan(actor, p.id),
+        permissions: permissionCatalog.filter((p) =>
+          this.ownerCan(actor, p.id),
         ),
       };
     });

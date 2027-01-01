@@ -81,7 +81,6 @@ export function registerProcessControl(app: FastifyInstance, d: Options) {
   function actor(req: FastifyRequest, kind: Signal) {
     const auth = d.authorize(req);
     if (
-      auth.user.api_token_id ||
       !hasPermission(auth.user, "processes.terminate") ||
       (kind === "Kill" &&
         !hasPermission(auth.user, "processes.force_terminate"))

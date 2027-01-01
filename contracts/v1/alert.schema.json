@@ -149,7 +149,7 @@
       "type": ["integer", "null"]
     },
     "disposition": {
-      "enum": [null, "recovered", "rule_changed", "target_removed"]
+      "enum": [null, "recovered", "resolved", "rule_changed", "target_removed"]
     },
     "revision": {
       "type": "integer",
@@ -162,7 +162,7 @@
       "enum": [
         "active",
         "observing",
-        "recovered",
+        "recovered", "resolved",
         "target_removed",
         "rule_changed"
       ]

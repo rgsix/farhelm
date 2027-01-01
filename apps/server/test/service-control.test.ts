@@ -82,7 +82,11 @@ test("service control defaults, device-wide restrictions and live confirmation u
   const actions = async () => (await app.inject({ url: unit })).json().actions;
   const all = ["start", "stop", "restart", "reload"];
   assert.deepEqual(await actions(), all);
-  user = { ...admin, api_token_id: "machine" };
+  user = {
+    ...admin,
+    api_token_id: "machine",
+    permissions: ["devices.read", "services.read"],
+  };
   assert.deepEqual(await actions(), []);
   const prepare = () =>
     app.inject({

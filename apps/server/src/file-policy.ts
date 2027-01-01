@@ -139,12 +139,11 @@ export function fileRootAccess(store: Store) {
       matched.set(id, selected);
     }
     return (r: Root) => {
-      const fallback = !user.api_token_id && !matched.size && r.path === "/";
+      const fallback = !matched.size && r.path === "/";
       return actions(JSON.parse(r.actions)).filter(
         (a) =>
           hasPermission(user, `files.${a}`) &&
-          (fallback || matched.get(r.id)?.has(a)) &&
-          (!user.api_token_id || a === "read" || a === "preview"),
+          (fallback || matched.get(r.id)?.has(a)),
       );
     };
   }
@@ -170,7 +169,6 @@ export function builtinRoots(d: Options) {
     actor: User,
     authorize: () => void,
   ) {
-    if (actor.api_token_id) fail(403, "PERMISSION_DENIED");
     const session = d.session(id);
     if (!session.systemRoot) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     function guard() {
@@ -295,8 +293,7 @@ export function filePolicy(
         fail(409, "FILE_CHANGED");
       return c.user;
     };
-    if (session.systemRoot && !user.api_token_id)
-      await ensureBuiltin(id, user, current);
+    if (session.systemRoot) await ensureBuiltin(id, user, current);
     const allowedHere = accessFor(id, current());
     const list = roots(id, session).flatMap((r) => {
       const a = allowedHere(r).filter((x) => supported(session, x));
@@ -318,11 +315,7 @@ export function filePolicy(
   });
   app.post(base + "/bindings", async (req) => {
     const { id, user, session } = d.access(req);
-    if (
-      user.api_token_id ||
-      !d.secure(req) ||
-      !hasPermission(user, "services.read")
-    )
+    if (!d.secure(req) || !hasPermission(user, "services.read"))
       fail(403, "PERMISSION_DENIED");
     if (!session.changes) fail(409, "FILE_AGENT_UPDATE_REQUIRED");
     const unit = serviceUnit(writeBody(req, ["unit"]).unit);

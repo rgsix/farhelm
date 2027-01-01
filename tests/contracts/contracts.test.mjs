@@ -1057,3 +1057,63 @@ test("MFA challenges cannot grant sessions, and recovery codes only work for log
     false,
   );
 });
+
+test("API token operations share the permission catalog and enforce all read dependencies", () => {
+  const catalog = read("api-token.schema.json").properties.permissions.items
+    .enum;
+  assert.deepEqual(
+    read("api-tokens-response.schema.json").properties.permissions.items
+      .properties.id.enum,
+    catalog,
+  );
+  for (const schema of ["api-token-create", "api-token-update"]) {
+    const input = read("fixtures/valid/" + schema + ".json");
+    assert.deepEqual(
+      read(schema + ".schema.json").properties.permissions.items.enum,
+      catalog,
+    );
+    assertValid(schema, { ...input, permissions: catalog });
+    for (const [base, children] of Object.entries({
+      "devices.read": [
+        "files.read",
+        "services.read",
+        "processes.read",
+        "metrics.read",
+        "alerts.read",
+        "network.inspect",
+        "docker.read",
+      ],
+      "files.read": [
+        "files.preview",
+        "files.download",
+        "files.upload",
+        "files.write",
+        "files.delete",
+        "files.permissions",
+        "files.backup",
+        "files.restore",
+        "files.purge",
+      ],
+      "services.read": ["logs.read", "services.restart", "services.manage"],
+      "processes.read": ["processes.terminate"],
+      "processes.terminate": ["processes.force_terminate"],
+      "alerts.read": ["alerts.handle", "alerts.manage"],
+      "network.inspect": ["network.peers", "network.diagnose"],
+      "docker.read": ["docker.manage"],
+    })) {
+      for (const child of children) {
+        const permissions = [
+          "devices.read",
+          ...(child === "processes.force_terminate" ? ["processes.read"] : []),
+          child,
+        ].filter((p) => p !== base);
+        assert.equal(validate(schema, { ...input, permissions }), false, child);
+        assertValid(schema, { ...input, permissions: [...permissions, base] });
+      }
+    }
+  }
+  assertValid("file-preview-request", {
+    ...read("fixtures/valid/file-preview-request.json"),
+    mode: "image",
+  });
+});

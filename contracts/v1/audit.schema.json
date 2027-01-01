@@ -208,7 +208,7 @@
     },
     "docker_requested":{"type": "object", "properties": {"container_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"}, "operation": {"enum": ["start", "stop", "restart", "remove"]}, "force": {"type": "boolean"}, "payload_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "required": ["container_id", "operation", "force", "payload_hash"], "additionalProperties": false},
     "docker_unconfirmed":{"$ref": "common.schema.json#/$defs/empty"},
-    "alert_action":{"type":"object","additionalProperties":false,"required":["operation","reference"],"properties":{"operation":{"enum":["acknowledge","comments","silence","cancel_silence","add_rule","update_rule","delete_rule"]},"reference":{"type":"string","minLength":1,"maxLength":128}}},
+    "alert_action":{"type":"object","additionalProperties":false,"required":["operation","reference"],"properties":{"operation":{"enum":["acknowledge","resolve","comments","silence","cancel_silence","add_rule","update_rule","delete_rule"]},"reference":{"type":"string","minLength":1,"maxLength":128}}},
     "diagnostic": {"type":"object","additionalProperties":false,"required":["run_id","kind","state","revision"],"properties":{"kind":{"enum":["health","probe"]},"run_id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"state":{"enum":["running","complete","unknown","changed","timeout","unavailable"]}}},
     "network_requested": {"type":"object","additionalProperties":false,"required":["view"],"properties":{"view":{"enum":["listeners","connections/ports","connections/summary","connections/peers","connections/processes","collect"]}}}},
   "title": "Farhelm v1 audit",

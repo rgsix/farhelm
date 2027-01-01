@@ -6,13 +6,13 @@
 
 [服务器资源巡检](host-metrics.md)需同时选择「查看设备」和「查看服务器资源」，并指定设备。使用 `system DEVICE_ID`、`metrics DEVICE_ID` 读取快照，不需要终端或执行命令权限。v0.3.1 可使用 `history DEVICE_ID --range 24h --summary` 读取区间统计。当前授权覆盖保留期内的全部历史，包含授权前已采集的数据。挂载点、块设备和网卡 ID 及查询参数见[历史监控](resource-history.md)。
 
-[实时进程巡检](processes.md)需选择「查看设备」和「查看进程」。使用 `processes DEVICE_ID --sort rss --limit 20` 查询当前进程，用 `--ref` 和 `--snapshot` 读取同一快照的父子关系。纯 SSH 设备需手动指定 `--collect-ssh`。进程准备和结束接口不向 Token 开放。
+[实时进程巡检](processes.md)需选择「查看设备」和「查看进程」。使用 `processes DEVICE_ID --sort rss --limit 20` 查询当前进程，用 `--ref` 和 `--snapshot` 读取同一快照的父子关系。纯 SSH 设备需手动指定 `--collect-ssh`。结束进程需单独授权并完成两步确认。
 
-[告警查询](alerts.md#权限和-api)需要 `devices.read`、`alerts.read` 和相应来源的查看权限。用 `alert-overview` 查看概览、`alerts` 检索当前或历史记录、`alert ALERT_ID` 查看详情与时间线。处理、管理和个人通知仅限网页登录后使用。
+[告警查询](alerts.md#权限和-api)需要 `devices.read`、`alerts.read` 和相应来源的查看权限。用 `alert-overview` 查看概览、`alerts` 检索当前或历史记录、`alert ALERT_ID` 查看详情与时间线。处理和管理需分别授权，个人通知仅限网页登录。
 
-[网络巡检](network.md#api-与-skill)需选择「查看设备」和「查看网络详情」。可使用 `network`、`listeners`、`connections` 和 `network-history` 查询授权设备。纯 SSH 设备用 `listeners DEVICE_ID --collect-ssh` 显式采集。进程归属和服务名分别需要查看进程和查看服务的权限。Token 不提供完整对端和即时诊断。
+[网络巡检](network.md#api-与-skill)需选择「查看设备」和「查看网络详情」。可使用 `network`、`listeners`、`connections` 和 `network-history` 查询授权设备。纯 SSH 设备用 `listeners DEVICE_ID --collect-ssh` 显式采集。进程归属和服务名分别需要查看进程和查看服务的权限。完整对端与即时诊断需分别授权。
 
-[文件巡检](files.md#api-与-skill)需授予「查看设备」和「浏览文件」，读取文本另需「预览文件」。使用 `files DEVICE_ID` 查看获准的目录。Token 还受所有者在每个目录的人员授权约束，文件接口只开放目录、列表、属性和受限文本预览。v0.3.5 的编辑、上传替换、改权、版本、回收站、恢复和服务关联仅供获授权的 HTTPS 网页会话使用。
+[文件巡检](files.md#api-与-skill)需授予「查看设备」和「浏览文件」，读取文本另需「预览文件」。使用 `files DEVICE_ID` 查看获准的目录。支持根目录的 Agent 在所属用户没有匹配目录策略时默认提供 `/`，仍执行路径保护和非 root 文件权限检查。匹配任一用户、角色或用户组目录策略后，只可访问该设备显式授权的目录及动作。**已有 files.read 和 files.preview 的 Token 也会得到新的默认浏览和图片预览能力**，升级前请核对目录策略。
 
 填写用途名称，从账号已获授权的权限和设备中选择，再设置有效期（最长 366 天）。默认勾选查看设备，设备默认不选，有效期 30 天。设备组只用于批量选择当前设备，保存后是具体设备 ID，不跟随标签变化。拥有全部设备权限的账号可以勾选全部设备，范围包含以后新增设备，仍受所属用户当前设备权限约束。
 
@@ -25,6 +25,54 @@
 平台继续提供相同的任务、权限和审计逻辑。接口支持查询设备、健康和网络状态，配置健康检查与网络探测，提交/读取/取消命令任务，建立终端和读取会话录制。命令任务目前依赖 Agent，交互终端支持 Agent 与 SSH。
 
 通过 `GET /api/v1/openapi.json` 获取 OpenAPI 3.1 文档，需有效登录会话或 API Token。各接口权限、参数和请求响应定义随服务端发布。账号、系统设置、设备凭据和 Token 管理需要网页登录会话。
+
+## 运维权限依赖
+
+创建和编辑时须同时勾选右侧权限，缺少任一依赖返回 `400 TOKEN_PERMISSION_DEPENDENCY`。实际调用仍需通过设备范围、所属用户当前权限和具体资源策略检查。管理员的 Token 也没有默认控制权。
+
+| 选中权限 | 必须同时选中 |
+| --- | --- |
+| `files.read`、`services.read`、`processes.read`、`alerts.read`、`network.inspect`、`metrics.read`、`docker.read` | `devices.read` |
+| `files.preview`、`files.download`、`files.upload`、`files.write`、`files.delete`、`files.permissions`、`files.backup`、`files.restore`、`files.purge` | `files.read` |
+| `services.restart`、`services.manage`、`logs.read` | `services.read` |
+| `processes.terminate` | `processes.read` |
+| `processes.force_terminate` | `processes.terminate` 和 `processes.read` |
+| `alerts.handle`、`alerts.manage` | `alerts.read` |
+| `network.peers`、`network.diagnose` | `network.inspect` |
+| `docker.manage` | `docker.read` |
+| `tasks.read_all`、`recordings.read_all`、`audit.read_all` | 各自的 `.read` |
+
+## 运维接口清单
+
+以下省略前缀 `/api/v1`。设备接口表中路径接在 `/devices/{id}` 后。JSON 请求包含 `v:1`，包括 DELETE。OpenAPI 操作中的 `x-permissions-any-of` 列出入口权限，服务端还按实际动作复核。策略、账号安全、设备接入、sudo 规则、平台与 Agent 升级管理均需网页登录。
+
+| 模块 | 方法与路径 |
+| --- | --- |
+| 服务 | POST `/services/{unit}/prepare`、`/services/{unit}/control`，GET `/services/{unit}/verifications/{task}`、`/services/{unit}/operations` |
+| 进程 | POST `/processes/{ref}/prepare`、`/processes/{ref}/terminate`，GET `/processes/{ref}/operations/{task}` |
+| 网络 | GET `/network/connections/peers`，GET、POST `/network/diagnostics`，GET `/network/diagnostics/{run}` |
+| 文件读取 | GET `/files/roots`，POST `/files/list`、`/files/stat`、`/files/preview`、`/files/storage`、`/files/bindings`（关联路径另需 `services.read`） |
+| 文件传输 | POST `/files/transfers`，GET `/files/transfers/{transfer}`，GET、PUT `/files/transfers/{transfer}/chunks/{index}`，POST `/files/transfers/{transfer}/commit`、`/files/transfers/{transfer}/cancel` |
+| 编辑 | POST `/files/edits/open`、`/files/edits/stage`，PUT `/files/edits/stage/{idStage}/{index}`，POST `/files/edits/stage/{idStage}/discard` |
+| 版本与回收站 | POST `/files/versions`、`/files/trash`、`/files/versions/{record}/preview` |
+| 文件变更 | POST `/files/operations/prepare`、`/files/operations`，GET `/files/operations/{operation}`，POST `/files/operations/{operation}/cancel` |
+
+- 服务从详情取得 revision，预检后提交 confirmation、operation 和 reason，停止另传 confirm_unit。restart 权限允许重启和重载，manage 还允许启动和停止。命中所属用户的任一服务策略后，仅保留授权单元和动作。历史列表另需 `tasks.read`，日志仍需对应单元授权。
+- 进程以实例 ref 预检，Term 后五分钟内确认仍运行才可用原任务 ID 作 previous 再预检 Kill，提交时另传 confirm_pid。两次提交使用不同幂等键。保护进程和 pidfd 限制不变。
+- 服务 control、进程 terminate 和文件 operations 提交均须带 `Idempotency-Key`。服务与进程键长 1–128，文件变更与发起上传键长 8–128。确认、暂存和传输应使用同一枚 Token。文件内容和变更必须使用 HTTPS，二进制分块使用 `application/octet-stream`，每块最多 1 MiB。图片用 `mode=image`。
+- 文件按[操作计划](../contracts/v1/file-plan.schema.json)逐项预检和提交。新建需 write，编辑、替换、复制、移动或重命名在 write 之外分别需 preview、upload、download、delete。改权需 permissions，移入回收站需 delete，备份和锁定需 backup，恢复需 restore 和 write，连同权限恢复还需 permissions，永久清理需 purge。目录策略、修改服务关联和备份保留策略仅管理员网页登录可用。
+- 网络诊断仅允许指定已启用的配置目标及 revision，health 目标另需 `health.manage`，修改网络探测另需 `network.manage`。时间线仍需网页登录。
+
+下列告警路径直接接在 `/api/v1` 后，仍校验数据来源权限。全局及组规则和对应维护窗口仅限所属用户为管理员且有效设备范围为 `*` 的 Token。
+
+| 权限 | 方法与路径 |
+| --- | --- |
+| `alerts.read` | GET `/alert-options` |
+| `alerts.handle` | POST `/alerts/{id}/acknowledge`、`/alerts/{id}/comments`、`/alerts/{id}/resolve`、`/alerts/{id}/silence`、`/alerts/batch/acknowledge`、`/alerts/batch/silence` |
+| `alerts.manage` | GET、POST `/alert-rules`，PUT、DELETE `/alert-rules/{id}`，POST `/alert-silences` |
+| 临时静默用 `alerts.handle`，维护窗口用 `alerts.manage` | GET `/alert-silences`，DELETE `/alert-silences/{id}` |
+
+手动解决记录为 `resolved`，不计入自动恢复。维护窗口可指定 device、rule 或 all，前两者传目标 ID，all 省略 target。批量操作中任一告警越权或版本冲突，整批回滚。
 
 ## 主机、Docker 与业务证书
 
@@ -52,7 +100,7 @@
 
 创建、修改、撤销以及已识别 Token 的 API 请求均记录审计。请求记录包含所属用户、Token 名称和 ID、来源地址、请求 ID、方法、路由和 HTTP 结果码；原有业务操作审计继续保存命令、设备与任务等信息。查询请求也有记录，已撤销或到期密钥的尝试可追踪。审计不记录 Authorization、完整密钥或请求原始 body。
 
-终端仍由平台统一录制，任务输出沿用现有存储。异步 Agent 事件保留原事件来源，可通过创建时的任务/终端 ID 关联 Token 调用。
+终端仍由平台统一录制，任务输出沿用现有存储。异步 Agent 事件保留原事件来源。服务、进程与文件任务回执按任务 ID 关联提交时的 api_token_id，其余任务和终端可通过任务或终端 ID 追溯。
 
 ## Skill 接入
 

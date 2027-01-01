@@ -691,6 +691,15 @@ export class Store {
         "utf8",
       ),
     );
+    this.db.exec(
+      readFileSync(
+        new URL(
+          "../migrations/073_operation_audit_origin.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     this.instance = (
       this.db
         .prepare("SELECT value FROM meta WHERE key='server_instance'")
@@ -762,6 +771,26 @@ export class Store {
         : undefined;
     const targetName =
       target?.name ?? data.changes?.username ?? data.changes?.name ?? null;
+    const context = auditContext.getStore() ?? { source: "system" };
+    // Never attribute a task to a later viewer or overwrite the actual event source.
+    let attribution = {};
+    if (
+      taskId &&
+      !context.api_token_id &&
+      (context.source === "system" || context.source === "agent")
+    ) {
+      const origin = this.db
+        .prepare(
+          "SELECT request_context FROM audit WHERE task_id=? AND action IN ('file.change','file.transfer','service.requested','process.signal_requested') ORDER BY id LIMIT 1",
+        )
+        .get(taskId);
+      if (origin?.request_context) {
+        const { api_token_id, api_token_name } = JSON.parse(
+          String(origin.request_context),
+        );
+        if (api_token_id) attribution = { api_token_id, api_token_name };
+      }
+    }
     this.db
       .prepare(
         "INSERT INTO audit(at,actor_id,device_id,task_id,action,detail_json,actor_username,device_name,target_name,request_context) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -776,7 +805,7 @@ export class Store {
         username,
         deviceName,
         targetName,
-        JSON.stringify(auditContext.getStore() ?? { source: "system" }),
+        JSON.stringify({ ...context, ...attribution }),
       );
   }
   auditMappingClient(
