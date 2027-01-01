@@ -1,0 +1,11 @@
+{
+  "id": 1,
+  "at": 1,
+  "actor_id": "reader",
+  "device_id": "device",
+  "task_id": null,
+  "action": "host_config.read",
+  "detail": {
+    "kind": "daemon_config"
+  }
+}

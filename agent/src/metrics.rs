@@ -90,7 +90,7 @@ fn system(cpu_count: usize) -> System {
     }
 }
 
-fn memory(text: &str, key: &str) -> Option<u64> {
+pub(crate) fn memory(text: &str, key: &str) -> Option<u64> {
     let rest = text.lines().find_map(|l| l.strip_prefix(key))?;
     rest.trim()
         .strip_suffix("kB")?

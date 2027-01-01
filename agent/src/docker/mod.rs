@@ -1,5 +1,6 @@
 pub(crate) mod compose;
 pub(crate) mod control;
+mod daemon_config;
 mod http;
 
 use crate::protocol::envelope;
@@ -33,6 +34,7 @@ struct Request {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Query {
     Environment {},
+    DaemonConfig {},
     Containers {},
     Images {},
     Networks {},
@@ -53,20 +55,42 @@ fn default_tail() -> u16 {
     200
 }
 const FAILED: &str = "DOCKER_READ_FAILED";
-pub(crate) async fn reply(body: Value, stacks_dir: PathBuf) -> Result<String> {
+pub(crate) async fn reply(body: Value, stacks_dir: PathBuf) -> Result<Vec<String>> {
     let Request { request_id, query } = serde_json::from_value(body)?;
     let data = match timeout(Duration::from_secs(8), read(query, &stacks_dir)).await {
         Ok(Ok(value)) => value,
         Ok(Err(code)) => json!({"error":code}),
         Err(_) => json!({"error":"DOCKER_TIMEOUT"}),
     };
-    let frame = |data: Value| {
+    frames(request_id, data)
+}
+
+fn frames(request_id: uuid::Uuid, mut data: Value) -> Result<Vec<String>> {
+    let frame = |data: &Value| {
         envelope(
             "agent.docker.result",
             json!({"request_id":request_id,"data":data}),
         )
     };
-    frame(data).or_else(|_| frame(json!({"error":http::LARGE})))
+    if let Ok(single) = frame(&data) {
+        return Ok(vec![single]);
+    }
+    // Only a negotiated daemon_config response carries content. Preserve the
+    // complete file even if JSON escaping pushes the reply over MAX_FRAME.
+    if !data["content"].is_string() {
+        return Ok(vec![frame(&json!({"error":http::LARGE}))?]);
+    }
+    let content = data["content"].take();
+    let mut rest = string(&content);
+    let mut frames = Vec::new();
+    while rest.len() > 8192 {
+        let (part, tail) = rest.split_at(rest.floor_char_boundary(8192));
+        frames.push(frame(&json!({"index":frames.len(),"config_chunk":part}))?);
+        rest = tail;
+    }
+    data["content"] = json!(rest);
+    frames.push(frame(&data)?);
+    Ok(frames)
 }
 
 async fn compose() -> Option<String> {
@@ -440,6 +464,9 @@ async fn read(q: Query, stacks_dir: &Path) -> Response<Value> {
     if matches!(q, Query::Environment {}) {
         return Ok(environment(stacks_dir).await);
     }
+    if matches!(q, Query::DaemonConfig {}) {
+        return daemon_config::read().await;
+    }
     query_engine(&http::detect().await?, q).await
 }
 
@@ -453,7 +480,7 @@ fn rows(data: &Value) -> Response<&[Value]> {
 
 async fn query_engine(engine: &Engine, q: Query) -> Response<Value> {
     let items: Vec<Value> = match q {
-        Query::Environment {} => return Err(FAILED),
+        Query::Environment {} | Query::DaemonConfig {} => return Err(FAILED),
         Query::Detail { container_id } => {
             let detail = inspect(engine, &container_id).await?;
             return Ok(container(&detail, true));
@@ -559,7 +586,7 @@ mod tests {
     async fn environment_reports_effective_stack_directory_regardless_of_engine_status() {
         let body = json!({"request_id":uuid::Uuid::new_v4(),"query":{"kind":"environment"}});
         let frame = reply(body, "/srv/compose".into()).await.unwrap();
-        let response: Value = serde_json::from_str(&frame).unwrap();
+        let response: Value = serde_json::from_str(&frame[0]).unwrap();
         assert_eq!(response["body"]["data"]["stacks_dir"], "/srv/compose");
     }
 

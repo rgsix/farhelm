@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.local/contracts/v1/host-config-envelope.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "server.host_config.read"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "request_id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent.host_config.result"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "data": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "hostname": {
+                      "$ref": "host-config-response.schema.json#/$defs/hostname"
+                    },
+                    "time": {
+                      "$ref": "host-config-response.schema.json#/$defs/time"
+                    },
+                    "swap": {
+                      "$ref": "host-config-response.schema.json#/$defs/swap"
+                    }
+                  },
+                  "required": [
+                    "hostname",
+                    "time",
+                    "swap"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "HOST_CONFIG_TIMEOUT",
+                        "HOST_CONFIG_READ_FAILED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "request_id",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "body"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

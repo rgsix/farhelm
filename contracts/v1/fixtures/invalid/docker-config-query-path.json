@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "type": "agent.docker.query",
+  "body": {
+    "request_id": "21910883-e89c-4905-9ea0-1ba4a402df8d",
+    "query": {
+      "kind": "daemon_config",
+      "path": "/tmp"
+    }
+  }
+}

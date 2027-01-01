@@ -27,6 +27,7 @@
             "kind": {
               "enum": [
                 "environment",
+                "daemon_config",
                 "containers",
                 "images",
                 "networks",
@@ -273,6 +274,7 @@
         "cert_center.dns_provider_changed", "cert_center.certificate_changed", "cert_center.certificate_issued", "cert_center.deployment_changed", "cert_center.deployed",
         "cert_center.site_changed", "cert_center.gateway_changed",
         "docker.template.changed", "docker.stack.requested", "docker.registry.changed", "docker.stack.unconfirmed",
+        "host_config.read",
         "docker.read", "docker.requested", "docker.unconfirmed",
         "service.read", "service.configured", "service.logs", "service.requested", "service.unconfirmed",
         "process.signal_requested",
@@ -1755,6 +1757,7 @@
     {"if": {"properties": {"action": {"const": "docker.stack.requested"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_stack_requested"}}}},
     {"if": {"properties": {"action": {"const": "docker.registry.changed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_registry_changed"}}}},
     {"if": {"properties": {"action": {"const": "docker.stack.unconfirmed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"}}}},
+    {"if": {"properties": {"action": {"const": "host_config.read"}}}, "then": {"properties": {"detail": {"$ref":"common.schema.json#/$defs/empty"}}}},
     {"if": {"properties": {"action": {"const": "docker.read"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_read"}}}},
     {"if": {"properties": {"action": {"const": "docker.requested"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_requested"}}}},
     {"if": {"properties": {"action": {"const": "docker.unconfirmed"}}}, "then": {"properties": {"detail": {"$ref": "audit.schema.json#/$defs/docker_unconfirmed"}}}},

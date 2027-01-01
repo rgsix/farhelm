@@ -27,7 +27,7 @@ type Options = {
     req: FastifyRequest,
     permission: "docker.read" | "docker.manage",
   ): { id: string; user: User };
-  session(id: string, manage: boolean): DockerSession;
+  session(id: string, manage: boolean, kind?: Kind): DockerSession;
 };
 
 export function validateDockerOutcome(p: Record<string, any>) {
@@ -63,6 +63,7 @@ function decimal(raw: unknown, min: number, max: number) {
 }
 const paths = {
   environment: "environment",
+  daemon_config: "daemon-config",
   containers: "containers",
   detail: "containers/:containerId",
   logs: "containers/:containerId/logs",
@@ -116,11 +117,11 @@ export function registerDocker(app: FastifyInstance, d: Options) {
         kind,
         ...(target ? { container_id: target } : {}),
       });
-      const session = d.session(id, false);
+      const session = d.session(id, false, kind);
       const data = await session.request(query);
       if (
         d.access(req, "docker.read").user.id !== user.id ||
-        d.session(id, false) !== session
+        d.session(id, false, kind) !== session
       )
         fail(409, "AGENT_OFFLINE");
       if (kind === "containers")

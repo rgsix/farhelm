@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "type": "agent.host_config.result",
+  "body": {
+    "request_id": "21910883-e89c-4905-9ea0-1ba4a402df8d",
+    "data": {
+      "hostname": {
+        "current": "server",
+        "static_name": null
+      },
+      "time": {
+        "server_time_ms": 1700000000000,
+        "timezone": "Asia/Shanghai",
+        "utc_offset_seconds": 28800,
+        "ntp_enabled": true,
+        "ntp_synchronized": null,
+        "ntp_service": "chrony",
+        "ntp_servers": [
+          "ntp.example.org"
+        ]
+      },
+      "swap": {
+        "total_bytes": 2048,
+        "free_bytes": 1024,
+        "used_bytes": 1024,
+        "swappiness": 60,
+        "root_available_bytes": 1073741824,
+        "entries": [
+          {
+            "filename": "/swapfile",
+            "kind": "file",
+            "size_bytes": 2048,
+            "used_bytes": 1024,
+            "priority": -2
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isSensitiveEnv } from "./compose-config.js";
+import { isSensitiveEnv, isSensitiveValue } from "./compose-config.js";
 import { ApiError, fail, integer, keys, object, str } from "./util.js";
 
 export function containerId(raw: unknown) {
@@ -52,7 +52,114 @@ function mask(entry: unknown) {
   return isSensitiveEnv(name, value) ? name + "=******" : s;
 }
 
+const configLimit = 64 * 1024;
+function invalidConfig(): never {
+  fail(502, "INVALID_DOCKER_DATA");
+}
+function redactConfig(content: string, valid: boolean) {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    if (valid) invalidConfig();
+    if (/[@\\]/.test(content) || isSensitiveEnv(content, content))
+      return { content: "******", masked: true };
+    return { content, masked: false };
+  }
+  if (
+    valid !==
+    (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed))
+  )
+    invalidConfig();
+  let masked = false;
+  function visit(v: unknown, depth: number): unknown {
+    if (depth > 128) invalidConfig();
+    if (typeof v === "string" && isSensitiveValue(v)) {
+      masked = true;
+      return "******";
+    }
+    if (Array.isArray(v)) return v.map((x) => visit(x, depth + 1));
+    if (v !== null && typeof v === "object") {
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([key]) => {
+            if (!isSensitiveValue(key)) return true;
+            masked = true;
+            return false;
+          })
+          .map(([key, value]) => {
+            if (isSensitiveEnv(key)) {
+              masked = true;
+              return [key, "******"];
+            }
+            return [key, visit(value, depth + 1)];
+          }),
+      );
+    }
+    return v;
+  }
+  const safe = visit(parsed, 0);
+  // Do not forward duplicate, shadowed credential fields from the raw text.
+  if (masked || /[@\\]/.test(content) || isSensitiveEnv(content, content))
+    content = JSON.stringify(safe);
+  if (Buffer.byteLength(content) > configLimit) invalidConfig();
+  return { content, masked };
+}
+
+function daemonConfig(r: Record<string, any>) {
+  keys(r, [
+    "path",
+    "exists",
+    "readable",
+    "content",
+    "valid_json",
+    "size_bytes",
+    "masked",
+    "error",
+  ]);
+  const path = str(r.path, 1, 4096);
+  if (
+    Buffer.byteLength(path) > 4096 ||
+    !path.startsWith("/") ||
+    !path.endsWith("/docker/daemon.json") ||
+    /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(path) ||
+    path.split("/").some((p) => p === ".." || p === ".")
+  )
+    invalidConfig();
+  const exists = flag(r.exists),
+    readable = flag(r.readable),
+    masked = flag(r.masked);
+  if (!exists || !readable) {
+    if (r.content !== null || r.valid_json !== null || masked) invalidConfig();
+    if (!exists) {
+      if (!readable || r.size_bytes !== 0 || r.error !== null) invalidConfig();
+    } else if (
+      r.size_bytes !== null ||
+      ![
+        "DOCKER_CONFIG_PERMISSION_DENIED",
+        "DOCKER_CONFIG_TOO_LARGE",
+        "DOCKER_CONFIG_UNSAFE_PATH",
+        "DOCKER_CONFIG_INVALID_UTF8",
+        "DOCKER_CONFIG_READ_FAILED",
+      ].includes(r.error)
+    )
+      invalidConfig();
+    return r;
+  }
+  if (
+    r.error !== null ||
+    typeof r.content !== "string" ||
+    Buffer.byteLength(r.content) > configLimit ||
+    /[\uD800-\uDFFF]/u.test(r.content)
+  )
+    invalidConfig();
+  integer(r.size_bytes, 0, configLimit);
+  const safe = redactConfig(r.content, flag(r.valid_json));
+  return { ...r, content: safe.content, masked: masked || safe.masked };
+}
+
 export type Kind =
+  | "daemon_config"
   | "environment"
   | "containers"
   | "detail"
@@ -66,6 +173,8 @@ export function projectDocker(
   target?: string,
 ) {
   switch (kind) {
+    case "daemon_config":
+      return daemonConfig(r);
     case "environment": {
       keys(r, [
         "status",
@@ -178,6 +287,7 @@ export class DockerSession {
     readonly send: (type: string, body: unknown) => boolean,
     readonly read: boolean,
     readonly manage: boolean,
+    readonly config = false,
   ) {}
   request(query: {
     kind: Kind;
@@ -185,7 +295,9 @@ export class DockerSession {
     [key: string]: unknown;
   }) {
     if (this.closed) fail(409, "AGENT_OFFLINE");
-    if (!this.read) fail(409, "DOCKER_AGENT_UPDATE_REQUIRED");
+    if (query.kind === "daemon_config") {
+      if (!this.config) fail(409, "DOCKER_CONFIG_AGENT_UPDATE_REQUIRED");
+    } else if (!this.read) fail(409, "DOCKER_AGENT_UPDATE_REQUIRED");
     if (this.pending.size >= 4) fail(429, "DOCKER_BUSY");
     const request_id = randomUUID();
     return new Promise<Record<string, any>>((resolve, reject) => {
@@ -193,14 +305,52 @@ export class DockerSession {
         () => finish(undefined, new ApiError(504, "DOCKER_TIMEOUT")),
         10000,
       );
+      const chunks: string[] = [];
       const finish = (data?: unknown, error?: ApiError) => {
+        if (!error && query.kind === "daemon_config") {
+          try {
+            const part = object(data);
+            if ("config_chunk" in part) {
+              keys(part, ["index", "config_chunk"]);
+              if (
+                part.index !== chunks.length ||
+                chunks.length >= 8 ||
+                typeof part.config_chunk !== "string" ||
+                !part.config_chunk.length ||
+                Buffer.byteLength(part.config_chunk) > 8192
+              )
+                invalidConfig();
+              chunks.push(part.config_chunk);
+              return;
+            }
+            if (chunks.length) {
+              if (typeof part.content !== "string") invalidConfig();
+              data = { ...part, content: chunks.join("") + part.content };
+            }
+          } catch {
+            error = new ApiError(502, "INVALID_DOCKER_DATA");
+          }
+        }
         clearTimeout(timer);
         this.pending.delete(request_id);
         if (error) return reject(error);
         try {
           const r = object(data);
-          if ("error" in r) {
+          if (
+            "error" in r &&
+            !(query.kind === "daemon_config" && "path" in r)
+          ) {
             keys(r, ["error"]);
+            if (
+              query.kind === "daemon_config" &&
+              ![
+                "DOCKER_BUSY",
+                "DOCKER_TIMEOUT",
+                "DOCKER_READ_FAILED",
+                "DOCKER_OUTPUT_LIMIT",
+              ].includes(r.error)
+            )
+              invalidConfig();
             const code = [
               "DOCKER_PERMISSION_DENIED",
               "DOCKER_NOT_INSTALLED",

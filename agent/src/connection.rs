@@ -275,6 +275,12 @@ async fn connect(
         request
             .headers_mut()
             .insert("x-farhelm-docker-read", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-host-config", "v1".parse()?);
+        request
+            .headers_mut()
+            .insert("x-farhelm-docker-config", "v1".parse()?);
         if cfg.execution_enabled && crate::docker::control::supported() {
             request
                 .headers_mut()
@@ -519,7 +525,8 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
     let (services, _service_guard) = crate::services::Services::open(cfg.execution_enabled);
     let (files, _files_guard) = crate::files::Files::new(journal);
     let mut file_reads = tokio::task::JoinSet::<Result<String>>::new();
-    let mut docker_reads = tokio::task::JoinSet::<Result<String>>::new();
+    let mut host_reads = tokio::task::JoinSet::<Result<String>>::new();
+    let mut docker_reads = tokio::task::JoinSet::<Result<Vec<String>>>::new();
     let mut service_reads = tokio::task::JoinSet::<Result<String>>::new();
     let local_ip = match socket.get_ref() {
         tokio_tungstenite::MaybeTlsStream::Plain(s) => Some(s),
@@ -662,8 +669,13 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
             Some(reply)=file_reads.join_next(), if !file_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
             }
-            Some(reply)=docker_reads.join_next(), if !docker_reads.is_empty()=>{
+            Some(reply)=host_reads.join_next(), if !host_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
+            }
+            Some(reply)=docker_reads.join_next(), if !docker_reads.is_empty()=>{
+                for frame in reply?? {
+                    socket.send(Message::Text(frame.into())).await?;
+                }
             }
             Some(reply)=service_reads.join_next(), if !service_reads.is_empty()=>{
                 socket.send(Message::Text(reply??.into())).await?;
@@ -830,6 +842,10 @@ async fn session(context: Session<'_>) -> Result<SessionEnd> {
                                 } else {
                                     file_reads.spawn(files.clone().reply(envelope.body,cfg.clone(),access.clone(),http.clone()));
                                 }
+                            }
+                            "server.host_config.read"=>{
+                                ensure!(host_reads.len()<4,"host config query overflow");
+                                host_reads.spawn(crate::host_config::reply(envelope.body));
                             }
                             "agent.docker.query"=>{
                                 ensure!(docker_reads.len()<4,"docker query overflow");

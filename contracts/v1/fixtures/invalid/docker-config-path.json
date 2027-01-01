@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "device_id": "device",
+  "path": "/etc/shadow",
+  "exists": true,
+  "readable": true,
+  "content": "{\"debug\":true}",
+  "valid_json": true,
+  "size_bytes": 14,
+  "masked": false,
+  "error": null
+}

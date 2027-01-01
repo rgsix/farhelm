@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "type": "server.host_config.read",
+  "body": {
+    "request_id": "21910883-e89c-4905-9ea0-1ba4a402df8d"
+  }
+}

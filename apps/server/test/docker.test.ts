@@ -17,9 +17,29 @@ import {
   DockerSession,
   projectDocker,
 } from "../src/docker-session.js";
+import { HostConfigSession, projectHostConfig } from "../src/host-config.js";
 import { validateDockerOutcome } from "../src/docker.js";
 import { assertValid } from "../../../tests/contracts/validate.mjs";
 
+const hostPath = "/devices/device/host-config";
+const snapshot = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../contracts/v1/fixtures/valid/host-config-result.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+).body.data;
+const daemon = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../contracts/v1/fixtures/valid/docker-config-result.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+).body.data;
 const base = "/devices/device/docker/",
   actions = base + "containers/api/actions";
 const row = {
@@ -182,7 +202,7 @@ async function fixture(t: TestContext) {
         ...(key ? { "idempotency-key": key } : {}),
       },
     });
-    if (path.startsWith(base))
+    if (path.startsWith(base) || path.startsWith(hostPath))
       assert.equal(r.headers["cache-control"], "no-store");
     return { status: r.statusCode, body: r.json() };
   }
@@ -193,13 +213,19 @@ async function fixture(t: TestContext) {
   const queries: any[] = [],
     assignments: any[] = [],
     acks: any[] = [];
-  async function connect(read = true, manage = true) {
+  async function connect(
+    read = true,
+    manage = true,
+    config: { host?: object; docker?: object; invalid?: boolean } = {},
+  ) {
     const agent = new WebSocket(
       "wss://localhost:" + (s.app.server.address() as any).port + "/agent/ws",
       {
         ca: readFileSync(join(tls, "ca.crt")),
         headers: {
           authorization: "Bearer " + access,
+          ...(config.host ? { "x-farhelm-host-config": "v1" } : {}),
+          ...(config.docker ? { "x-farhelm-docker-config": "v1" } : {}),
           ...(read ? { "x-farhelm-docker-read": "v1" } : {}),
           ...(manage ? { "x-farhelm-docker-manage": "v1" } : {}),
         },
@@ -211,18 +237,33 @@ async function fixture(t: TestContext) {
     agent.on("message", (raw) => {
       const frame = JSON.parse(raw.toString()),
         { type, body } = frame;
-      if (type === "agent.docker.query") {
+      if (type === "server.host_config.read") {
+        assertValid("host-config-envelope", frame);
+        queries.push({ kind: "host_config" });
+        const result = { request_id: body.request_id, data: config.host };
+        if (!config.invalid)
+          assertValid("host-config-envelope", {
+            v: 1,
+            type: "agent.host_config.result",
+            body: result,
+          });
+        send("agent.host_config.result", result);
+      } else if (type === "agent.docker.query") {
         assertValid("docker-query", frame);
         queries.push(body.query);
         const result = {
           request_id: body.request_id,
-          data: responses[body.query.kind],
+          data:
+            body.query.kind === "daemon_config"
+              ? config.docker
+              : responses[body.query.kind],
         };
-        assertValid("docker-result", {
-          v: 1,
-          type: "agent.docker.result",
-          body: result,
-        });
+        if (!config.invalid)
+          assertValid("docker-result", {
+            v: 1,
+            type: "agent.docker.result",
+            body: result,
+          });
         send("agent.docker.result", result);
       } else if (type === "task.assign") {
         assertValid("task", body);
@@ -568,4 +609,203 @@ test("Docker sessions reject unsolicited fields, oversize logs and excess concur
   assert.throws(() => session.request({ kind: "images" }), /DOCKER_BUSY/);
   session.close();
   await Promise.all(pending.map((p) => assert.rejects(p, /AGENT_OFFLINE/)));
+});
+
+test("configuration reads enforce scope, permissions, connection state and independent headers before dispatch", async (t) => {
+  const { api, connect, queries, store, login, password } = await fixture(t);
+  const docker = base + "daemon-config";
+  store.seedUser({
+    username: "limited",
+    password,
+    role: "ops",
+    deviceScope: ["device"],
+  });
+  const auth = await login("limited");
+  for (const path of [hostPath, docker]) {
+    assert.equal((await api(path, undefined, undefined, "")).status, 401);
+    assert.equal((await api(path, undefined, undefined, auth)).status, 403);
+    assert.equal((await api(path + "?path=/tmp/input")).status, 400);
+    assert.equal((await api(path)).body.error, "AGENT_OFFLINE");
+  }
+  store.db.exec("UPDATE devices SET connection_kind='ssh' WHERE id='device'");
+  assert.equal((await api(hostPath)).body.error, "HOST_CONFIG_AGENT_REQUIRED");
+  assert.equal((await api(docker)).body.error, "DOCKER_AGENT_REQUIRED");
+  store.db.exec(
+    "UPDATE devices SET connection_kind='agent',revoked_at=1 WHERE id='device'",
+  );
+  for (const path of [hostPath, docker])
+    assert.equal((await api(path)).body.error, "DEVICE_REVOKED");
+  store.db.exec("UPDATE devices SET revoked_at=NULL WHERE id='device'");
+  for (const legacyRead of [false, true]) {
+    await connect(legacyRead, false);
+    for (const [path, code] of [
+      [hostPath, "HOST_CONFIG_AGENT_UPDATE_REQUIRED"],
+      [docker, "DOCKER_CONFIG_AGENT_UPDATE_REQUIRED"],
+    ]) {
+      const r = await api(path);
+      assert.equal(r.status, 409);
+      assert.equal(r.body.error, code);
+    }
+  }
+  assert.deepEqual(queries, []);
+  await connect(false, false, { host: snapshot });
+  assert.equal(
+    (await api(docker)).body.error,
+    "DOCKER_CONFIG_AGENT_UPDATE_REQUIRED",
+  );
+  const r = await api(hostPath);
+  assert.equal(r.status, 200);
+  assertValid("host-config-response", r.body);
+  assert.deepEqual(r.body, { v: 1, ...snapshot });
+  const content = JSON.stringify({
+    proxies: { "https-proxy": "https://alice:hidden@proxy" },
+    nested: [{ apiKey: "hidden" }],
+    "https://alice:hidden@registry": {},
+    debug: true,
+  });
+  await connect(false, false, {
+    docker: { ...daemon, content, size_bytes: Buffer.byteLength(content) },
+  });
+  assert.equal(
+    (await api(hostPath)).body.error,
+    "HOST_CONFIG_AGENT_UPDATE_REQUIRED",
+  );
+  assert.equal(
+    (await api(base + "environment")).body.error,
+    "DOCKER_AGENT_UPDATE_REQUIRED",
+  );
+  const config = await api(docker);
+  assert.equal(config.status, 200);
+  assertValid("docker-response", config.body);
+  assert.equal(config.body.masked, true);
+  assert.equal(JSON.parse(config.body.content).debug, true);
+  assert.doesNotMatch(config.body.content, /hidden|alice/);
+  assert.deepEqual(queries, [
+    { kind: "host_config" },
+    { kind: "daemon_config" },
+  ]);
+  for (const [action, detail] of [
+    ["host_config.read", {}],
+    ["docker.read", { kind: "daemon_config" }],
+  ]) {
+    const audit = (await api("/audit?action=" + action)).body;
+    assertValid("audit-response", audit);
+    const entry = audit.audit[0];
+    assert.equal(entry.device_id, "device");
+    assert.equal(entry.actor_id, (await api("/me")).body.id);
+    assert.deepEqual(entry.detail, detail);
+    assert.doesNotMatch(JSON.stringify(audit), /hidden|ntp\.example/);
+  }
+  await connect(true, false, {
+    host: { ...snapshot, swap: { ...snapshot.swap, extra: "secret" } },
+    docker: { ...daemon, extra: "secret" },
+    invalid: true,
+  });
+  for (const path of [hostPath, docker])
+    assert.equal((await api(path)).status, 502);
+});
+
+test("host configuration projection is bounded, closed and fails pending reads on disconnect", async () => {
+  const { hostname, time, swap } = snapshot;
+  for (const fields of [
+    { hostname: { ...hostname, current: "汉".repeat(90) } },
+    { hostname: { ...hostname, static_name: "bad\nname" } },
+    { time: { ...time, ntp_servers: Array(17).fill("a") } },
+    { time: { ...time, ntp_service: "other" } },
+    { time: { ...time, timezone: "../UTC" } },
+    { time: { ...time, ntp_enabled: 1 } },
+    { swap: { ...swap, swappiness: 201 } },
+    { swap: { ...swap, free_bytes: 0 } },
+    { swap: { ...swap, entries: Array(33).fill(swap.entries[0]) } },
+    { swap: { ...swap, entries: [{ ...swap.entries[0], secret: true }] } },
+  ])
+    assert.throws(() => projectHostConfig({ ...snapshot, ...fields }));
+  const requests: string[] = [];
+  const session = new HostConfigSession(
+    ({ request_id }) => !!requests.push(request_id),
+  );
+  const reads = Array.from({ length: 4 }, () => session.request());
+  assert.throws(() => session.request(), /HOST_CONFIG_BUSY/);
+  session.receive({
+    request_id: requests[2],
+    data: { error: "HOST_CONFIG_TIMEOUT" },
+  });
+  session.close();
+  await Promise.all(
+    reads.map((p, i) =>
+      assert.rejects(p, i === 2 ? /HOST_CONFIG_TIMEOUT/ : /AGENT_OFFLINE/),
+    ),
+  );
+});
+
+test("daemon config validates error states and bounds, reassembles before masking and rejects out of order chunks", async () => {
+  const absent = {
+    ...daemon,
+    exists: false,
+    content: null,
+    valid_json: null,
+    size_bytes: 0,
+  };
+  const denied = {
+    ...absent,
+    exists: true,
+    readable: false,
+    size_bytes: null,
+    error: "DOCKER_CONFIG_PERMISSION_DENIED",
+  };
+  for (const data of [absent, denied, daemon]) {
+    assert.deepEqual(projectDocker("daemon_config", data), data);
+    assertValid("docker-response", { v: 1, device_id: "device", ...data });
+  }
+  for (const fields of [
+    { path: "/etc/shadow" },
+    { path: "/../docker/daemon.json" },
+    { content: "x".repeat(65537) },
+    { valid_json: false },
+    { masked: 1 },
+    { size_bytes: 65537 },
+    { error: "unknown" },
+    { ...denied, content: "leaked" },
+    { ...absent, masked: true },
+  ]) {
+    assert.throws(() =>
+      projectDocker("daemon_config", { ...daemon, ...fields }),
+    );
+  }
+  const broken = projectDocker("daemon_config", {
+    ...daemon,
+    content: '{"password":"hidden"',
+    valid_json: false,
+  });
+  assert.doesNotMatch(JSON.stringify(broken), /hidden/);
+  const ids: string[] = [];
+  const session = new DockerSession(
+    (_, body: any) => !!ids.push(body.request_id),
+    false,
+    false,
+    true,
+  );
+  const p = session.request({ kind: "daemon_config" });
+  const first = '{"proxy":"https://alice:';
+  session.receive({
+    request_id: ids[0],
+    data: { index: 0, config_chunk: first },
+  });
+  const tail = 'hidden\\u0040example.org"}';
+  session.receive({
+    request_id: ids[0],
+    data: { ...daemon, content: tail, size_bytes: first.length + tail.length },
+  });
+  const result = await p;
+  assert.equal(result.masked, true);
+  assert.doesNotMatch(result.content, /alice|hidden/);
+  const bad = session.request({ kind: "daemon_config" });
+  session.receive({
+    request_id: ids[1],
+    data: { index: 1, config_chunk: "x" },
+  });
+  await assert.rejects(bad, /INVALID_DOCKER_DATA/);
+  const pending = session.request({ kind: "daemon_config" });
+  session.receive({ request_id: ids[2], data: denied });
+  assert.deepEqual(await pending, denied);
 });

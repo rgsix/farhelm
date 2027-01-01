@@ -24,6 +24,7 @@
                 "kind": {
                   "enum": [
                     "environment",
+                    "daemon_config",
                     "containers",
                     "images",
                     "networks",

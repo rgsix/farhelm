@@ -3068,5 +3068,80 @@
     "path": "valid/audit-system-upgrade-denied.json",
     "schema": "audit.schema.json",
     "valid": true
+  },
+  {
+    "path": "valid/host-config-read.json",
+    "schema": "host-config-envelope.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/host-config-result.json",
+    "schema": "host-config-envelope.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/host-config-response.json",
+    "schema": "host-config-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/host-config-read-path.json",
+    "schema": "host-config-envelope.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/host-config-swappiness.json",
+    "schema": "host-config-response.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/docker-config-query.json",
+    "schema": "docker-query.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-config-result.json",
+    "schema": "docker-result.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-config-chunk.json",
+    "schema": "docker-result.schema.json",
+    "valid": true
+  },
+  {
+    "path": "valid/docker-config-response.json",
+    "schema": "docker-response.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/docker-config-query-path.json",
+    "schema": "docker-query.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/docker-config-error-content.json",
+    "schema": "docker-result.schema.json",
+    "valid": false
+  },
+  {
+    "path": "invalid/docker-config-path.json",
+    "schema": "docker-response.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/audit-host-config.json",
+    "schema": "audit.schema.json",
+    "valid": true
+  },
+  {
+    "path": "invalid/audit-host-config-detail.json",
+    "schema": "audit.schema.json",
+    "valid": false
+  },
+  {
+    "path": "valid/audit-docker-config.json",
+    "schema": "audit.schema.json",
+    "valid": true
   }
 ]

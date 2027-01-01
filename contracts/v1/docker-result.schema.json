@@ -2,6 +2,176 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fleet.local/contracts/v1/docker-result.schema.json",
   "$defs": {
+    "daemon_config": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/(?!.*(?:^|/)\\.{1,2}/)(?!\\.{1,2}/)(?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+/)?docker/daemon\\.json$"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "readable": {
+          "type": "boolean"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "valid_json": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size_bytes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65536
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "masked": {
+          "type": "boolean"
+        },
+        "error": {
+          "enum": [
+            null,
+            "DOCKER_CONFIG_PERMISSION_DENIED",
+            "DOCKER_CONFIG_TOO_LARGE",
+            "DOCKER_CONFIG_UNSAFE_PATH",
+            "DOCKER_CONFIG_INVALID_UTF8",
+            "DOCKER_CONFIG_READ_FAILED"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "exists",
+        "readable",
+        "content",
+        "valid_json",
+        "size_bytes",
+        "masked",
+        "error"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "exists": {
+              "const": false
+            },
+            "readable": {
+              "const": true
+            },
+            "content": {
+              "const": null
+            },
+            "valid_json": {
+              "const": null
+            },
+            "size_bytes": {
+              "const": 0
+            },
+            "masked": {
+              "const": false
+            },
+            "error": {
+              "const": null
+            }
+          }
+        },
+        {
+          "properties": {
+            "exists": {
+              "const": true
+            },
+            "readable": {
+              "const": false
+            },
+            "content": {
+              "const": null
+            },
+            "valid_json": {
+              "const": null
+            },
+            "size_bytes": {
+              "const": null
+            },
+            "masked": {
+              "const": false
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "properties": {
+            "exists": {
+              "const": true
+            },
+            "readable": {
+              "const": true
+            },
+            "content": {
+              "type": "string"
+            },
+            "valid_json": {
+              "type": "boolean"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65536
+            },
+            "error": {
+              "const": null
+            }
+          }
+        }
+      ]
+    },
+    "config_chunk": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "config_chunk": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "index",
+        "config_chunk"
+      ],
+      "additionalProperties": false
+    },
     "container": {
       "type": "object",
       "properties": {
@@ -240,6 +410,8 @@
         },
         "data": {
           "anyOf": [
+            { "$ref": "docker-result.schema.json#/$defs/daemon_config" },
+            { "$ref": "docker-result.schema.json#/$defs/config_chunk" },
             {
               "type": "object",
               "properties": {

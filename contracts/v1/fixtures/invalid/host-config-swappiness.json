@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "hostname": {
+    "current": "server",
+    "static_name": null
+  },
+  "time": {
+    "server_time_ms": 1700000000000,
+    "timezone": "Asia/Shanghai",
+    "utc_offset_seconds": 28800,
+    "ntp_enabled": true,
+    "ntp_synchronized": null,
+    "ntp_service": "chrony",
+    "ntp_servers": [
+      "ntp.example.org"
+    ]
+  },
+  "swap": {
+    "total_bytes": 2048,
+    "free_bytes": 1024,
+    "used_bytes": 1024,
+    "swappiness": 201,
+    "root_available_bytes": 1073741824,
+    "entries": [
+      {
+        "filename": "/swapfile",
+        "kind": "file",
+        "size_bytes": 2048,
+        "used_bytes": 1024,
+        "priority": -2
+      }
+    ]
+  }
+}

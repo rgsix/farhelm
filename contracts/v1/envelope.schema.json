@@ -3,6 +3,9 @@
   "$id": "https://fleet.local/contracts/v1/envelope.schema.json",
   "title": "Farhelm v1 envelope",
   "oneOf": [
+    { "$ref": "host-config-envelope.schema.json" },
+    { "$ref": "docker-query.schema.json" },
+    { "$ref": "docker-result.schema.json" },
     {
       "$ref": "agent-metrics-envelope.schema.json"
     },

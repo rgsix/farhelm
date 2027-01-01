@@ -11,6 +11,59 @@
         "device_id": {
           "$ref": "common.schema.json#/$defs/id"
         },
+        "path": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/path"
+        },
+        "exists": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/exists"
+        },
+        "readable": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/readable"
+        },
+        "content": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/content"
+        },
+        "valid_json": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/valid_json"
+        },
+        "size_bytes": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/size_bytes"
+        },
+        "masked": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/masked"
+        },
+        "error": {
+          "$ref": "docker-result.schema.json#/$defs/daemon_config/properties/error"
+        }
+      },
+      "required": [
+        "v",
+        "device_id",
+        "path",
+        "exists",
+        "readable",
+        "content",
+        "valid_json",
+        "size_bytes",
+        "masked",
+        "error"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {"properties": {"exists": {"const": false}, "readable": {"const": true}, "content": {"const": null}, "valid_json": {"const": null}, "size_bytes": {"const": 0}, "masked": {"const": false}, "error": {"const": null}}},
+        {"properties": {"exists": {"const": true}, "readable": {"const": false}, "content": {"const": null}, "valid_json": {"const": null}, "size_bytes": {"const": null}, "masked": {"const": false}, "error": {"type": "string"}}},
+        {"properties": {"exists": {"const": true}, "readable": {"const": true}, "content": {"type": "string"}, "valid_json": {"type": "boolean"}, "size_bytes": {"type": "integer", "minimum": 0, "maximum": 65536}, "error": {"const": null}}}
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
         "status": {
           "enum": [
             "available",

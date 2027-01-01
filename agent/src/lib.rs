@@ -9,6 +9,7 @@ pub mod executor;
 mod files;
 pub use files::reconcile_vault;
 pub mod health;
+mod host_config;
 mod host_text;
 pub mod identity;
 pub mod journal;

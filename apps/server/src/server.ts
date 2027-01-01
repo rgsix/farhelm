@@ -89,6 +89,7 @@ import { Credentials } from "./credentials.js";
 import { registerAppTemplates } from "./app-templates.js";
 import { registerDockerStacks } from "./docker-stacks.js";
 import { registerDocker, validateDockerOutcome } from "./docker.js";
+import { HostConfigSession, registerHostConfig } from "./host-config.js";
 import { DockerSession } from "./docker-session.js";
 import { registerServices } from "./services.js";
 import { SshNetwork } from "./ssh-network.js";
@@ -185,6 +186,7 @@ interface Connection {
   disk: boolean;
   files?: FileSession;
   docker?: DockerSession;
+  hostConfig?: HostConfigSession;
   dockerCompose?: boolean;
   services?: ServiceSession;
   diagnostics?: DiagnosticSession;
@@ -2078,7 +2080,7 @@ export async function buildServer(config: ServerConfig) {
     if (device.connection_kind === "ssh") fail(409, "DOCKER_AGENT_REQUIRED");
     return { id, user };
   }
-  function dockerConnection(id: string) {
+  function liveAgentConnection(id: string) {
     const c = connections.get(id);
     if (
       !c?.ready ||
@@ -2094,8 +2096,12 @@ export async function buildServer(config: ServerConfig) {
     rate,
     availableStorage,
     access: dockerAccess,
-    session(id, manage) {
-      const c = dockerConnection(id);
+    session(id, manage, kind) {
+      const c = liveAgentConnection(id);
+      if (kind === "daemon_config") {
+        if (!c.docker?.config) fail(409, "DOCKER_CONFIG_AGENT_UPDATE_REQUIRED");
+        return c.docker;
+      }
       if (!c.docker || !(manage ? c.docker.manage : c.docker.read))
         fail(409, "DOCKER_AGENT_UPDATE_REQUIRED");
       if (manage && upgrades.active(id)) fail(409, "DOCKER_BUSY");
@@ -2135,12 +2141,12 @@ export async function buildServer(config: ServerConfig) {
       );
     },
     session(id) {
-      const c = dockerConnection(id);
+      const c = liveAgentConnection(id);
       if (!c.dockerCompose) fail(409, "DOCKER_COMPOSE_AGENT_UPDATE_REQUIRED");
       if (upgrades.active(id)) fail(409, "DOCKER_BUSY");
       return c;
     },
-    send: (id, task) => send(dockerConnection(id), "task.assign", task),
+    send: (id, task) => send(liveAgentConnection(id), "task.assign", task),
   });
   const serviceControl = registerServices(app, {
     sshRead: (id, q) => deviceConnections.readSnapshot(id, q),
@@ -2549,6 +2555,13 @@ export async function buildServer(config: ServerConfig) {
     if (device.revoked_at !== null) fail(409, "DEVICE_REVOKED");
     return { user, id, device };
   }
+  registerHostConfig(app, {
+    store,
+    rate,
+    access: hostReader,
+    revalidate: (req) => apiTokens.revalidate(req),
+    session: (id) => liveAgentConnection(id).hostConfig,
+  });
   app.get("/api/v1/devices/:id/disk/mounts", async (req) => {
     const { id, user } = hostReader(req);
     keys(object(req.query), []);
@@ -3656,13 +3669,21 @@ export async function buildServer(config: ServerConfig) {
                 req.headers["x-farhelm-file-root"] === "v1",
               )
             : undefined,
+        hostConfig:
+          req.headers["x-farhelm-host-config"] === "v1"
+            ? new HostConfigSession((body) =>
+                send(c, "server.host_config.read", body),
+              )
+            : undefined,
         docker:
+          req.headers["x-farhelm-docker-config"] === "v1" ||
           req.headers["x-farhelm-docker-read"] === "v1" ||
           req.headers["x-farhelm-docker-manage"] === "v1"
             ? new DockerSession(
                 (type, body) => send(c, type, body),
                 req.headers["x-farhelm-docker-read"] === "v1",
                 req.headers["x-farhelm-docker-manage"] === "v1",
+                req.headers["x-farhelm-docker-config"] === "v1",
               )
             : undefined,
         services:
@@ -3747,6 +3768,7 @@ export async function buildServer(config: ServerConfig) {
         if (old.processes) processControl.close(old.processes);
         if (old.services) serviceControl.close(old.services);
         old.files?.close();
+        old.hostConfig?.close();
         if (old.docker) dockerControl.close(old.docker);
         old.services?.close();
         old.diagnostics?.close();
@@ -3763,6 +3785,7 @@ export async function buildServer(config: ServerConfig) {
         if (c.processes) processControl.close(c.processes);
         if (c.services) serviceControl.close(c.services);
         c.files?.close();
+        c.hostConfig?.close();
         if (c.docker) dockerControl.close(c.docker);
         c.services?.close();
         c.diagnostics?.close();
@@ -3984,8 +4007,13 @@ export async function buildServer(config: ServerConfig) {
           } else if (env.type === "agent.files.result") {
             if (!c.ready || !c.files) fail(400, "FILES_NOT_NEGOTIATED");
             c.files.receive(b);
+          } else if (env.type === "agent.host_config.result") {
+            if (!c.ready || !c.hostConfig)
+              fail(400, "HOST_CONFIG_NOT_NEGOTIATED");
+            c.hostConfig.receive(b);
           } else if (env.type === "agent.docker.result") {
-            if (!c.ready || !c.docker?.read) fail(400, "DOCKER_NOT_NEGOTIATED");
+            if (!c.ready || !c.docker || !(c.docker.read || c.docker.config))
+              fail(400, "DOCKER_NOT_NEGOTIATED");
             c.docker.receive(b);
           } else if (env.type === "agent.services.result") {
             if (!c.ready || !c.services) fail(400, "SERVICES_NOT_NEGOTIATED");
