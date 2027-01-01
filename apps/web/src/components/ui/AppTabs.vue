@@ -113,4 +113,14 @@ const emit = defineEmits<{ "update:modelValue": [value: string] }>();
   background: var(--accent-soft);
   color: var(--accent);
 }
+@media (max-width: 600px) {
+  .app-tabs.is-underline {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .app-tabs.is-underline .app-tab-item {
+    font-size: 13px;
+    padding: 9px 8px;
+  }
+}
 </style>

@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
     >
       暂无安装包。
     </p>
-    <div class="release-table">
+    <div class="release-table agent-table">
       <table v-if="releases.length">
         <thead>
           <tr>
@@ -300,22 +300,22 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="release in releases" :key="release.sha256">
-            <td>
+            <td data-label="版本 / 架构">
               <strong>{{ release.version }}</strong
               ><small>{{ release.arch }}</small>
             </td>
-            <td>
+            <td data-label="大小 / 校验值">
               {{ (release.size / 1048576).toFixed(1) }} MB<small
                 :title="release.sha256"
                 >{{ release.sha256.slice(0, 12) }}</small
               >
             </td>
-            <td>
+            <td data-label="入库时间 / 来源">
               {{ formatTime(release.created_at) }}
               <small>{{ sources[release.source] }}</small>
             </td>
-            <td>{{ release.enabled ? "可用" : "已停用" }}</td>
-            <td>
+            <td data-label="状态">{{ release.enabled ? "可用" : "已停用" }}</td>
+            <td data-label="操作">
               <button
                 type="button"
                 class="button secondary small"

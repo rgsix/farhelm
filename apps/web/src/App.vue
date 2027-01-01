@@ -1732,21 +1732,21 @@ onBeforeUnmount(() => {
             ><strong
               >{{ apiReady ? onlineCount : "—" }}<small>台</small></strong
             >
-            <p>Agent WSS 心跳状态，SSH 按需连接</p>
+            <p>按心跳统计，不含 SSH</p>
           </div>
           <div class="metric">
             <span>全部可见 · 任务进行中</span
             ><strong
               >{{ tasksReady ? activeCount : "—" }}<small>条</small></strong
             >
-            <p>全部可见任务，含排队、下发、接收和运行中</p>
+            <p>全部可见任务，含排队中</p>
           </div>
           <div class="metric">
             <span>全部可见 · 任务待核对</span
             ><strong :class="unknownCount ? 'text-warning' : ''"
               >{{ tasksReady ? unknownCount : "—" }}<small>条</small></strong
             >
-            <p>执行结果未确认，不会自动重跑</p>
+            <p>结果未确认，不自动重跑</p>
           </div>
         </section>
         <p v-if="!navigation.length" class="notice">

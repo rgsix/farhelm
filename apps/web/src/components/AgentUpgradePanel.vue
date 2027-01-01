@@ -292,15 +292,6 @@ onBeforeUnmount(() => {
         </option>
       </select></label
     >
-    <div class="release-list">
-      <div v-for="release in targetReleases" :key="release.arch">
-        <strong>{{ release.arch }} · v{{ release.version }}</strong
-        ><span class="muted"
-          >{{ (release.size / 1048576).toFixed(1) }} MB · 构建
-          {{ release.sha256.slice(0, 12) }}</span
-        >
-      </div>
-    </div>
     <p v-if="!data.releases.length" class="notice">
       安装包就绪后，可在此选择目标版本。
     </p>
@@ -365,7 +356,7 @@ onBeforeUnmount(() => {
           当前可升级设备超过本批剩余名额，全选最多再选
           {{ 100 - selected.length }} 台，请分批升级。
         </p>
-        <div class="upgrade-table">
+        <div class="upgrade-table agent-table">
           <table>
             <thead>
               <tr>
@@ -378,7 +369,7 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr v-for="device in visibleDevices" :key="device.device_id">
-                <td>
+                <td data-label="选择">
                   <input
                     v-model="selected"
                     type="checkbox"
@@ -391,7 +382,7 @@ onBeforeUnmount(() => {
                     :aria-label="`选择 ${device.name}`"
                   />
                 </td>
-                <td>
+                <td data-label="设备">
                   <strong>{{ device.name }}</strong
                   ><small class="device-tags">{{
                     deviceGroups
@@ -404,12 +395,14 @@ onBeforeUnmount(() => {
                     {{ device.arch ?? "架构未知" }}</small
                   >
                 </td>
-                <td>
+                <td data-label="当前版本">
                   {{ device.version ?? "未知"
                   }}<small>{{ device.sha256?.slice(0, 12) }}</small>
                 </td>
-                <td>{{ target(device)?.version ?? "—" }}</td>
-                <td>{{ status(device) }}</td>
+                <td data-label="目标版本">
+                  {{ target(device)?.version ?? "—" }}
+                </td>
+                <td data-label="状态">{{ status(device) }}</td>
               </tr>
               <tr v-if="!visibleDevices.length">
                 <td colspan="5" class="muted">
@@ -451,6 +444,15 @@ onBeforeUnmount(() => {
       <summary>
         安装包管理 · 自动同步、上传与版本列表（{{ data.releases.length }}）
       </summary>
+      <div class="release-list">
+        <div v-for="release in targetReleases" :key="release.arch">
+          <strong>{{ release.arch }} · v{{ release.version }}</strong
+          ><span class="muted"
+            >{{ (release.size / 1048576).toFixed(1) }} MB · 构建
+            {{ release.sha256.slice(0, 12) }}</span
+          >
+        </div>
+      </div>
       <AgentReleasePanel @changed="onReleasesChanged" />
     </details>
     <h3>升级记录</h3>
