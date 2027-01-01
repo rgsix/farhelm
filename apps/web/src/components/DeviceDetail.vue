@@ -26,6 +26,12 @@ const MountInventory = defineAsyncComponent(
   () => import("./MountInventory.vue"),
 );
 const supportsShort = ref(false);
+const mountId = ref<string>();
+const diskName = ref<string>();
+function rememberMount(id: string, source?: string) {
+  mountId.value = id;
+  diskName.value = source?.match(/^\/dev\/([\w.-]+)$/)?.[1];
+}
 const blockView = computed(() => props.tab === "disk-io");
 const NetworkPanel = defineAsyncComponent(() => import("./NetworkPanel.vue"));
 const networkView = computed(() =>
@@ -574,7 +580,7 @@ onBeforeUnmount(() => {
       <HostResources
         v-if="
           (!tab ||
-            tab === 'performance' ||
+            (tab === 'performance' && device.connection_kind === 'ssh') ||
             (device.host?.source === 'ssh' &&
               (activeTab === 'disks' || tab === 'interfaces'))) &&
           ready &&
@@ -663,17 +669,6 @@ onBeforeUnmount(() => {
         @performance="emit('navigate', 'performance')"
       />
       <template v-if="tab === 'performance' && ready && canRead">
-        <div v-if="canInspect" class="detail-actions">
-          <button class="button secondary small" @click="inspect('cpu')">
-            查看当前进程 · 按 CPU
-          </button>
-          <button class="button secondary small" @click="inspect('rss')">
-            查看当前进程 · 按内存
-          </button>
-          <span class="muted small"
-            >当前进程仅反映采集时刻，无法回溯历史峰值。</span
-          >
-        </div>
         <p v-if="device.connection_kind === 'ssh'" class="notice neutral">
           纯 SSH 设备只在手动采集时读取资源，单次快照不会拼接为连续曲线。
         </p>
@@ -685,6 +680,17 @@ onBeforeUnmount(() => {
           :offline="device.host?.status !== 'current'"
           :swap-disabled="device.host?.metrics?.swap_total_bytes === 0"
         />
+        <div v-if="canInspect" class="detail-actions">
+          <button class="button secondary small" @click="inspect('cpu')">
+            查看当前进程 · 按 CPU
+          </button>
+          <button class="button secondary small" @click="inspect('rss')">
+            查看当前进程 · 按内存
+          </button>
+          <span class="muted small"
+            >当前进程仅反映采集时刻，无法回溯历史峰值。</span
+          >
+        </div>
       </template>
       <DeviceWorkbench
         v-if="tab === 'workbench' && canWorkbench"
@@ -924,7 +930,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <MountInventory
-        :initial="alertObject"
+        :initial="alertObject ?? mountId"
+        @mount="rememberMount"
         v-if="ready && canRead && tab === 'disks'"
         v-model="mountPeriod"
         :device="device.id"
@@ -957,6 +964,7 @@ onBeforeUnmount(() => {
         :key="tab"
         :device="device"
         :kind="blockView ? 'disks' : 'interfaces'"
+        :device-name="diskName"
         v-model="period"
       />
     </div>

@@ -458,8 +458,43 @@ onBeforeUnmount(() => {
               ? "各点是成功采集的快照。"
               : "数据缺口不代表设备断网。"
           }}
-          拖动图底部滑块放大区间，使用下方滑块逐点读取。
+          拖动图底部滑块放大区间，使用读数时间滑块逐点读取。
         </p>
+        <div class="readout" v-if="times.length">
+          <label class="tools" v-if="times.length"
+            >读数时间 {{ formatTime(focus)
+            }}<input
+              type="range"
+              min="0"
+              :max="times.length - 1"
+              :value="index"
+              @input="
+                locate(times[Number(($event.target as HTMLInputElement).value)])
+              "
+          /></label>
+
+          <div class="readings">
+            <span v-for="series in result.series" :key="series.metric">
+              {{ names[series.metric] }}
+              <b>{{
+                display(
+                  series.metric,
+                  series.points.find((p) => p.at === focus)?.[mode],
+                )
+              }}</b>
+              {{
+                kind === "mounts"
+                  ? series.count + " 个快照"
+                  : "覆盖 " +
+                    (
+                      (100 * series.covered_ms) /
+                      (result.to - result.from)
+                    ).toFixed(1) +
+                    "%"
+              }}
+            </span>
+          </div>
+        </div>
         <div
           v-if="groups.length"
           ref="chartEl"
@@ -468,17 +503,6 @@ onBeforeUnmount(() => {
           role="img"
           aria-label="联动历史曲线，数值见下表"
         />
-        <label class="tools" v-if="times.length"
-          >读数时间 {{ formatTime(focus)
-          }}<input
-            type="range"
-            min="0"
-            :max="times.length - 1"
-            :value="index"
-            @input="
-              locate(times[Number(($event.target as HTMLInputElement).value)])
-            "
-        /></label>
         <div class="scroll">
           <table>
             <thead>
@@ -570,6 +594,25 @@ summary {
   flex: 1;
   min-width: 130px;
   accent-color: var(--teal);
+}
+.readout {
+  position: sticky;
+  top: var(--topbar-height, 56px);
+  z-index: 2;
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+  padding: 6px 0;
+  font-size: var(--text-xs);
+}
+.readings {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.readings b {
+  color: var(--text-primary);
 }
 .plot,
 .scroll {

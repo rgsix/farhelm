@@ -26,6 +26,7 @@ export function useInventory<T extends Resource>(
   kind: Exclude<Kind, "host">,
   revision: () => unknown,
   initial = "",
+  initialName?: string,
 ) {
   const inventory = shallowRef<Catalog<T>>(),
     error = ref(""),
@@ -46,6 +47,12 @@ export function useInventory<T extends Resource>(
         "/devices/" + encodeURIComponent(device) + "/" + paths[kind],
       );
       if (run !== token) return;
+      if (!inventory.value && !selected.value && initialName) {
+        const matches = response.items.filter(
+          (item) => item.name === initialName,
+        );
+        if (matches.length === 1) selected.value = matches[0]!.id;
+      }
       inventory.value = response;
       error.value = "";
       if (!current.value && !historic.value)

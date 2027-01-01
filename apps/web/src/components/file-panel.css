@@ -450,3 +450,34 @@ footer {
     padding: 8px;
   }
 }
+
+.explorer {
+  margin: 0;
+}
+@container (max-width:605px) {
+  .top {
+    padding: 8px;
+    gap: 6px;
+  }
+  .top .context,
+  .notice {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .notice {
+    padding: 6px 10px;
+  }
+  .bar > .crumbs,
+  .bar > input {
+    order: 0;
+    min-width: 52px;
+    flex: 1;
+    width: auto;
+  }
+  .bar {
+    gap: 3px;
+  }
+  .bar button {
+    padding-inline: 5px;
+  }
+}
