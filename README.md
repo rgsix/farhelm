@@ -4,9 +4,9 @@
 
 登录后可在 **API Token** 页面为脚本和 AI 创建个人凭据，配置权限、设备范围和有效期，下载配套 Skill 与 OpenAPI 文档。所有调用继续受所属账号当前授权约束并保留审计。详见 [通用 API 与 Skill](docs/api-tokens.md)。
 
-**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，平台与 Agent 当前正式版均为 **[v0.3.9](https://github.com/rgsix/farhelm/releases/tag/v0.3.9)**。
+**分散设备，一处掌控。** Linux 设备连接、授权操作、健康检查与执行审计控制台，平台与 Agent 当前正式版均为 **[v0.3.10](https://github.com/rgsix/farhelm/releases/tag/v0.3.10)**。
 
-[v0.3.9 发布说明](docs/releases/v0.3.9.md)包含 Docker/Compose 与应用模板库、业务证书中心与一键 HTTPS 站点、可选 TOTP 2FA、单机开箱纳管、原生与网页一键安全更新、默认安全 `/` 全盘浏览，以及 Agent 安装包零点击自动就绪。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.9.md#升级顺序)。
+[v0.3.10 发布说明](docs/releases/v0.3.10.md)新增两层单侧边栏导航与单机「活动与审计」、主机配置（Swap/时区/NTP/主机名）与 Docker `daemon.json` 配置（含抗断连保护），以及支持 AI 项目部署与全量运维的 API Token / OpenAPI 3.1 / `farhelm-api` Skill。已有部署请先阅读[升级与回退说明](docs/releases/v0.3.10.md#升级顺序)。
 
 **v0.3.8** 新增管理员[平台运行状态](docs/platform-status.md)，优化普通心跳写入、任务补偿扫描、历史清理和告警查询。可按[负载复现手册](docs/load-testing.md)测量本地开销，结合[容量估算](docs/capacity-planning.md)核算存储和流量。规模、时长与未覆盖场景见[验收记录](docs/acceptance/v0.3.8.md)。
 
