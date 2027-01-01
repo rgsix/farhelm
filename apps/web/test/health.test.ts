@@ -32,6 +32,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("health check configuration", () => {
+  it("closes on Escape outside text composition and restores focus to the opener", async () => {
+    vi.spyOn(api, "request").mockResolvedValue(response);
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    const wrapper = mount(HealthChecksPanel, {
+      attachTo: document.body,
+      props: { device, user },
+    });
+    await flushPromises();
+    const close = wrapper.get('[aria-label="关闭健康检查"]');
+    expect(document.activeElement).toBe(close.element);
+    await close.trigger("keydown", { key: "Escape", isComposing: true });
+    expect(wrapper.emitted("close")).toBeUndefined();
+    await close.trigger("keydown", { key: "Escape" });
+    expect(wrapper.emitted("close")).toHaveLength(1);
+    wrapper.unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+  it("keeps the dialog open while saving, then accepts Escape from a child control", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    let finish!: (v: HealthResponse) => void;
+    const saving = new Promise<HealthResponse>((resolve) => {
+      finish = resolve;
+    });
+    vi.spyOn(api, "request")
+      .mockResolvedValueOnce(response)
+      .mockReturnValueOnce(saving);
+    const wrapper = mount(HealthChecksPanel, {
+      attachTo: document.body,
+      props: { device, user },
+    });
+    await flushPromises();
+    await wrapper.get("form button").trigger("click");
+    await wrapper.get('input[type="url"]').setValue("http://127.0.0.1/healthz");
+    await wrapper.get("form").trigger("submit");
+    await wrapper.get('[role="dialog"]').trigger("keydown", { key: "Escape" });
+    expect(wrapper.emitted("close")).toBeUndefined();
+    finish({ ...response, revision: 1 });
+    await flushPromises();
+    await wrapper.get("form button").trigger("keydown", { key: "Escape" });
+    expect(wrapper.emitted("close")).toHaveLength(1);
+    wrapper.unmount();
+  });
   it("saves UI fields and keeps unsaved changes out of manual probing", async () => {
     vi.stubGlobal("crypto", webcrypto);
     const request = vi.spyOn(api, "request").mockResolvedValue(response);

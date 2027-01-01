@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { vDialogFocus } from "../dialog-focus";
+import { frontDialog, vDialogFocus } from "../dialog-focus";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api/client";
 import type {
@@ -80,6 +80,17 @@ async function load(replace = false) {
     loading = false;
   }
 }
+function onEscape(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    !frontDialog(event.currentTarget as HTMLElement)
+  )
+    return;
+  event.stopPropagation();
+  event.preventDefault();
+  if (!saving.value) emit("close");
+}
 function add() {
   checks.value.push({
     id: crypto.randomUUID(),
@@ -153,6 +164,7 @@ onBeforeUnmount(() => {
     <section
       class="panel health-panel"
       v-dialog-focus
+      @keydown.esc="onEscape"
       role="dialog"
       aria-modal="true"
       :aria-label="`健康检查：${device.name}`"
