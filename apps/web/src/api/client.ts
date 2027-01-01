@@ -163,7 +163,8 @@ export class ApiClient {
         this.onUnauthorized?.();
       const retryAfterSeconds = Number(response.headers.get("retry-after"));
       const upgradeHints: Record<string, string> = {
-        FILE_HTTPS_REQUIRED: "读取正文和传输文件需要通过 HTTPS 访问管理页面",
+        FILE_HTTPS_REQUIRED:
+          "此文件操作需要 HTTPS，请通过 HTTPS 管理入口重新访问。",
         FILE_OWNER: "当前 Agent 账号无权修改此对象或所属组",
         FILE_VAULT_MOUNT: "目标与备份区不在同一挂载点，请配置同盘私有存储",
         FILE_VAULT_UNSAFE: "备份区必须由 Agent 账号独占，目录权限为 0700",

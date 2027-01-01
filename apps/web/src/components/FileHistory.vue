@@ -89,6 +89,7 @@ function load(dir = 0) {
         : dir < 0
           ? pages.value.slice(0, -1)
           : [...pages.value, offset.value + data.value!.records.length];
+    data.value = undefined;
     data.value = await post<NonNullable<typeof data.value>>(
       c.device,
       trash ? "trash" : "versions",
@@ -213,6 +214,10 @@ onBeforeUnmount(() => {
     <div v-if="error" role="alert" class="risk pad">{{ error }}</div>
     <FileDiff v-if="diff" v-bind="diff" />
     <div v-else-if="reading" class="scroll"><FileText v-bind="reading" /></div>
+    <div v-else-if="!data" class="empty">
+      <span v-if="busy" role="status">正在读取…</span>
+      <button v-else @click="load()">重新读取记录</button>
+    </div>
     <template v-else>
       <div class="buttons pad">
         <input
@@ -271,7 +276,6 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div
-        v-if="data"
         class="meter"
         :class="{ risk: data.used >= data.config.quota * 0.8 }"
       >
@@ -290,7 +294,13 @@ onBeforeUnmount(() => {
       </div>
       <div class="scroll">
         <div v-if="!shown.length" class="empty">
-          {{ busy ? "正在读取…" : "暂无匹配记录" }}
+          {{
+            filter
+              ? "本页没有匹配的记录"
+              : trash
+                ? "回收站为空"
+                : "暂无历史版本"
+          }}
         </div>
         <article v-for="r in shown" :key="r.id">
           <div class="buttons">

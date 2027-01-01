@@ -94,9 +94,18 @@ const busy = ref(false),
   editing = ref(false),
   search = ref("");
 const inspector = ref<{ entry: Entry; path: string; preview: boolean }>();
-const root = computed(() =>
+const secure = location.protocol === "https:";
+const grant = computed(() =>
   roots.value.find((r) => r.id === route.value?.root_id),
 );
+// Keep the original grant for the settings UI. All browser surfaces, including
+// row menus, shortcuts and the inspector, share the transport-limited actions.
+const root = computed<Folder | undefined>(() => {
+  const folder = grant.value;
+  return !folder || secure
+    ? folder
+    : { ...folder, actions: folder.actions.filter((a) => a === "read") };
+});
 const context = computed<Context | undefined>(() =>
   root.value
     ? { device, title: props.device.name, root: root.value }
@@ -569,13 +578,13 @@ function title(r: Entry) {
       <div>
         <h3>文件管理</h3>
         <span v-if="root" class="context"
-          >{{ root.name }} ·
+          >{{ root.name }} · 授权范围
           {{
-            root.actions.includes("write")
+            grant?.actions.includes("write")
               ? "允许修改"
-              : root.actions.includes("upload")
+              : grant?.actions.includes("upload")
                 ? "允许上传新文件"
-                : root.actions.some((a) =>
+                : grant?.actions.some((a) =>
                       ["backup", "permissions", "delete", "purge"].includes(a),
                     )
                   ? "按授权操作"
@@ -671,6 +680,14 @@ function title(r: Entry) {
       @changed="init"
     />
     <template v-else>
+      <p
+        v-if="!secure && grant?.actions.some((a) => a !== 'read')"
+        class="notice warning"
+        role="status"
+      >
+        当前通过 HTTP 访问，仅可浏览目录和查看属性。请从 HTTPS
+        管理入口打开此页，再预览、传输、修改文件或查看历史版本和回收站。
+      </p>
       <p v-if="error" class="notice danger" role="alert">{{ error }}</p>
       <div v-if="!roots.length" class="empty">
         <strong>{{

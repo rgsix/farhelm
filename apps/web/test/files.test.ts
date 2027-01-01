@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { ApiError, api } from "../src/api/client";
 import type { Device, User } from "../src/api/types";
 import * as clipboard from "../src/clipboard";
+import FileHistory from "../src/components/FileHistory.vue";
 import FilePanel from "../src/components/FilePanel.vue";
 import FileSettings from "../src/components/FileSettings.vue";
 import {
@@ -289,4 +290,56 @@ it("starts at most two jobs per device, three total, and clears waiting jobs on 
   expect(jobs[2].phase).toBe("cancelled");
   resetFiles();
   expect(jobs).toHaveLength(0);
+});
+
+it.each([true, false])(
+  "keeps an unavailable file history distinct from an empty page (trash=%s)",
+  async (trash) => {
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
+    vi.spyOn(api, "request")
+      .mockRejectedValueOnce(new Error("需要 HTTPS"))
+      .mockResolvedValueOnce({
+        records: [],
+        used: 0,
+        config: { quota: 100 },
+        more: false,
+      });
+    const panel = mount(FileHistory, {
+      props: {
+        trash,
+        path: "",
+        c: { title: "host", device: "one", root: builtin },
+      },
+    });
+    await flushPromises();
+    expect(panel.get("[role=alert]").text()).toContain("需要 HTTPS");
+    expect(panel.find("footer").exists()).toBe(false);
+    expect(panel.text()).not.toMatch(/暂无|为空|0 项/);
+    await panel.get(".empty button").trigger("click");
+    await flushPromises();
+    expect(panel.get("footer").text()).toContain("0 项");
+    expect(panel.text()).toContain(trash ? "回收站为空" : "暂无历史版本");
+  },
+);
+
+it("limits the HTTP toolbar to metadata without changing the granted folder", async () => {
+  const folder: Folder = {
+    ...builtin,
+    actions: ["read", "upload", "write", "backup", "restore"],
+  };
+  vi.spyOn(api, "request").mockImplementation(async (path) =>
+    path.endsWith("/list")
+      ? { entries: [], total: 0, free: 2 }
+      : { roots: [folder], favorites: [] },
+  );
+  const w = mount(FilePanel, {
+    props: { device, user },
+    global: { stubs: { FileActions: true } },
+  });
+  await flushPromises();
+  expect(w.text()).toContain("仅可浏览目录");
+  expect(w.text()).toContain("允许修改");
+  expect(w.text()).not.toContain("↑ 上传文件");
+  expect(folder.actions).toContain("write");
 });
