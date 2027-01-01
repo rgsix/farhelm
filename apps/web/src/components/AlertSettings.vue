@@ -55,6 +55,38 @@ const rows = computed(() =>
         forDevice(props.device)?.groups.includes(r.target)),
   ),
 );
+// Matches the server's per-kind precedence. A disabled override still wins.
+function rank(r: Rule) {
+  return r.scope === "device"
+    ? r.subject
+      ? 301
+      : 300
+    : r.scope === "group"
+      ? 100 + r.priority
+      : 0;
+}
+function applied(r: Rule) {
+  const inherited =
+    r.scope === "all"
+      ? "全局继承"
+      : r.scope === "group"
+        ? "分组继承"
+        : r.subject
+          ? "对象覆盖"
+          : "本机覆盖";
+  const applies = rows.value.filter(
+    (other) =>
+      other.kind === r.kind && (!other.subject || other.subject === r.subject),
+  );
+  const top = applies.sort(
+    (a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id),
+  )[0]!;
+  if (top.id !== r.id) return inherited + " · 已被「" + top.name + "」覆盖";
+  return (
+    inherited +
+    (r.enabled ? (r.subject ? " · 对象生效" : " · 本机默认生效") : " · 已停用")
+  );
+}
 function scope(r: Rule) {
   return r.scope === "all"
     ? "全部设备"
@@ -214,7 +246,8 @@ function createWindow() {
     <header class="ac-bar">
       <h3>{{ mode === "rules" ? "告警规则" : "静默管理" }}</h3>
       <div class="ac-tools">
-        <button class="text-button" @click="load">刷新</button
+        <button class="text-button" @click="load">
+          {{ mode === "rules" ? "刷新规则" : "刷新静默" }}</button
         ><button
           v-if="mode === 'rules' && manage"
           class="button primary small"
@@ -233,6 +266,7 @@ function createWindow() {
       </p>
       <div v-for="r in rows" :key="r.id" class="ac-rule">
         <div>
+          <small v-if="device">{{ applied(r) }}</small>
           <strong>{{ r.name }}</strong
           ><small>{{ scope(r) }} {{ r.subject }}</small>
         </div>

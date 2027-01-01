@@ -75,6 +75,17 @@ watch(
 if (props.section && tabs.some(([id]) => id === props.section))
   view.mode = props.section;
 const filters = computed(() => view.filters);
+const moreFilters = ref(false);
+const filterCount = computed(
+  () =>
+    Object.entries(filters.value).filter(
+      ([key, value]) =>
+        !["q", "severity", "from", "to"].includes(key) && !!value,
+    ).length,
+);
+const hasFilters = computed(
+  () => filterCount.value > 0 || !!filters.value.q || !!filters.value.severity,
+);
 const history = computed(() => view.mode === "history");
 type Page = { items: Alert[]; total: number; degraded: boolean };
 type Detail = { alert: Alert; events: EventRow[] };
@@ -110,6 +121,7 @@ function go(
   mode: string,
   params: Partial<ReturnType<typeof alertFilters>> = {},
 ) {
+  moreFilters.value = false;
   view.filters = { ...alertFilters(), ...params };
   view.page = 1;
   if (mode !== view.mode) emit("section", mode);
@@ -334,7 +346,12 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <button class="text-button" :disabled="loading" @click="load(true)">
-        ↻ 刷新
+        ↻
+        {{
+          view.mode === "rules" || view.mode === "silences"
+            ? "刷新设备和分组"
+            : "刷新告警"
+        }}
       </button>
     </nav>
     <p v-if="error" class="notice warning" role="alert">{{ error }}</p>
@@ -459,6 +476,21 @@ onBeforeUnmount(() => {
           aria-label="搜索告警"
           maxlength="100"
         />
+        <select v-model="filters.severity" aria-label="告警级别">
+          <option value="">全部级别</option>
+          <option value="critical">严重</option>
+          <option value="warning">警告</option>
+        </select>
+        <button
+          class="button secondary small"
+          :aria-expanded="moreFilters"
+          @click="moreFilters = !moreFilters"
+        >
+          {{ moreFilters ? "收起筛选" : "更多筛选"
+          }}{{ filterCount ? " (" + filterCount + ")" : "" }}
+        </button>
+      </div>
+      <div v-show="moreFilters" class="ac-filters">
         <select v-if="!device" v-model="filters.device" aria-label="告警设备">
           <option value="">全部设备</option>
           <option v-for="d in options?.devices" :key="d.id" :value="d.id">
@@ -476,11 +508,6 @@ onBeforeUnmount(() => {
           <option v-for="(t, k) in templates" :key="k" :value="k">
             {{ t.title }}
           </option>
-        </select>
-        <select v-model="filters.severity" aria-label="告警级别">
-          <option value="">全部级别</option>
-          <option value="critical">严重</option>
-          <option value="warning">警告</option>
         </select>
         <select v-model="filters.ack" aria-label="确认状态">
           <option value="">全部确认状态</option>
@@ -611,7 +638,13 @@ onBeforeUnmount(() => {
         </button>
       </article>
       <p v-if="list && !list.total" class="muted ac-empty">
-        没有符合条件的{{ history ? "历史记录" : "活动告警" }}
+        {{
+          hasFilters
+            ? "没有符合筛选条件的记录"
+            : history
+              ? "暂无告警历史"
+              : "当前无告警"
+        }}
       </p>
       <div class="ac-tools" v-if="list && list.total > 20">
         <button
