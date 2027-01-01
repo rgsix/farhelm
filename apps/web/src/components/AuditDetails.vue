@@ -4,12 +4,14 @@ import { auditFields, auditSummary, mappingClient } from "../audit";
 defineProps<{ entry: AuditEntry }>();
 </script>
 <template>
-  <p class="audit-summary" :title="auditSummary(entry)">
-    {{ auditSummary(entry) }}
-  </p>
   <details class="audit-details">
-    <summary class="text-button">查看详情 #{{ entry.id }}</summary>
+    <summary class="text-button" :title="auditSummary(entry)">
+      查看详情 #{{ entry.id }}
+    </summary>
+    <p class="audit-summary">{{ auditSummary(entry) }}</p>
     <dl>
+      <dt>事件类型</dt>
+      <dd>{{ entry.action }}</dd>
       <template v-if="entry.context?.api_token_id"
         ><dt>API Token</dt>
         <dd>
@@ -59,10 +61,6 @@ defineProps<{ entry: AuditEntry }>();
 .audit-summary {
   margin: 0 0 6px;
   max-width: 440px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 12px;
 }

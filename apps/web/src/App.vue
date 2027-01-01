@@ -2060,13 +2060,17 @@ onBeforeUnmount(() => {
                         : view === "terminals"
                           ? "终端会话"
                           : "审计记录"
-                    }}<span class="count">{{
-                      view === "tasks"
-                        ? tasks.length
-                        : view === "terminals"
-                          ? terminalSessions.length
-                          : audit.length
-                    }}</span>
+                    }}<span class="count"
+                      >本页
+                      {{
+                        view === "tasks"
+                          ? tasks.length
+                          : view === "terminals"
+                            ? terminalSessions.length
+                            : audit.length
+                      }}
+                      条</span
+                    >
                   </h2>
                   <p v-if="view === 'tasks'" class="field-hint">
                     {{
@@ -2642,7 +2646,7 @@ onBeforeUnmount(() => {
                   <p>在设备页点击“连接终端”即可开始操作</p>
                 </div>
                 <div v-else class="table-scroll">
-                  <table>
+                  <table class="sessions-table">
                     <thead>
                       <tr>
                         <th>设备 / 会话</th>
@@ -2775,9 +2779,6 @@ onBeforeUnmount(() => {
                           }}</strong
                           ><small class="muted block">{{
                             formatTime(entry.at)
-                          }}</small
-                          ><small class="muted mono block">{{
-                            entry.action
                           }}</small>
                         </td>
                         <td class="small">
@@ -3376,6 +3377,38 @@ onBeforeUnmount(() => {
   }
   .device-table :deep(.health) {
     font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .sessions-table,
+  .sessions-table tbody {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .sessions-table thead {
+    display: none;
+  }
+  .sessions-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sessions-table td {
+    border: 0;
+    padding: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sessions-table td:last-child {
+    grid-column: 1/-1;
+  }
+  .sessions-table td:nth-child(2)::before {
+    content: "操作人 ";
+  }
+  .sessions-table td:nth-child(4)::before {
+    content: "时长 ";
   }
 }
 </style>

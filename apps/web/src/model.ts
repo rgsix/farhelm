@@ -150,6 +150,10 @@ export class CommandAttempt {
 export function formatTime(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "暂无记录";
   return new Intl.DateTimeFormat("zh-CN", {
+    year:
+      new Date(value).getFullYear() !== new Date().getFullYear()
+        ? "numeric"
+        : undefined,
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
